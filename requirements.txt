@@ -6,3 +6,14 @@ python-multipart==0.0.9
 gTTS==2.5.3
 google-genai>=1.0.0
 twilio>=9.0.0
+
+# ── Neon PostgreSQL ──────────────────────────────────────────────────────────
+sqlalchemy>=2.0.0
+psycopg2-binary>=2.9.0
+
+# ── HTTP client (CMS integration) ────────────────────────────────────────────
+requests>=2.31.0
+
+# ── Clerk JWT verification ────────────────────────────────────────────────────
+PyJWT>=2.8.0
+cryptography>=42.0.0

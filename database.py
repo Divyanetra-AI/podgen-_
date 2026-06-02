@@ -1,0 +1,654 @@
+"""
+Neon PostgreSQL persistence layer.
+SQLAlchemy 2.x (sync ORM) + psycopg2-binary.
+
+Gracefully degrades to in-memory-only mode when DATABASE_URL is absent,
+so the app still boots without a database configured.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Optional
+
+logger = logging.getLogger("contentai.db")
+
+# ── Connection setup ─────────────────────────────────────────────────────────
+
+DATABASE_URL: str = os.getenv("DATABASE_URL", "")
+DB_AVAILABLE: bool = False
+
+engine        = None
+SessionLocal  = None
+
+
+def _build_engine(url: str):
+    from sqlalchemy import create_engine
+
+    # Neon requires SSL; only inject connect_args when not already in the URL.
+    connect_args = {}
+    if "sslmode" not in url:
+        connect_args = {"sslmode": "require"}
+
+    return create_engine(
+        url,
+        pool_pre_ping=True,   # detect stale connections before using them
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=300,     # Neon closes idle connections; recycle before that
+        connect_args=connect_args,
+    )
+
+
+if DATABASE_URL:
+    try:
+        from sqlalchemy.orm import sessionmaker as _sessionmaker
+
+        engine       = _build_engine(DATABASE_URL)
+        SessionLocal = _sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        DB_AVAILABLE = True
+        logger.info("Neon PostgreSQL engine created.")
+    except Exception as _e:
+        logger.warning("Database engine creation failed (%s). Running without persistence.", _e)
+
+
+# ── ORM models ───────────────────────────────────────────────────────────────
+
+if DB_AVAILABLE:
+    from sqlalchemy import (
+        Boolean, Column, DateTime, Integer, String, Text
+    )
+    from sqlalchemy.dialects.postgresql import JSONB, UUID
+    from sqlalchemy.orm import DeclarativeBase
+
+    class Base(DeclarativeBase):
+        pass
+
+    # ── users ─────────────────────────────────────────────────────────────────
+    class User(Base):
+        """Clerk-authenticated users."""
+        __tablename__ = "users"
+
+        id            = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        clerk_user_id = Column(String(128), unique=True, nullable=True, index=True)
+        email         = Column(String(255), nullable=True, default="")
+        username      = Column(String(100), nullable=True)
+        created_at    = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+    # ── sessions ──────────────────────────────────────────────────────────────
+    class SessionRecord(Base):
+        """Persistent bearer-token sessions (survives server restarts)."""
+        __tablename__ = "sessions"
+
+        id           = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        token        = Column(String(128), unique=True, nullable=False, index=True)
+        username     = Column(String(100), nullable=False)
+        website_name = Column(String(255), default="")
+        api_key      = Column(Text, default="")   # user-supplied Gemini key, session-scoped
+        is_active    = Column(Boolean, default=True)
+        created_at   = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+        last_used    = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+    # ── generated_content ─────────────────────────────────────────────────────
+    class GeneratedContent(Base):
+        """Blog posts and podcast scripts produced by the AI."""
+        __tablename__ = "generated_content"
+
+        id            = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        session_token = Column(String(128), nullable=False, index=True)
+        username      = Column(String(100), nullable=False)
+        website_name  = Column(String(255), default="")
+        content_type  = Column(String(20), nullable=False)  # "blog" | "podcast"
+        topic         = Column(Text, default="")
+        content_json  = Column(JSONB, default=dict)         # full AI response payload
+        created_at    = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+    # ── social_posts ──────────────────────────────────────────────────────────
+    class SocialPost(Base):
+        """LinkedIn / Twitter / Instagram captions derived from generated content."""
+        __tablename__ = "social_posts"
+
+        id            = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        content_id    = Column(UUID(as_uuid=True), nullable=True)   # → generated_content
+        session_token = Column(String(128), nullable=False, index=True)
+        username      = Column(String(100), nullable=False)
+        platform      = Column(String(30), nullable=False)           # twitter | linkedin | instagram
+        post_text     = Column(Text, default="")
+        website_name  = Column(String(255), default="")
+        topic         = Column(Text, default="")
+        status        = Column(String(20), default="draft")          # draft | scheduled | published
+        created_at    = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+    # ── client_approvals ──────────────────────────────────────────────────────
+    class ClientApproval(Base):
+        """WhatsApp / SMS blog approval workflow records."""
+        __tablename__ = "client_approvals"
+
+        id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        approval_id = Column(String(20), unique=True, nullable=False, index=True)
+        to_number   = Column(String(30), nullable=False)
+        blog_title  = Column(Text, default="")
+        blog_slug   = Column(String(255), default="")
+        status      = Column(String(20), default="pending")   # pending | approved | rejected
+        channel     = Column(String(10), default="whatsapp")  # whatsapp | sms
+        content_id  = Column(UUID(as_uuid=True), nullable=True)
+        reason      = Column(Text, default="")
+        sent_at     = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+        updated_at  = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+    # ── publishing_logs ───────────────────────────────────────────────────────
+    class PublishingLog(Base):
+        """Immutable audit trail for every publishing action."""
+        __tablename__ = "publishing_logs"
+
+        id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+        content_id  = Column(UUID(as_uuid=True), nullable=True)
+        approval_id = Column(String(20), nullable=True, index=True)
+        username    = Column(String(100), default="")
+        action      = Column(String(50), nullable=False)  # login | logout | generate | sent | approved | rejected | published | failed
+        channel     = Column(String(20), default="")      # whatsapp | sms | api
+        details     = Column(JSONB, default=dict)
+        created_at  = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+
+# ── Session context manager ───────────────────────────────────────────────────
+
+@contextmanager
+def get_db():
+    if not DB_AVAILABLE:
+        yield None
+        return
+    db = SessionLocal()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+# ── Database initialisation ───────────────────────────────────────────────────
+
+def _run_migrations() -> None:
+    """
+    Add missing columns to existing tables without dropping data.
+    Each statement runs in its own connection+transaction so a PostgreSQL
+    error on one statement never aborts the others.
+    """
+    from sqlalchemy import text
+
+    migrations = [
+        (
+            "add clerk_user_id",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS clerk_user_id VARCHAR(128)",
+        ),
+        (
+            "add email",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255) NOT NULL DEFAULT ''",
+        ),
+        (
+            "drop username not-null",
+            "ALTER TABLE users ALTER COLUMN username DROP NOT NULL",
+        ),
+        (
+            "unique index clerk_user_id",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_clerk_user_id "
+            "ON users(clerk_user_id)",
+        ),
+        (
+            "drop username unique index",
+            # ix_users_username was created by an earlier schema that marked username
+            # as globally unique.  Usernames are NOT globally unique — only
+            # clerk_user_id is the primary identifier.  Drop it so that two users
+            # with the same username (e.g. "John") can both exist.
+            "DROP INDEX IF EXISTS ix_users_username",
+        ),
+    ]
+
+    for label, sql in migrations:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text(sql))
+                conn.commit()
+                print(f"[ContentAI] Migration OK: {label}")
+                logger.info("Migration OK: %s", label)
+        except Exception as exc:
+            # Column/index already exists → not an error worth alarming about
+            print(f"[ContentAI] Migration skip ({label}): {exc}")
+            logger.debug("Migration skip (%s): %s", label, exc)
+
+
+def init_db() -> bool:
+    """
+    Create all tables (idempotent — safe to call on every startup).
+    Returns True if DB is available and tables were verified, False otherwise.
+    """
+    if not DB_AVAILABLE:
+        logger.warning(
+            "DATABASE_URL not set or connection failed. "
+            "Running in memory-only mode — data will not persist across restarts."
+        )
+        return False
+
+    try:
+        Base.metadata.create_all(bind=engine)
+        _run_migrations()
+        logger.info("All database tables verified / created.")
+        return True
+    except Exception as exc:
+        logger.error("init_db failed: %s", exc)
+        return False
+
+
+# ── CRUD helpers — Sessions ───────────────────────────────────────────────────
+
+def db_create_session(token: str, username: str) -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db and not db.query(SessionRecord).filter_by(token=token).first():
+                db.add(SessionRecord(token=token, username=username))
+    except Exception as exc:
+        logger.error("db_create_session: %s", exc)
+
+
+def db_get_session(token: str) -> Optional[dict]:
+    """Returns session dict (including _token) or None if not found / DB unavailable."""
+    if not DB_AVAILABLE:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.query(SessionRecord).filter_by(token=token, is_active=True).first()
+            if rec:
+                rec.last_used = datetime.now(timezone.utc)
+                return {
+                    "_token":      rec.token,
+                    "username":    rec.username,
+                    "website_name": rec.website_name,
+                    "api_key":     rec.api_key,
+                }
+    except Exception as exc:
+        logger.error("db_get_session: %s", exc)
+    return None
+
+
+def db_update_session(token: str, website_name: str = None, api_key: str = None) -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            rec = db.query(SessionRecord).filter_by(token=token).first()
+            if rec:
+                if website_name is not None:
+                    rec.website_name = website_name
+                if api_key is not None:
+                    rec.api_key = api_key
+    except Exception as exc:
+        logger.error("db_update_session: %s", exc)
+
+
+def db_invalidate_session(token: str) -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            rec = db.query(SessionRecord).filter_by(token=token).first()
+            if rec:
+                rec.is_active = False
+    except Exception as exc:
+        logger.error("db_invalidate_session: %s", exc)
+
+
+# ── CRUD helpers — Content ────────────────────────────────────────────────────
+
+def db_save_content(
+    session_token: str,
+    username: str,
+    website_name: str,
+    content_type: str,
+    topic: str,
+    content_json: dict,
+) -> Optional[str]:
+    """Persist generated blog / podcast. Returns the new UUID string or None."""
+    if not DB_AVAILABLE:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            record = GeneratedContent(
+                session_token=session_token,
+                username=username,
+                website_name=website_name,
+                content_type=content_type,
+                topic=topic,
+                content_json=content_json,
+            )
+            db.add(record)
+            db.flush()  # populate record.id before commit
+            return str(record.id)
+    except Exception as exc:
+        logger.error("db_save_content: %s", exc)
+    return None
+
+
+# ── CRUD helpers — Social Posts ───────────────────────────────────────────────
+
+def db_save_social_posts(
+    session_token: str,
+    username: str,
+    website_name: str,
+    topic: str,
+    social_media: dict,
+    content_id: Optional[str] = None,
+) -> None:
+    """Save per-platform social post snippets linked to a piece of content."""
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            cid = uuid.UUID(content_id) if content_id else None
+            for platform, text in social_media.items():
+                if text:
+                    db.add(SocialPost(
+                        content_id=cid,
+                        session_token=session_token,
+                        username=username,
+                        platform=platform,
+                        post_text=text,
+                        website_name=website_name,
+                        topic=topic,
+                    ))
+    except Exception as exc:
+        logger.error("db_save_social_posts: %s", exc)
+
+
+# ── CRUD helpers — Approvals ──────────────────────────────────────────────────
+
+def db_create_approval(
+    approval_id: str,
+    to_number: str,
+    blog_title: str,
+    blog_slug: str,
+    channel: str = "whatsapp",
+    content_id: Optional[str] = None,
+) -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            db.add(ClientApproval(
+                approval_id=approval_id,
+                to_number=to_number,
+                blog_title=blog_title,
+                blog_slug=blog_slug,
+                channel=channel,
+                content_id=uuid.UUID(content_id) if content_id else None,
+            ))
+    except Exception as exc:
+        logger.error("db_create_approval: %s", exc)
+
+
+def db_get_approval(approval_id: str) -> Optional[dict]:
+    if not DB_AVAILABLE:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.query(ClientApproval).filter_by(
+                approval_id=approval_id.upper()
+            ).first()
+            if rec:
+                return {
+                    "approval_id": rec.approval_id,
+                    "to":          rec.to_number,
+                    "title":       rec.blog_title,
+                    "slug":        rec.blog_slug,
+                    "status":      rec.status,
+                    "sent_at":     rec.sent_at.isoformat() if rec.sent_at else "",
+                    "reason":      rec.reason,
+                    "channel":     rec.channel,
+                }
+    except Exception as exc:
+        logger.error("db_get_approval: %s", exc)
+    return None
+
+
+def db_update_approval(approval_id: str, status: str, reason: str = "") -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            rec = db.query(ClientApproval).filter_by(
+                approval_id=approval_id.upper()
+            ).first()
+            if rec:
+                rec.status     = status
+                rec.reason     = reason
+                rec.updated_at = datetime.now(timezone.utc)
+    except Exception as exc:
+        logger.error("db_update_approval: %s", exc)
+
+
+def db_find_pending_approval(to_number: str) -> Optional[dict]:
+    """Find the most-recent pending approval for a given contact number."""
+    if not DB_AVAILABLE:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = (
+                db.query(ClientApproval)
+                .filter_by(to_number=to_number, status="pending")
+                .order_by(ClientApproval.sent_at.desc())
+                .first()
+            )
+            if rec:
+                return {
+                    "approval_id": rec.approval_id,
+                    "to":          rec.to_number,
+                    "title":       rec.blog_title,
+                    "slug":        rec.blog_slug,
+                    "status":      rec.status,
+                    "sent_at":     rec.sent_at.isoformat() if rec.sent_at else "",
+                    "reason":      rec.reason,
+                }
+    except Exception as exc:
+        logger.error("db_find_pending_approval: %s", exc)
+    return None
+
+
+# ── CRUD helpers — Publishing Log ─────────────────────────────────────────────
+
+def db_log(
+    action: str,
+    username: str = "",
+    approval_id: Optional[str] = None,
+    content_id: Optional[str] = None,
+    channel: str = "",
+    details: Optional[dict] = None,
+) -> None:
+    """Append an immutable entry to the publishing audit log."""
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            db.add(PublishingLog(
+                content_id=uuid.UUID(content_id) if content_id else None,
+                approval_id=approval_id,
+                username=username,
+                action=action,
+                channel=channel,
+                details=details or {},
+            ))
+    except Exception as exc:
+        logger.error("db_log: %s", exc)
+
+
+# ── CRUD helpers — Clerk User Settings ───────────────────────────────────────
+
+def db_get_user_settings(clerk_user_id: str) -> Optional[dict]:
+    """Fetch persistent website_name / api_key for a Clerk user ID."""
+    if not DB_AVAILABLE:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.query(SessionRecord).filter_by(token=clerk_user_id).first()
+            if rec:
+                return {
+                    "username":     rec.username,
+                    "website_name": rec.website_name,
+                    "api_key":      rec.api_key,
+                }
+    except Exception as exc:
+        logger.error("db_get_user_settings: %s", exc)
+    return None
+
+
+def db_upsert_clerk_user(
+    clerk_user_id: str,
+    email: str,
+    username: str = "",
+) -> None:
+    """
+    Atomically insert or update a Clerk user in the users table.
+    Conflict target is clerk_user_id — usernames are NOT globally unique.
+    """
+    if not DB_AVAILABLE:
+        print("[ContentAI] db_upsert_clerk_user: DB not available — skipping")
+        return
+
+    print(f"[ContentAI] db_upsert_clerk_user called: {clerk_user_id} ({email})")
+
+    from sqlalchemy import text
+
+    upsert_sql = text("""
+        INSERT INTO users (id, clerk_user_id, email, username, created_at)
+        VALUES (:row_id, :clerk_user_id, :email, :username, NOW())
+        ON CONFLICT (clerk_user_id) DO UPDATE SET
+            email    = EXCLUDED.email,
+            username = COALESCE(EXCLUDED.username, users.username)
+        RETURNING (xmax = 0) AS inserted
+    """)
+
+    def _execute(uname):
+        with engine.connect() as conn:
+            result = conn.execute(upsert_sql, {
+                "row_id":        str(uuid.uuid4()),
+                "clerk_user_id": clerk_user_id,
+                "email":         email,
+                "username":      uname or None,
+            })
+            row = result.fetchone()
+            conn.commit()
+            return row
+
+    try:
+        row = _execute(username)
+        print(f"[ContentAI] DB commit success for user: {clerk_user_id}")
+        if row and row[0]:
+            print(f"[ContentAI] User insert success: {clerk_user_id} ({email})")
+            logger.info("User saved to DB: %s (%s)", clerk_user_id, email)
+        else:
+            print(f"[DB] existing user reused — skipping duplicate insert for {clerk_user_id}")
+            print(f"[DB] user updated: {clerk_user_id} ({email})")
+            logger.info("Existing user found + updated: %s (%s)", clerk_user_id, email)
+
+    except Exception as exc:
+        exc_str = str(exc).lower()
+        # Belt-and-suspenders: if the stale ix_users_username index hasn't been
+        # dropped yet by the migration, retry without the username field so the
+        # login never fails due to a duplicate username.
+        if "ix_users_username" in exc_str or ("unique" in exc_str and "username" in exc_str):
+            print(f"[DB] duplicate prevented — username collision for {clerk_user_id}, retrying without username")
+            logger.warning("Username unique conflict for %s — retrying without username", clerk_user_id)
+            try:
+                row = _execute("")
+                print(f"[DB] user updated: {clerk_user_id} (username omitted to prevent duplicate)")
+                logger.info("User upserted without username: %s", clerk_user_id)
+            except Exception as exc2:
+                print(f"[ContentAI] DB error in db_upsert_clerk_user (retry): {exc2}")
+                logger.error("db_upsert_clerk_user retry error: %s", exc2)
+        else:
+            print(f"[ContentAI] DB error in db_upsert_clerk_user: {exc}")
+            logger.error("db_upsert_clerk_user error: %s", exc)
+
+
+def db_upsert_user_settings(
+    clerk_user_id: str,
+    username: str,
+    website_name: str = "",
+    api_key: str = "",
+) -> None:
+    """Create or update persistent settings for a Clerk user (keyed by user ID)."""
+    if not DB_AVAILABLE:
+        return
+    try:
+        with get_db() as db:
+            if db is None:
+                return
+            rec = db.query(SessionRecord).filter_by(token=clerk_user_id).first()
+            if rec:
+                rec.username  = username
+                if website_name:
+                    rec.website_name = website_name
+                if api_key:
+                    rec.api_key = api_key
+                rec.last_used = datetime.now(timezone.utc)
+            else:
+                db.add(SessionRecord(
+                    token=clerk_user_id,
+                    username=username,
+                    website_name=website_name,
+                    api_key=api_key,
+                ))
+    except Exception as exc:
+        logger.error("db_upsert_user_settings: %s", exc)

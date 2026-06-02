@@ -11,7 +11,45 @@ from datetime import datetime, timezone
 
 load_dotenv()
 
+try:
+    import jwt as pyjwt
+    from jwt import PyJWKClient
+    _PYJWT_OK = True
+except ImportError:
+    _PYJWT_OK = False
+
+from database import (
+    DB_AVAILABLE, init_db,
+    db_save_content, db_save_social_posts,
+    db_create_approval, db_get_approval, db_update_approval, db_find_pending_approval,
+    db_log,
+    db_get_user_settings, db_upsert_user_settings,
+    db_upsert_clerk_user,
+)
+
 app = FastAPI(title="ContentAI")
+
+
+@app.on_event("startup")
+async def startup_event():
+    ok = init_db()
+    if ok:
+        print("[ContentAI] Neon PostgreSQL connected — persistence enabled.")
+        from topic_db import init_topic_tables
+        init_topic_tables()
+        from content_db import init_article_tables
+        init_article_tables()
+        from social_db import init_social_tables
+        init_social_tables()
+        from cms_content_db import init_cms_content_tables
+        init_cms_content_tables()
+    else:
+        print("[ContentAI] WARNING: No DATABASE_URL — running in memory-only mode.")
+    if CLERK_PUBLISHABLE_KEY:
+        print(f"[ContentAI] Clerk auth configured — JWKS: {_derive_jwks_url(CLERK_PUBLISHABLE_KEY)}")
+    else:
+        print("[ContentAI] WARNING: CLERK_PUBLISHABLE_KEY not set — auth will fail.")
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,23 +58,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-ADMIN_USER   = os.getenv("ADMIN_USER",   "admin")
-ADMIN_PASS   = os.getenv("ADMIN_PASS",   "admin123")
 SERVER_KEY   = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
+CLERK_PUBLISHABLE_KEY = os.getenv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "")
+CLERK_SECRET_KEY      = os.getenv("CLERK_SECRET_KEY", "")
+
 TWILIO_SID      = os.getenv("TWILIO_ACCOUNT_SID", "")
 TWILIO_TOKEN    = os.getenv("TWILIO_AUTH_TOKEN", "")
-TWILIO_FROM     = os.getenv("TWILIO_WHATSAPP_FROM", "")   # whatsapp:+918796289594
-TWILIO_TMPL_SID = os.getenv("TWILIO_TEMPLATE_SID", "")    # HXdcd27a...
+TWILIO_FROM     = os.getenv("TWILIO_WHATSAPP_FROM", "")
+TWILIO_TMPL_SID = os.getenv("TWILIO_TEMPLATE_SID", "")
 TWILIO_SMS_FROM = os.getenv("TWILIO_SMS_FROM", "")
 
 META_WA_TOKEN    = os.getenv("META_WA_TOKEN", "")
 META_WA_PHONE_ID = os.getenv("META_WA_PHONE_ID", "")
 META_WA_TEMPLATE = os.getenv("META_WA_TEMPLATE", "hello_world")
 
-sessions: dict = {}   # token → session dict
-approvals: dict = {}  # approval_id → record
+user_settings_cache: dict = {}   # clerk_user_id → session dict
+approvals: dict = {}             # approval_id → record
 
 
 # ── Models ─────────────────────────────────────────────────────────────────
@@ -49,12 +88,17 @@ class SaveSettingsRequest(BaseModel):
     website_name: str
     api_key: Optional[str] = None
 
+class UserSyncRequest(BaseModel):
+    clerk_user_id: str
+    email: str
+    username: Optional[str] = ""
+
 class BlogRequest(BaseModel):
     website_name: str
     topic: str
     keywords:   Optional[str] = ""
     tone:       str = "professional"
-    word_count: int = 1000
+    word_count: int = 1400
     api_key:    Optional[str] = None
 
 class PodcastRequest(BaseModel):
@@ -79,13 +123,56 @@ class WhatsAppRequest(BaseModel):
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
+_jwks_client = None
+
+
+def _derive_jwks_url(pk: str) -> str:
+    suffix = pk.split("_", 2)[-1]
+    padding = (-len(suffix)) % 4
+    domain = base64.b64decode(suffix + "=" * padding).decode().rstrip("$")
+    return f"https://{domain}/.well-known/jwks.json"
+
+
+def _get_jwks_client():
+    global _jwks_client
+    if _jwks_client is None and _PYJWT_OK and CLERK_PUBLISHABLE_KEY:
+        _jwks_client = PyJWKClient(_derive_jwks_url(CLERK_PUBLISHABLE_KEY), cache_keys=True)
+    return _jwks_client
+
+
 def verify_session(authorization: Optional[str] = Header(default=None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentication required")
+    if not _PYJWT_OK or not CLERK_PUBLISHABLE_KEY:
+        raise HTTPException(status_code=503, detail="Clerk auth not configured on server")
     token = authorization[7:]
-    if token not in sessions:
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required — empty token")
+    try:
+        client = _get_jwks_client()
+        signing_key = client.get_signing_key_from_jwt(token)
+        claims = pyjwt.decode(
+            token, signing_key.key, algorithms=["RS256"],
+            options={"verify_exp": True},
+        )
+        print(f"[Auth] backend token verified successfully")
+    except Exception as e:
+        print(f"[Auth] JWT verification failed: {e}")
         raise HTTPException(status_code=401, detail="Session expired — please log in again")
-    return sessions[token]
+    user_id: str = claims.get("sub", "")
+    print(f"[Auth] authenticated user id: {user_id}")
+    if user_id in user_settings_cache:
+        return user_settings_cache[user_id]
+    db_settings = db_get_user_settings(user_id) or {}
+    session = {
+        "_token":          user_id,
+        "_clerk_user_id":  user_id,
+        "username":        db_settings.get("username", user_id),
+        "website_name":    db_settings.get("website_name", ""),
+        "api_key":         db_settings.get("api_key", ""),
+    }
+    user_settings_cache[user_id] = session
+    return session
 
 
 def get_model(req_key: Optional[str], session: dict):
@@ -110,6 +197,100 @@ def parse_json_response(text: str) -> dict:
     return json.loads(text)
 
 
+def _enrich_seo_fields(result: dict, topic: str, focus_kw: str, model) -> dict:
+    """
+    Validate every SEO field the scorer checks.  Any field that is missing,
+    empty, or below the minimum count is collected into one compact gap-fill
+    prompt and patched with a single additional AI call.
+
+    Logs:
+        [SEO] enrichment needed: [list of fields]
+        [SEO] enriched '<field>': <preview>
+        [SEO] enrichment skipped (all fields present)
+        [SEO] enrichment failed (non-fatal): <error>
+    """
+    gaps: dict[str, str] = {}
+
+    # 1. meta_description — needs 150-160 chars
+    desc = result.get("meta_description", "")
+    if not (148 <= len(desc) <= 162):
+        gaps["meta_description"] = (
+            f'Write ONE meta description for the topic "{topic}". '
+            f'It MUST be exactly 150-160 characters long (count every character). '
+            f'It MUST contain the keyword "{focus_kw}". '
+            f'End with a clear value proposition. Return a plain string, not an array.'
+        )
+
+    # 2. secondary_keywords — need ≥ 5 distinct phrases
+    if len(result.get("secondary_keywords", [])) < 5:
+        gaps["secondary_keywords"] = (
+            f'Generate 7 secondary keywords for a blog post about "{topic}". '
+            f'Include long-tail phrases, related queries, and keyword variations of "{focus_kw}". '
+            f'Return a JSON array of exactly 7 distinct strings.'
+        )
+
+    # 3. semantic_keywords — need ≥ 4 LSI variants
+    if len(result.get("semantic_keywords", [])) < 4:
+        gaps["semantic_keywords"] = (
+            f'Generate 5 LSI / semantic keyword variants of "{focus_kw}" for the topic "{topic}". '
+            f'Include synonyms, related concepts, and natural language alternatives. '
+            f'Return a JSON array of exactly 5 distinct strings.'
+        )
+
+    # 4. faq — need ≥ 5 question/answer pairs
+    if len(result.get("faq", [])) < 5:
+        gaps["faq"] = (
+            f'Write exactly 5 FAQ items about "{topic}". '
+            f'Each question must mirror a real Google search query about this topic. '
+            f'Each answer must be 2-3 complete sentences and naturally include the keyword "{focus_kw}". '
+            f'Return a JSON array of objects: [{{"question": "...", "answer": "..."}}]'
+        )
+
+    # 5. tags — need ≥ 5 tags
+    if len(result.get("tags", [])) < 5:
+        gaps["tags"] = (
+            f'Generate 6 SEO-friendly blog tags for a post about "{topic}". '
+            f'Mix 2 broad category tags, 2 specific topic tags, and 2 long-tail tags. '
+            f'Return a JSON array of exactly 6 lowercase strings.'
+        )
+
+    if not gaps:
+        print("[SEO] enrichment skipped (all fields present)")
+        return result
+
+    print(f"[SEO] enrichment needed: {list(gaps.keys())}")
+
+    # Build one compact gap-fill prompt requesting ALL missing fields at once
+    schema_lines = "\n".join(
+        f'  "{field}": <{instruction}>'
+        for field, instruction in gaps.items()
+    )
+    fill_prompt = (
+        f'You are an SEO specialist. A blog post about "{topic}" '
+        f'(focus keyword: "{focus_kw}") is missing the following SEO fields.\n\n'
+        f'Return ONLY a raw JSON object with EXACTLY these keys '
+        f'(no markdown fences, no extra text):\n'
+        f'{{\n{schema_lines}\n}}\n\n'
+        f'Follow every instruction in the angle-brackets for each field precisely.'
+    )
+
+    try:
+        fill_resp = model.generate_content(fill_prompt)
+        fill_data = parse_json_response(fill_resp.text)
+
+        for field in list(gaps.keys()):
+            value = fill_data.get(field)
+            if value:
+                result[field] = value
+                preview = repr(value)[:80] if not isinstance(value, list) else f"{len(value)} items"
+                print(f"[SEO] enriched '{field}': {preview}")
+
+    except Exception as exc:
+        print(f"[SEO] enrichment failed (non-fatal): {exc}")
+
+    return result
+
+
 # ── Routes ─────────────────────────────────────────────────────────────────
 
 @app.get("/api/status")
@@ -117,13 +298,43 @@ async def status():
     return {"ok": True, "has_api_key": bool(SERVER_KEY)}
 
 
-@app.post("/api/login")
-async def login(req: LoginRequest):
-    if req.username.strip() == ADMIN_USER and req.password == ADMIN_PASS:
-        token = secrets.token_hex(32)
-        sessions[token] = {"username": req.username.strip()}
-        return {"success": True, "token": token, "has_api_key": bool(SERVER_KEY)}
-    raise HTTPException(status_code=401, detail="Invalid username or password")
+@app.get("/api/clerk-config")
+async def clerk_config():
+    return {"publishable_key": CLERK_PUBLISHABLE_KEY}
+
+
+@app.post("/api/user/sync")
+async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session)):
+    """Persist authenticated Clerk user into the users table."""
+    print(f"[ContentAI] POST /api/user/sync — route hit: {req.clerk_user_id} ({req.email})")
+
+    # Use body's clerk_user_id as canonical; fall back to JWT sub if missing
+    clerk_user_id = req.clerk_user_id or session.get("_clerk_user_id", "")
+    if not clerk_user_id:
+        print("[ContentAI] /api/user/sync — no clerk_user_id, skipping")
+        return {"ok": False, "reason": "no clerk_user_id"}
+
+    try:
+        db_upsert_clerk_user(
+            clerk_user_id=clerk_user_id,
+            email=req.email,
+            username=req.username or "",
+        )
+        print(f"[ContentAI] /api/user/sync — db_upsert_clerk_user completed for {clerk_user_id}")
+    except Exception as exc:
+        print(f"[ContentAI] /api/user/sync — db error: {exc}")
+        raise HTTPException(status_code=500, detail=f"DB sync failed: {exc}")
+
+    return {"ok": True, "clerk_user_id": clerk_user_id}
+
+
+@app.get("/api/user/settings")
+async def user_settings_endpoint(session: dict = Depends(verify_session)):
+    return {
+        "username":     session.get("username", ""),
+        "website_name": session.get("website_name", ""),
+        "has_api_key":  bool(session.get("api_key") or SERVER_KEY),
+    }
 
 
 @app.post("/api/save-settings")
@@ -131,6 +342,13 @@ async def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify
     session["website_name"] = req.website_name
     if req.api_key:
         session["api_key"] = req.api_key
+    user_id = session.get("_clerk_user_id", session.get("_token", ""))
+    db_upsert_user_settings(
+        clerk_user_id=user_id,
+        username=session.get("username", user_id),
+        website_name=req.website_name,
+        api_key=req.api_key or "",
+    )
     return {"success": True}
 
 
@@ -172,43 +390,92 @@ async def generate_blog(req: BlogRequest, session: dict = Depends(verify_session
 
     prompt = f"""You are an expert SEO content strategist and writer for {req.website_name}.
 
-Write a comprehensive, SEO-optimized blog post:
-- Topic: {req.topic}
-- Primary Keywords: {req.keywords or "identify the most impactful keywords for this topic"}
-- Tone: {req.tone}
-- Target Length: ~{req.word_count} words
-- Brand: {req.website_name}
+TASK: Write a comprehensive, SEO-optimised blog post that ranks on Google.
 
-Return ONLY raw JSON (no markdown fences, no extra text) matching this schema:
+CONTENT SPECS:
+- Topic: {req.topic}
+- Primary Keyword: {req.keywords or "identify the single highest-impact keyword for this topic"}
+- Tone: {req.tone}
+- Brand / Site: {req.website_name}
+- Body Word Count: Write EXACTLY {req.word_count}–{req.word_count + 300} words of article body. MINIMUM {req.word_count} words — strictly enforced.
+
+SEO RULES — follow every rule:
+1. TITLE: 50–60 characters (REQUIRED range, NOT a max). Primary keyword near the start.
+2. META DESCRIPTION: 150–160 characters. Include primary keyword + clear value proposition.
+3. KEYWORD PLACEMENT: Use the primary keyword in: the H1, the opening paragraph, at least 2 H2 headings, and the conclusion. Do NOT repeat the exact phrase more than once per 150 words.
+4. SEMANTIC VARIATION: Identify 4–6 LSI / semantic variants of the primary keyword. Weave them naturally throughout the body — never forced or repetitive.
+5. CONTENT STRUCTURE: H1 → intro (80–120 words with primary keyword in first sentence) → 5–7 H2 sections (each 150–250 words, opening sentence contains keyword or variant) → conclusion paragraph with CTA.
+6. FAQ SECTION: Write exactly 5 FAQ items. Each answer must be 2–4 sentences and naturally include a semantic variant. Questions must mirror real Google search queries for this topic.
+7. INTERNAL LINKS: Suggest exactly 3 internal link opportunities. Each must have a specific anchor text phrase (3–6 words) and a plausible URL slug that could exist on {req.website_name}. Do NOT invent external URLs.
+
+Return ONLY raw JSON (no markdown fences, no extra text):
 {{
-  "meta_title": "60-char max SEO title with primary keyword near the start",
-  "meta_description": "155-160 char meta description with primary keyword and clear value prop",
+  "meta_title": "50-60 char title — primary keyword near the start",
+  "meta_description": "150-160 char meta description with primary keyword and value prop",
   "slug": "lowercase-hyphenated-url-slug",
   "focus_keyword": "primary keyword phrase",
   "secondary_keywords": ["kw1", "kw2", "kw3", "kw4", "kw5"],
+  "semantic_keywords": ["lsi-variant-1", "lsi-variant-2", "lsi-variant-3", "lsi-variant-4"],
   "estimated_read_time": "X min read",
-  "blog_content": "Full markdown. Use # H1, ## H2, ### H3. Compelling intro, 4-6 b                                                                                                                                                                                          ody sections, practical examples, stats, actionable tips in lists, strong conclusion with CTA. Target {req.word_count} words.",
+  "blog_content": "Full markdown body. Start with # H1 (same as meta_title). Intro paragraph opens with primary keyword. ## H2 sections are 150-250 words each. Include real-world examples, data points, and numbered/bulleted lists. CTA in final paragraph. MINIMUM {req.word_count} words total.",
+  "faq": [
+    {{"question": "FAQ question 1 — mirrors a real search query?", "answer": "2-4 sentence answer with semantic keyword naturally used."}},
+    {{"question": "FAQ question 2?", "answer": "Clear, helpful answer."}},
+    {{"question": "FAQ question 3?", "answer": "Clear, helpful answer."}},
+    {{"question": "FAQ question 4?", "answer": "Clear, helpful answer."}},
+    {{"question": "FAQ question 5?", "answer": "Clear, helpful answer."}}
+  ],
+  "internal_links": [
+    {{"anchor_text": "3-6 word anchor phrase", "suggested_url": "/relevant-slug", "placement_hint": "after the intro paragraph"}},
+    {{"anchor_text": "second anchor phrase", "suggested_url": "/second-slug", "placement_hint": "within a relevant H2 section"}},
+    {{"anchor_text": "third anchor phrase", "suggested_url": "/third-slug", "placement_hint": "in the conclusion"}}
+  ],
   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
-  "seo_score_tips": ["Specific SEO tip 1", "tip 2", "tip 3"],
+  "seo_score_tips": ["Specific actionable SEO tip 1", "tip 2", "tip 3"],
   "social_snippet": "Engaging 1-2 sentence excerpt for social sharing"
 }}"""
 
     try:
         response = model.generate_content(prompt)
-        return parse_json_response(response.text)
+        result = parse_json_response(response.text)
+        focus_kw = result.get("focus_keyword") or req.keywords or req.topic
+        result = _enrich_seo_fields(result, req.topic, focus_kw, model)
+        db_save_content(
+            session_token=session.get("_token", ""),
+            username=session.get("username", ""),
+            website_name=req.website_name,
+            content_type="blog",
+            topic=req.topic,
+            content_json=result,
+        )
+        db_log("generate", username=session.get("username", ""), channel="api",
+               details={"type": "blog", "topic": req.topic, "site": req.website_name})
+        return result
     except json.JSONDecodeError:
-        return {
+        result = {
             "meta_title": req.topic[:60],
             "meta_description": f"Read about {req.topic} on {req.website_name}",
             "slug": req.topic.lower().replace(" ", "-"),
             "focus_keyword": req.topic,
             "secondary_keywords": [],
+            "semantic_keywords": [],
             "estimated_read_time": f"{req.word_count // 200} min read",
             "blog_content": response.text,
+            "faq": [],
+            "internal_links": [],
             "tags": [],
             "seo_score_tips": [],
             "social_snippet": "",
         }
+        db_save_content(
+            session_token=session.get("_token", ""),
+            username=session.get("username", ""),
+            website_name=req.website_name,
+            content_type="blog",
+            topic=req.topic,
+            content_json=result,
+        )
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generation error: {str(e)}")
 
@@ -298,9 +565,29 @@ WRITING RULES:
 
     try:
         response = model.generate_content(prompt)
-        return parse_json_response(response.text)
+        result = parse_json_response(response.text)
+        content_id = db_save_content(
+            session_token=session.get("_token", ""),
+            username=session.get("username", ""),
+            website_name=req.website_name,
+            content_type="podcast",
+            topic=req.topic,
+            content_json=result,
+        )
+        db_save_social_posts(
+            session_token=session.get("_token", ""),
+            username=session.get("username", ""),
+            website_name=req.website_name,
+            topic=req.topic,
+            social_media=result.get("social_media", {}),
+            content_id=content_id,
+        )
+        db_log("generate", username=session.get("username", ""), channel="api",
+               content_id=content_id,
+               details={"type": "podcast", "topic": req.topic, "site": req.website_name})
+        return result
     except json.JSONDecodeError:
-        return {
+        result = {
             "episode_title": req.topic,
             "episode_description": f"Episode about {req.topic} from {req.website_name}",
             "duration_estimate": f"{req.duration_minutes} min",
@@ -309,6 +596,15 @@ WRITING RULES:
             "social_media": {"twitter": "", "linkedin": "", "instagram": ""},
             "seo_keywords": [],
         }
+        db_save_content(
+            session_token=session.get("_token", ""),
+            username=session.get("username", ""),
+            website_name=req.website_name,
+            content_type="podcast",
+            topic=req.topic,
+            content_json=result,
+        )
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generation error: {str(e)}")
 
@@ -514,6 +810,15 @@ async def notify_whatsapp(req: WhatsAppRequest, _session: dict = Depends(verify_
         "sent_at": datetime.now(timezone.utc).isoformat(),
         "reason": "",
     }
+    db_create_approval(
+        approval_id=approval_id,
+        to_number=to_wa,
+        blog_title=req.blog_title,
+        blog_slug=req.blog_slug,
+        channel="whatsapp",
+    )
+    db_log("sent", approval_id=approval_id, channel="whatsapp",
+           details={"to": to_wa, "title": req.blog_title})
     return {"success": True, "approval_id": approval_id}
 
 
@@ -558,6 +863,15 @@ async def notify_sms(req: WhatsAppRequest, _session: dict = Depends(verify_sessi
         "sent_at": datetime.now(timezone.utc).isoformat(),
         "reason": "",
     }
+    db_create_approval(
+        approval_id=approval_id,
+        to_number=to_num,
+        blog_title=req.blog_title,
+        blog_slug=req.blog_slug,
+        channel="sms",
+    )
+    db_log("sent", approval_id=approval_id, channel="sms",
+           details={"to": to_num, "title": req.blog_title})
     return {"success": True, "approval_id": approval_id}
 
 
@@ -577,9 +891,15 @@ async def whatsapp_webhook(From: str = Form(...), Body: str = Form(...)):
     )
     if match and upper.startswith("APPROVE"):
         match["status"] = "approved"
+        db_update_approval(match["approval_id"], "approved")
+        db_log("approved", approval_id=match["approval_id"], channel="whatsapp")
     elif match and upper.startswith("REJECT"):
+        reason = text[6:].strip()
         match["status"] = "rejected"
-        match["reason"] = text[6:].strip()
+        match["reason"] = reason
+        db_update_approval(match["approval_id"], "rejected", reason)
+        db_log("rejected", approval_id=match["approval_id"], channel="whatsapp",
+               details={"reason": reason})
     else:
         # Not a reply — check if there's a pending blog to send to this person
         pending = next(
@@ -624,9 +944,15 @@ async def sms_webhook(From: str = Form(...), Body: str = Form(...)):
     if match:
         if text.startswith("APPROVE"):
             match["status"] = "approved"
+            db_update_approval(match["approval_id"], "approved")
+            db_log("approved", approval_id=match["approval_id"], channel="sms")
         elif text.startswith("REJECT"):
+            reason = Body.strip()[6:].strip()
             match["status"] = "rejected"
-            match["reason"] = Body.strip()[6:].strip()
+            match["reason"] = reason
+            db_update_approval(match["approval_id"], "rejected", reason)
+            db_log("rejected", approval_id=match["approval_id"], channel="sms",
+                   details={"reason": reason})
 
     return PlainTextResponse("", media_type="text/plain")
 
@@ -698,6 +1024,8 @@ async def template_status(_session: dict = Depends(verify_session)):
 async def get_approval(approval_id: str, _session: dict = Depends(verify_session)):
     record = approvals.get(approval_id.upper())
     if not record:
+        record = db_get_approval(approval_id)
+    if not record:
         raise HTTPException(status_code=404, detail="Approval not found")
     return record
 
@@ -707,6 +1035,22 @@ async def root():
     return FileResponse("static/index.html")
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+# ── Topic Research Router (isolated new feature) ─────────────────────────────
+from topic_routes import create_router as _create_topic_router
+app.include_router(_create_topic_router(verify_session))
+
+# ── AI Content Generation Router (Phase 5) ────────────────────────────────────
+from content_routes import create_router as _create_content_router
+app.include_router(_create_content_router(verify_session))
+
+# ── Social Post Generation Router (Phase 6) ───────────────────────────────────
+from social_routes import create_router as _create_social_router
+app.include_router(_create_social_router(verify_session))
+
+# ── Internal CMS Dashboard Router ────────────────────────────────────────────
+from internal_cms_routes import create_router as _create_internal_cms_router
+app.include_router(_create_internal_cms_router(verify_session))
 
 if __name__ == "__main__":
     import uvicorn

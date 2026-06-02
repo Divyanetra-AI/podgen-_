@@ -117,6 +117,275 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--t1);min-hei
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none !important;box-shadow:none !important}
 .err-msg{color:var(--err);font-size:13px;margin-top:10px;text-align:center;min-height:17px}
 
+/* ══════════════════════════════════════════════════
+   LOGIN MODAL
+══════════════════════════════════════════════════ */
+#loginScreen{
+  background:#060a0a;position:relative;overflow:hidden;
+}
+#loginScreen::before{
+  content:'';position:absolute;
+  top:-300px;left:50%;transform:translateX(-50%);
+  width:1100px;height:700px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(16,185,129,.07) 0%,transparent 60%);
+  pointer-events:none;
+}
+#loginScreen::after{
+  content:'';position:absolute;
+  bottom:-200px;right:-200px;
+  width:700px;height:700px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(6,182,212,.05) 0%,transparent 60%);
+  pointer-events:none;
+}
+.login-modal{
+  position:relative;z-index:1;
+  width:100%;max-width:480px;
+  animation:fadeUp .42s cubic-bezier(.22,1,.36,1);
+}
+.login-close{
+  position:absolute;top:-42px;right:0;
+  width:32px;height:32px;border-radius:50%;
+  background:rgba(255,255,255,.08);border:none;
+  color:rgba(255,255,255,.5);font-size:18px;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:all .15s;font-family:'Inter',sans-serif;
+  z-index:10;
+}
+.login-close:hover{background:rgba(255,255,255,.15);color:rgba(255,255,255,.9)}
+.login-title{
+  font-family:'Sora',sans-serif;font-size:26px;font-weight:800;
+  color:#fff;text-align:center;margin-bottom:8px;letter-spacing:-.02em;
+}
+.login-sub{
+  font-size:14px;color:rgba(255,255,255,.36);
+  text-align:center;margin-bottom:30px;
+}
+.btn-google{
+  width:100%;display:flex;align-items:center;justify-content:center;gap:12px;
+  background:rgba(255,255,255,.055);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:10px;padding:14px 20px;
+  font-size:15px;font-weight:600;color:#fff;
+  cursor:pointer;font-family:'Inter',sans-serif;
+  transition:background .2s,border-color .2s;
+  margin-bottom:24px;
+}
+.btn-google:hover{background:rgba(255,255,255,.095);border-color:rgba(255,255,255,.18)}
+.login-divider{
+  display:flex;align-items:center;gap:14px;margin-bottom:24px;
+}
+.login-divider-line{flex:1;height:1px;background:rgba(255,255,255,.08)}
+.login-divider-text{font-size:13px;color:rgba(255,255,255,.28);flex-shrink:0}
+.login-lbl{
+  display:block;font-size:11px;font-weight:700;
+  color:rgba(255,255,255,.38);letter-spacing:.1em;
+  text-transform:uppercase;margin-bottom:8px;
+}
+.login-inp{
+  width:100%;background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:10px;padding:14px 16px;
+  color:#fff;font-size:15px;font-family:'Inter',sans-serif;
+  outline:none;transition:border-color .18s,box-shadow .18s;
+  display:block;margin-bottom:20px;
+}
+.login-inp:focus{
+  border-color:rgba(16,185,129,.5);
+  box-shadow:0 0 0 3px rgba(16,185,129,.1);
+}
+.login-inp::placeholder{color:rgba(255,255,255,.2)}
+.btn-signin{
+  width:100%;background:#10b981;border:none;border-radius:10px;
+  padding:15px 20px;font-size:16px;font-weight:700;color:#000;
+  cursor:pointer;font-family:'Inter',sans-serif;
+  transition:all .2s;margin-top:4px;
+  box-shadow:0 0 32px rgba(16,185,129,.28);
+}
+.btn-signin:hover{background:#0ecf8e;box-shadow:0 0 52px rgba(16,185,129,.42);transform:translateY(-1px)}
+.btn-signin:active{transform:translateY(0)}
+.btn-signin:disabled{opacity:.4;cursor:not-allowed;transform:none !important;box-shadow:none}
+.login-footer-text{
+  text-align:center;margin-top:22px;
+  font-size:14px;color:rgba(255,255,255,.28);
+}
+.login-footer-text a{
+  color:rgba(255,255,255,.55);text-decoration:none;font-weight:500;transition:color .15s;
+}
+.login-footer-text a:hover{color:#10b981}
+
+/* ══════════════════════════════════════════════════
+   SETUP / ONBOARDING SCREEN
+══════════════════════════════════════════════════ */
+#setupScreen{
+  background:#060a0a;
+  position:relative;overflow:hidden;
+}
+#setupScreen::before{
+  content:'';position:absolute;
+  top:-320px;left:50%;transform:translateX(-50%);
+  width:1100px;height:720px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(16,185,129,.09) 0%,transparent 62%);
+  pointer-events:none;
+}
+#setupScreen::after{
+  content:'';position:absolute;
+  bottom:-200px;right:-200px;
+  width:720px;height:720px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(6,182,212,.06) 0%,transparent 62%);
+  pointer-events:none;
+}
+/* extra left glow */
+#setupScreen .setup-glow-l{
+  position:absolute;bottom:10%;left:-180px;
+  width:500px;height:500px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(ellipse,rgba(16,185,129,.04) 0%,transparent 65%);
+}
+
+.setup-card{
+  position:relative;z-index:1;
+  width:100%;max-width:540px;
+  background:rgba(255,255,255,.028);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:24px;padding:52px 48px 44px;
+  backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);
+  box-shadow:
+    0 0 0 1px rgba(16,185,129,.06),
+    0 32px 80px rgba(0,0,0,.7),
+    0 0 120px rgba(16,185,129,.04),
+    inset 0 1px 0 rgba(255,255,255,.06);
+  animation:fadeUp .44s cubic-bezier(.22,1,.36,1);
+}
+/* green shimmer line along top edge */
+.setup-card::before{
+  content:'';position:absolute;
+  top:0;left:50%;transform:translateX(-50%);
+  width:55%;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(16,185,129,.4),transparent);
+  border-radius:50%;
+}
+
+/* ── Logo ── */
+.setup-logo{
+  display:flex;align-items:center;gap:12px;margin-bottom:36px;
+}
+.setup-logo-icon{
+  width:40px;height:40px;border-radius:11px;flex-shrink:0;
+  background:linear-gradient(135deg,#10b981,#06b6d4);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;color:#fff;font-family:'Sora',sans-serif;font-weight:800;
+  box-shadow:0 0 28px rgba(16,185,129,.55),0 4px 12px rgba(0,0,0,.3);
+}
+.setup-logo-text{display:flex;flex-direction:column;gap:0}
+.setup-logo-name{
+  font-family:'Sora',sans-serif;font-size:18px;font-weight:800;
+  color:#fff;letter-spacing:-.02em;line-height:1.2;
+}
+.setup-logo-by{
+  font-size:9px;font-weight:700;color:rgba(255,255,255,.32);
+  text-transform:uppercase;letter-spacing:.12em;margin-top:1px;
+}
+
+/* ── Step badge ── */
+.setup-badge{
+  display:inline-flex;align-items:center;gap:8px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);
+  border-radius:100px;padding:5px 16px;
+  font-size:10.5px;font-weight:700;color:rgba(255,255,255,.5);
+  text-transform:uppercase;letter-spacing:.12em;
+  margin-bottom:20px;backdrop-filter:blur(8px);
+}
+.setup-badge-dot{
+  width:6px;height:6px;border-radius:50%;background:#10b981;
+  box-shadow:0 0 8px #10b981;flex-shrink:0;
+  animation:badge-pulse 2.2s ease-in-out infinite;
+}
+
+/* ── Heading ── */
+.setup-heading{
+  font-family:'Sora',sans-serif;font-size:32px;font-weight:800;
+  color:#fff;line-height:1.12;letter-spacing:-.035em;margin-bottom:11px;
+}
+.setup-heading .setup-accent{color:#10b981}
+.setup-sub{
+  font-size:14.5px;color:rgba(255,255,255,.4);
+  line-height:1.72;margin-bottom:36px;
+}
+
+/* ── Fields ── */
+.setup-field-group{display:flex;flex-direction:column;gap:22px;margin-bottom:28px}
+.setup-field{display:flex;flex-direction:column}
+.setup-lbl{
+  display:block;font-size:11px;font-weight:700;
+  color:rgba(255,255,255,.36);text-transform:uppercase;
+  letter-spacing:.1em;margin-bottom:9px;
+}
+.setup-inp{
+  width:100%;background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:12px;padding:15px 18px;
+  color:#fff;font-size:15px;font-family:'Inter',sans-serif;
+  outline:none;transition:border-color .18s,box-shadow .18s,background .18s;
+}
+.setup-inp:hover{border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.065)}
+.setup-inp:focus{
+  border-color:rgba(16,185,129,.6);
+  box-shadow:0 0 0 3px rgba(16,185,129,.11);
+  background:rgba(255,255,255,.07);
+}
+.setup-inp::placeholder{color:rgba(255,255,255,.2)}
+.setup-hint{margin-top:8px;font-size:12px;color:rgba(255,255,255,.26);line-height:1.55}
+.setup-hint-teal{
+  margin-top:9px;font-size:12px;line-height:1.55;
+  color:rgba(6,182,212,.85);
+  background:rgba(6,182,212,.07);
+  border:1px solid rgba(6,182,212,.18);
+  border-radius:9px;padding:10px 14px;
+}
+
+/* ── CTA button ── */
+.setup-btn{
+  width:100%;background:#10b981;border:none;
+  border-radius:12px;padding:16px 24px;
+  font-size:15.5px;font-weight:700;color:#000;
+  cursor:pointer;font-family:'Inter',sans-serif;
+  letter-spacing:.01em;
+  transition:all .22s;
+  box-shadow:0 0 32px rgba(16,185,129,.3),0 4px 16px rgba(0,0,0,.2);
+  margin-bottom:4px;
+}
+.setup-btn:hover{
+  background:#0ecf8e;transform:translateY(-2px);
+  box-shadow:0 0 56px rgba(16,185,129,.48),0 8px 28px rgba(0,0,0,.3);
+}
+.setup-btn:active{transform:translateY(0)}
+.setup-btn:disabled{opacity:.42;cursor:not-allowed;transform:none !important;box-shadow:none !important}
+
+/* ── Error message ── */
+#setupErr{margin-top:12px;font-size:13px;text-align:center;min-height:16px}
+
+/* ── Feature pills ── */
+.setup-features{
+  display:flex;align-items:center;justify-content:center;
+  flex-wrap:wrap;gap:18px;
+  margin-top:28px;padding-top:22px;
+  border-top:1px solid rgba(255,255,255,.06);
+}
+.setup-feat{
+  font-size:11px;font-weight:600;
+  color:rgba(255,255,255,.2);
+  letter-spacing:.05em;
+  display:flex;align-items:center;gap:5px;
+}
+.setup-feat::before{
+  content:'';width:5px;height:5px;border-radius:50%;
+  background:#10b981;opacity:.5;flex-shrink:0;
+}
+
+@media(max-width:580px){
+  .setup-card{padding:36px 24px 32px;border-radius:20px}
+  .setup-heading{font-size:27px}
+}
+
 /* ── TOPBAR ──────────────────────────────────────── */
 #dashScreen{flex-direction:column;min-height:100vh}
 .topbar{
@@ -396,6 +665,731 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
   .content{padding:20px 16px}
   .tab-bar{width:100%}.tab-btn{flex:1;justify-content:center;padding:11px 12px}
 }
+
+/* ══════════════════════════════════════════════════
+   TOPIC RESEARCH TAB
+══════════════════════════════════════════════════ */
+.research-form-card{background:rgba(10,10,28,.7);backdrop-filter:blur(20px);border:1px solid var(--border);border-radius:var(--r);padding:28px;margin-bottom:24px;max-width:700px}
+.research-insights{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+.ri-card{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px}
+.ri-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px}
+.ri-val{font-size:13px;font-weight:700;color:var(--t1);margin-bottom:4px;line-height:1.4}
+.ri-sub{font-size:11px;color:var(--t3)}
+.seo-badge{font-size:11px;font-weight:800;border-radius:20px;padding:2px 10px;line-height:1.6;flex-shrink:0}
+.content-angle{font-size:12px;color:var(--p2);font-style:italic;margin:6px 0 10px;padding:8px 12px;background:rgba(124,58,237,.06);border-left:2px solid var(--p);border-radius:0 6px 6px 0;line-height:1.55}
+.topic-meta-row{display:flex;align-items:center;justify-content:space-between;margin-top:10px;flex-wrap:wrap;gap:6px}
+.topic-meta-badges{font-size:11px;color:var(--t3);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn-gen-blog{font-size:12px;font-weight:700;background:rgba(124,58,237,.12);border:1px solid rgba(124,58,237,.3);border-radius:6px;padding:6px 14px;color:var(--p2);cursor:pointer;font-family:inherit;transition:all .15s;white-space:nowrap}
+.btn-gen-blog:hover{background:rgba(124,58,237,.22);border-color:rgba(124,58,237,.5);color:var(--c2)}
+.research-summary-box{background:rgba(124,58,237,.06);border:1px solid rgba(124,58,237,.2);border-radius:var(--r2);padding:14px 18px;margin-bottom:22px;font-size:13px;color:var(--t2);line-height:1.7}
+@media(max-width:700px){.research-insights{grid-template-columns:1fr}}
+
+/* ══════════════════════════════════════════════════
+   DASHBOARD — PREMIUM REDESIGN
+   Aligned with onboarding palette (#060a0a + green/teal)
+══════════════════════════════════════════════════ */
+
+/* ── Page background + ambient glows ── */
+#dashScreen{background:#060a0a;position:relative}
+#dashScreen::before{
+  content:'';position:fixed;pointer-events:none;z-index:0;
+  top:-350px;left:50%;transform:translateX(-50%);
+  width:1400px;height:900px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(16,185,129,.07) 0%,transparent 60%);
+}
+#dashScreen::after{
+  content:'';position:fixed;pointer-events:none;z-index:0;
+  bottom:-300px;right:-300px;
+  width:900px;height:900px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(6,182,212,.05) 0%,transparent 62%);
+}
+
+/* ══════════════════════════════════════════════════
+   BLOG GENERATOR — PREMIUM REDESIGN
+   Palette aligned with onboarding screen
+══════════════════════════════════════════════════ */
+
+/* ── Ambient orbs recolored to green/teal palette ── */
+.o1{background:#10b981;opacity:.07}
+.o2{background:#06b6d4;opacity:.05}
+.o3{background:#059669;opacity:.05}
+
+/* ── Topbar — green/teal identity ── */
+.topbar{
+  background:rgba(4,4,10,0.95);
+  border-bottom:1px solid rgba(16,185,129,0.09);
+  box-shadow:0 1px 0 rgba(16,185,129,0.07),0 4px 32px rgba(0,0,0,0.55);
+}
+.tb-icon{
+  background:linear-gradient(135deg,#10b981,#06b6d4);
+  box-shadow:0 0 20px rgba(16,185,129,0.5);
+}
+.tb-brand-wrap{display:flex;flex-direction:column;gap:0;line-height:1}
+.tb-brand{
+  font-family:'Sora',sans-serif;font-size:17px;font-weight:800;
+  color:#fff;letter-spacing:-.02em;
+  /* override inherited gradient-clip from base CSS */
+  background:none;-webkit-text-fill-color:#fff;
+}
+.tb-by{
+  display:block;font-size:9px;font-weight:700;
+  color:rgba(16,185,129,0.5);text-transform:uppercase;
+  letter-spacing:.12em;margin-top:1px;
+}
+.site-pill{
+  background:rgba(16,185,129,0.09);
+  border:1px solid rgba(16,185,129,0.22);
+  color:rgba(110,231,183,0.85);letter-spacing:.01em;
+}
+.site-pill:hover{background:rgba(16,185,129,0.17);border-color:rgba(16,185,129,0.38)}
+.u-ava{background:linear-gradient(135deg,#10b981,#0891b2);box-shadow:0 0 12px rgba(16,185,129,0.35)}
+
+/* ── Tab bar — green active ── */
+.tab-bar{
+  background:rgba(255,255,255,0.025);
+  border:1px solid rgba(255,255,255,0.07);
+  padding:5px;gap:3px;
+}
+.tab-btn{color:rgba(148,163,184,0.65);font-size:13px;font-weight:500;padding:11px 20px}
+.tab-btn.on{
+  background:#10b981;color:#000 !important;
+  font-weight:700;letter-spacing:.01em;
+  box-shadow:0 2px 18px rgba(16,185,129,0.38);
+}
+.tab-btn:not(.on):hover{
+  color:rgba(110,231,183,0.9);
+  background:rgba(16,185,129,0.07);
+}
+
+/* ── Content area ── */
+.content{max-width:1380px;padding:32px 40px}
+
+/* ── Topics section ── */
+.topics-section{
+  background:rgba(255,255,255,0.022);
+  border:1px solid rgba(255,255,255,0.08);
+  border-radius:20px;padding:24px 26px;margin-bottom:24px;
+  position:relative;overflow:hidden;
+}
+.topics-section::before{
+  content:'';position:absolute;
+  top:0;left:50%;transform:translateX(-50%);
+  width:55%;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(16,185,129,0.4),transparent);
+}
+.topics-title{font-family:'Sora',sans-serif;font-size:14px;font-weight:700;color:#fff;display:flex;align-items:center;gap:9px}
+.topics-dot{
+  width:8px;height:8px;border-radius:50%;background:#10b981;flex-shrink:0;
+  box-shadow:0 0 10px #10b981;animation:badge-pulse 2.2s ease-in-out infinite;
+}
+#topicsSite{color:#10b981}
+.topics-refresh{
+  background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);
+  border-radius:8px;color:rgba(110,231,183,0.85);
+  padding:7px 14px;font-size:12px;font-weight:500;
+}
+.topics-refresh:hover{
+  background:rgba(16,185,129,0.16);border-color:rgba(16,185,129,0.4);color:#10b981;
+}
+.topics-divider{
+  font-size:11px;letter-spacing:.1em;color:rgba(71,85,105,0.65);
+  margin:20px 0 18px;
+}
+.topics-divider::before,.topics-divider::after{background:rgba(16,185,129,0.12)}
+.topic-card{
+  background:rgba(255,255,255,0.024);
+  border:1px solid rgba(255,255,255,0.07);border-radius:14px;padding:18px 20px;
+}
+.topic-card::before{background:linear-gradient(135deg,rgba(16,185,129,0.07),transparent)}
+.topic-card:hover{
+  border-color:rgba(16,185,129,0.35);background:rgba(16,185,129,0.04);
+  box-shadow:0 6px 28px rgba(16,185,129,0.1);transform:translateY(-2px);
+}
+.tc-cat{color:#10b981}
+.tc-btn{color:#6ee7b7}
+.tc-btn:hover{color:#10b981}
+
+/* ── Generator layout ── */
+.gen{grid-template-columns:400px 1fr;gap:26px;align-items:start}
+
+/* ── Form card — setup-card visual language ── */
+.form-card{
+  background:rgba(255,255,255,0.026);
+  border:1px solid rgba(255,255,255,0.09);
+  border-radius:20px;padding:28px;
+  position:sticky;top:82px;overflow:hidden;
+  box-shadow:
+    0 0 0 1px rgba(16,185,129,0.05),
+    0 20px 56px rgba(0,0,0,0.52),
+    inset 0 1px 0 rgba(255,255,255,0.055);
+  backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+}
+/* Green shimmer top line — matches setup-card */
+.form-card::before{
+  content:'';position:absolute;
+  top:0;left:50%;transform:translateX(-50%);
+  width:60%;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(16,185,129,0.42),transparent);
+}
+.fc-title{
+  font-family:'Sora',sans-serif;
+  font-size:14px;font-weight:700;letter-spacing:.01em;color:#fff;
+  padding-bottom:16px;margin-bottom:18px;
+  border-bottom:1px solid rgba(255,255,255,0.07);
+}
+.fc-section-divider{background:rgba(16,185,129,0.14)}
+.fc-section-divider::after{
+  background:rgba(4,4,10,1);
+  color:rgba(16,185,129,0.65);border-radius:4px;
+}
+
+/* ── Form field labels ── */
+.lbl{
+  font-size:11px;font-weight:700;
+  color:rgba(255,255,255,0.35);
+  text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px;
+}
+
+/* ── Inputs — match setup-inp exactly ── */
+.inp,.sel,.ta{
+  background:rgba(255,255,255,0.05);
+  border:1px solid rgba(255,255,255,0.1);
+  border-radius:12px;
+  padding:14px 17px;color:#fff;font-size:14px;
+  transition:border-color .18s,box-shadow .18s,background .18s;
+}
+.inp:hover,.sel:hover{border-color:rgba(255,255,255,0.16);background:rgba(255,255,255,0.065)}
+.inp:focus,.sel:focus,.ta:focus{
+  border-color:rgba(16,185,129,0.65) !important;
+  box-shadow:0 0 0 3px rgba(16,185,129,0.12) !important;
+  background:rgba(255,255,255,0.07);
+}
+.inp::placeholder,.ta::placeholder{color:rgba(255,255,255,0.22)}
+.hint{font-size:12px;color:rgba(255,255,255,0.26);line-height:1.55}
+.hint.info{color:rgba(6,182,212,0.88);background:rgba(6,182,212,0.07);border-color:rgba(6,182,212,0.2)}
+
+/* ── Primary button — matches setup-btn / landing CTA ── */
+.btn-p{
+  background:#10b981 !important;color:#000 !important;
+  border-radius:12px;font-size:15px;font-weight:700;
+  letter-spacing:.01em;padding:15px 22px;
+  box-shadow:0 0 30px rgba(16,185,129,0.28),0 4px 14px rgba(0,0,0,0.22);
+  width:100%;border:none;
+}
+.btn-p::after{display:none}
+.btn-p:hover{
+  background:#0ecf8e !important;
+  transform:translateY(-2px);
+  box-shadow:0 0 54px rgba(16,185,129,0.46),0 8px 26px rgba(0,0,0,0.28);
+}
+.btn-p:active{transform:translateY(0)}
+.btn-p:disabled{
+  opacity:.42;cursor:not-allowed;
+  transform:none !important;box-shadow:none !important;
+}
+
+/* ── Secondary button ── */
+.btn-g{
+  background:rgba(255,255,255,0.045);
+  border:1px solid rgba(255,255,255,0.1);
+  color:rgba(248,250,252,0.85);border-radius:9px;
+}
+.btn-g:hover{background:rgba(16,185,129,0.09);border-color:rgba(16,185,129,0.3);color:#fff}
+
+/* ── Result card — setup-card aesthetic ── */
+.res-card{
+  background:rgba(255,255,255,0.024);
+  border:1px solid rgba(255,255,255,0.09);
+  border-radius:20px;overflow:hidden;position:relative;
+  box-shadow:
+    0 0 0 1px rgba(16,185,129,0.04),
+    0 20px 56px rgba(0,0,0,0.45),
+    inset 0 1px 0 rgba(255,255,255,0.05);
+}
+.res-card::before{
+  content:'';position:absolute;
+  top:0;left:50%;transform:translateX(-50%);
+  width:50%;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(16,185,129,0.32),transparent);
+  z-index:1;
+}
+.res-head{
+  padding:18px 24px;
+  border-bottom:1px solid rgba(255,255,255,0.07);
+  background:linear-gradient(180deg,rgba(16,185,129,0.05) 0%,transparent 100%);
+}
+.res-head-t{font-family:'Sora',sans-serif;font-size:14px;font-weight:700;color:#fff}
+.res-body{padding:26px}
+
+/* ── Section labels ── */
+.slbl{
+  font-size:10px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;
+  color:rgba(16,185,129,0.65);
+  border-bottom:1px solid rgba(16,185,129,0.12);
+  padding-bottom:7px;margin:22px 0 12px;
+}
+hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
+
+/* ── Meta box ── */
+.meta-box{
+  background:rgba(16,185,129,0.03);
+  border:1px solid rgba(16,185,129,0.1);
+  border-radius:12px;padding:14px 18px;margin-bottom:20px;
+}
+.mrow{border-bottom:1px solid rgba(16,185,129,0.07);padding:8px 0}
+.mlbl{
+  font-size:10.5px;font-weight:700;
+  color:rgba(16,185,129,0.55);
+  text-transform:uppercase;letter-spacing:.08em;min-width:82px;
+}
+.mval{font-size:13px;color:#fff}
+.mval.mono{color:#34d399;font-size:12px}
+
+/* ── Tags ── */
+.tag{background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);color:#6ee7b7;border-radius:20px;padding:4px 12px;font-size:11.5px}
+.tag.c{background:rgba(6,182,212,0.09);border-color:rgba(6,182,212,0.2);color:#67e8f9}
+
+/* ── Blog render ── */
+.blog-r h1{background:linear-gradient(135deg,#f8fafc,#6ee7b7);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.blog-r h2{color:#6ee7b7;border-bottom:1px solid rgba(16,185,129,0.15);padding-bottom:0.3em}
+.blog-r h3{color:#67e8f9}
+.blog-r blockquote{border-left-color:#10b981}
+
+/* ── Empty state ── */
+.empty{padding:72px 32px;text-align:center}
+.empty-ico{font-size:46px;opacity:.35;margin-bottom:18px;display:block}
+.empty-t{font-family:'Sora',sans-serif;font-size:16px;font-weight:600;color:rgba(255,255,255,.4);margin-bottom:8px}
+.empty-d{font-size:13px;color:rgba(71,85,105,.9);line-height:1.68}
+
+/* ── Tips ── */
+.tips li{color:rgba(148,163,184,.85);border-bottom-color:rgba(255,255,255,.05);font-size:13px}
+
+/* ── CMS save button ── */
+.icms-save-btn{
+  background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.22);
+  color:#6ee7b7;border-radius:10px;padding:12px 18px;
+  font-size:13px;font-weight:600;letter-spacing:.01em;
+}
+.icms-save-btn:hover{background:rgba(16,185,129,0.2);border-color:rgba(16,185,129,0.45);color:#10b981}
+
+/* ── CMS dashboard ── */
+.icms-row:hover{border-color:rgba(16,185,129,0.28);background:rgba(16,185,129,0.03)}
+.icms-filter-btn.on{background:rgba(16,185,129,0.12);border-color:rgba(16,185,129,0.35);color:#6ee7b7}
+
+/* ── Social platform buttons ── */
+.social-platform-btn:hover:not(:disabled){background:rgba(16,185,129,0.07);border-color:rgba(16,185,129,0.28);color:#fff}
+
+/* ── Content viewer ── */
+.cv-panel{background:rgba(3,4,10,.98);border-color:rgba(255,255,255,.09)}
+.cv-header{background:rgba(3,4,10,.98);border-bottom-color:rgba(255,255,255,.07)}
+
+/* ── Toasts ── */
+.toast.ok{border-color:rgba(16,185,129,.5)}
+
+/* ── Responsive ── */
+@media(max-width:1200px){.gen{grid-template-columns:370px 1fr}}
+@media(max-width:960px){
+  .gen{grid-template-columns:1fr}
+  .form-card{position:static;border-radius:16px}
+  .res-card{border-radius:16px}
+  .topics-section{border-radius:16px}
+}
+@media(max-width:700px){
+  .content{padding:20px 18px}
+  .form-card{padding:22px 20px}
+  .res-body{padding:18px}
+  .topics-section{padding:18px 16px}
+  .tab-btn{font-size:12px;padding:10px 12px}
+}
+
+/* ══════════════════════════════════════════════════
+   LANDING PAGE
+══════════════════════════════════════════════════ */
+#landingScreen{
+  flex-direction:column;min-height:100vh;
+  background:#060a0a;overflow:hidden;position:relative;
+}
+
+/* Background radial glows */
+.land-glow{position:absolute;pointer-events:none;border-radius:50%}
+.land-glow-1{
+  top:-280px;left:50%;transform:translateX(-50%);
+  width:900px;height:600px;
+  background:radial-gradient(ellipse,rgba(16,185,129,.13) 0%,transparent 68%);
+}
+.land-glow-2{
+  top:30%;right:-250px;
+  width:700px;height:700px;
+  background:radial-gradient(ellipse,rgba(6,182,212,.07) 0%,transparent 65%);
+}
+.land-glow-3{
+  bottom:-200px;left:-200px;
+  width:600px;height:600px;
+  background:radial-gradient(ellipse,rgba(16,185,129,.06) 0%,transparent 65%);
+}
+
+/* ── LAND NAVBAR ─────────────────────────────────── */
+.land-nav{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:20px 48px;position:relative;z-index:10;
+  border-bottom:1px solid rgba(255,255,255,.05);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+.land-logo{display:flex;align-items:center;gap:12px;text-decoration:none;cursor:pointer}
+.land-logo-icon{
+  width:36px;height:36px;border-radius:9px;flex-shrink:0;
+  background:linear-gradient(135deg,#10b981,#06b6d4);
+  display:flex;align-items:center;justify-content:center;font-size:16px;
+  box-shadow:0 0 22px rgba(16,185,129,.4);
+}
+.land-logo-name{
+  font-family:'Sora',sans-serif;font-size:17px;font-weight:800;color:#fff;letter-spacing:-.02em;
+}
+.land-logo-by{
+  display:block;font-size:9px;font-weight:600;color:rgba(255,255,255,.35);
+  text-transform:uppercase;letter-spacing:.1em;margin-top:-1px;
+}
+.land-nav-r{display:flex;align-items:center;gap:12px}
+.btn-nav-login{
+  background:transparent;border:1px solid rgba(255,255,255,.14);border-radius:8px;
+  padding:9px 22px;font-size:13px;font-weight:600;color:rgba(255,255,255,.85);
+  cursor:pointer;font-family:'Inter',sans-serif;transition:all .2s;letter-spacing:.01em;
+}
+.btn-nav-login:hover{
+  border-color:rgba(16,185,129,.55);color:#10b981;
+  background:rgba(16,185,129,.07);
+}
+.btn-nav-start{
+  background:#10b981;border:none;border-radius:8px;
+  padding:9px 22px;font-size:13px;font-weight:700;color:#000;
+  cursor:pointer;font-family:'Inter',sans-serif;transition:all .2s;
+  box-shadow:0 0 20px rgba(16,185,129,.3);
+}
+.btn-nav-start:hover{background:#0d9f6e;box-shadow:0 0 32px rgba(16,185,129,.45);transform:translateY(-1px)}
+
+/* ── HERO ────────────────────────────────────────── */
+.land-hero{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:90px 24px 70px;position:relative;z-index:1;
+}
+.hero-badge{
+  display:inline-flex;align-items:center;gap:8px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);
+  border-radius:100px;padding:6px 18px;
+  font-size:10.5px;font-weight:700;color:rgba(255,255,255,.55);
+  text-transform:uppercase;letter-spacing:.12em;margin-bottom:40px;
+  backdrop-filter:blur(8px);
+}
+.hero-badge-dot{
+  width:7px;height:7px;border-radius:50%;background:#10b981;
+  box-shadow:0 0 10px #10b981;flex-shrink:0;
+  animation:badge-pulse 2.2s ease-in-out infinite;
+}
+@keyframes badge-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+
+.hero-h1{
+  font-family:'Sora',sans-serif;
+  font-size:clamp(40px,7.5vw,92px);
+  font-weight:800;line-height:1.03;letter-spacing:-.04em;
+  color:#fff;margin:0 0 28px;max-width:860px;
+}
+.hero-h1 .accent{color:#10b981}
+.hero-h1 .muted{color:rgba(255,255,255,.28)}
+
+.hero-sub{
+  font-size:clamp(15px,1.8vw,18px);color:rgba(255,255,255,.5);
+  max-width:540px;line-height:1.75;margin:0 0 52px;font-weight:400;
+}
+
+.hero-ctas{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center}
+.btn-hero-cta{
+  display:inline-flex;align-items:center;gap:9px;
+  border:none;border-radius:100px;
+  padding:16px 34px;font-size:15px;font-weight:700;
+  font-family:'Inter',sans-serif;cursor:pointer;transition:all .22s;
+}
+.btn-hero-cta.primary{
+  background:#fff;color:#000;
+  box-shadow:0 0 32px rgba(255,255,255,.22),0 0 70px rgba(255,255,255,.08);
+}
+.btn-hero-cta.primary:hover{
+  background:#f0f0f0;transform:translateY(-2px);
+  box-shadow:0 0 48px rgba(255,255,255,.35),0 0 90px rgba(255,255,255,.12);
+}
+.btn-hero-cta.secondary{
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+  color:#fff;backdrop-filter:blur(10px);
+}
+.btn-hero-cta.secondary:hover{
+  background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);
+  transform:translateY(-2px);
+}
+
+@media(max-width:640px){
+  .land-nav{padding:16px 20px}
+  .land-logo-name{font-size:15px}
+  .btn-nav-start{display:none}
+  .land-hero{padding:60px 20px 50px}
+  .hero-ctas{flex-direction:column;align-items:stretch;max-width:300px;margin:0 auto}
+  .btn-hero-cta{justify-content:center}
+}
+
+/* ══════════════════════════════════════════════════
+   AI STUDIO SECTION
+══════════════════════════════════════════════════ */
+.land-section{position:relative;z-index:1;padding:100px 48px}
+.land-section-inner{max-width:1100px;margin:0 auto}
+.sec-head{text-align:center;margin-bottom:64px}
+.sec-title{
+  font-family:'Sora',sans-serif;font-size:clamp(30px,5vw,52px);font-weight:800;
+  color:#fff;margin-bottom:16px;
+}
+.sec-sub{
+  font-size:clamp(14px,1.6vw,17px);color:rgba(255,255,255,.42);
+  max-width:520px;margin:0 auto;line-height:1.75;
+}
+.feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.feat-card{
+  background:rgba(255,255,255,.03);
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:20px;padding:36px 30px;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  transition:border-color .28s,box-shadow .28s,transform .28s;
+  position:relative;overflow:hidden;
+}
+.feat-card::before{
+  content:'';position:absolute;inset:0;border-radius:20px;
+  background:radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.035) 0%,transparent 65%);
+  pointer-events:none;
+}
+.feat-card:hover{
+  border-color:rgba(255,255,255,.13);
+  box-shadow:0 0 50px rgba(255,255,255,.03),0 20px 60px rgba(0,0,0,.45);
+  transform:translateY(-4px);
+}
+.feat-icon{
+  width:52px;height:52px;border-radius:14px;
+  display:flex;align-items:center;justify-content:center;
+  margin-bottom:28px;
+}
+.feat-icon.blue{
+  background:rgba(59,130,246,.16);
+  box-shadow:0 0 28px rgba(59,130,246,.1);
+}
+.feat-icon.teal{
+  background:rgba(16,185,129,.16);
+  box-shadow:0 0 28px rgba(16,185,129,.1);
+}
+.feat-icon.purple{
+  background:rgba(168,85,247,.16);
+  box-shadow:0 0 28px rgba(168,85,247,.1);
+}
+.feat-card-title{
+  font-family:'Sora',sans-serif;font-size:18px;font-weight:700;
+  color:#fff;margin-bottom:12px;
+}
+.feat-card-desc{font-size:14px;color:rgba(255,255,255,.42);line-height:1.78}
+
+/* ══════════════════════════════════════════════════
+   WORKFLOW SECTION
+══════════════════════════════════════════════════ */
+.workflow-section{
+  position:relative;z-index:1;padding:100px 48px;overflow:hidden;
+}
+.wf-glow{
+  position:absolute;top:-250px;right:-300px;
+  width:900px;height:900px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(16,185,129,.11) 0%,transparent 62%);
+  pointer-events:none;
+}
+.workflow-inner{
+  max-width:1100px;margin:0 auto;
+  display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:center;
+}
+.wf-heading{
+  font-family:'Sora',sans-serif;font-size:clamp(28px,4vw,48px);
+  font-weight:800;color:#fff;line-height:1.15;margin-bottom:48px;
+}
+.wf-accent{color:#10b981}
+.wf-steps{display:flex;flex-direction:column;gap:32px}
+.wf-step{display:flex;align-items:flex-start;gap:20px}
+.wf-num{
+  flex-shrink:0;width:40px;height:40px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.12);
+  display:flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:700;color:rgba(255,255,255,.38);
+  font-family:'Sora',sans-serif;letter-spacing:.06em;
+}
+.wf-step-title{font-family:'Sora',sans-serif;font-size:16px;font-weight:700;color:#fff;margin-bottom:5px}
+.wf-step-desc{font-size:14px;color:rgba(255,255,255,.38);line-height:1.65}
+
+/* Terminal card */
+.terminal-card{
+  background:rgba(8,10,8,.9);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:16px;overflow:hidden;
+  box-shadow:0 0 80px rgba(16,185,129,.05),0 40px 80px rgba(0,0,0,.55);
+}
+.term-titlebar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.06);
+  background:rgba(255,255,255,.018);
+}
+.term-dots{display:flex;gap:7px}
+.term-dot{width:12px;height:12px;border-radius:50%}
+.term-dot.r{background:#ff5f57}
+.term-dot.y{background:#ffbd2e}
+.term-dot.g{background:#28c840}
+.term-status{
+  font-size:10px;font-weight:700;letter-spacing:.14em;
+  color:rgba(255,255,255,.22);font-family:'Inter',sans-serif;
+}
+.term-body{padding:24px 22px;font-family:'Courier New',Courier,monospace;font-size:13px}
+.term-line{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:16px;color:rgba(255,255,255,.5);
+}
+.term-cmd{color:#10b981}
+.term-ok{color:#10b981;font-weight:700;font-size:11px;letter-spacing:.06em}
+.term-pct{color:rgba(255,255,255,.38);font-size:12px}
+.term-prog-wrap{margin-top:20px;padding-top:18px;border-top:1px solid rgba(255,255,255,.05)}
+.term-prog-bar{height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden}
+.term-prog-fill{
+  height:100%;background:linear-gradient(90deg,#10b981,#06b6d4);
+  border-radius:2px;animation:prog-pulse 2.6s ease-in-out infinite alternate;
+}
+@keyframes prog-pulse{from{width:60%}to{width:70%}}
+
+/* Footer */
+.land-footer{
+  position:relative;z-index:1;
+  border-top:1px solid rgba(255,255,255,.05);
+  padding:28px 48px;
+  display:flex;align-items:center;justify-content:space-between;
+}
+.lf-left{display:flex;align-items:center;gap:16px}
+.lf-brand{display:flex;align-items:center;gap:9px}
+.lf-logo-icon{
+  width:24px;height:24px;border-radius:6px;
+  background:linear-gradient(135deg,#10b981,#06b6d4);
+  display:flex;align-items:center;justify-content:center;font-size:10px;
+}
+.lf-brand-name{
+  font-family:'Sora',sans-serif;font-size:12px;font-weight:800;
+  color:rgba(255,255,255,.45);letter-spacing:.1em;text-transform:uppercase;
+}
+.lf-copy{font-size:11px;color:rgba(255,255,255,.18)}
+.lf-links{display:flex;gap:28px}
+.lf-link{
+  font-size:11px;font-weight:600;color:rgba(255,255,255,.22);
+  letter-spacing:.09em;text-transform:uppercase;
+  cursor:pointer;transition:color .15s;text-decoration:none;
+}
+.lf-link:hover{color:rgba(255,255,255,.55)}
+
+@media(max-width:900px){
+  .feat-grid{grid-template-columns:1fr}
+  .workflow-inner{grid-template-columns:1fr;gap:52px}
+}
+@media(max-width:640px){
+  .land-section{padding:72px 20px}
+  .workflow-section{padding:72px 20px}
+  .land-footer{padding:24px 20px;flex-direction:column;gap:14px;text-align:center}
+  .lf-left{flex-direction:column;gap:6px}
+}
+
+/* ══════════════════════════════════════════════════
+   AI CONTENT VIEWER (Phase 5)
+══════════════════════════════════════════════════ */
+.cv-overlay{position:fixed;inset:0;background:rgba(5,5,15,.92);backdrop-filter:blur(12px);
+  display:none;align-items:flex-start;justify-content:center;z-index:1000;overflow-y:auto;padding:24px 16px}
+.cv-overlay.on{display:flex}
+.cv-panel{background:rgba(10,10,28,.98);border:1px solid var(--border2);border-radius:20px;
+  width:100%;max-width:900px;margin:auto;overflow:hidden;animation:fadeUp .3s ease}
+.cv-header{padding:18px 24px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  position:sticky;top:0;background:rgba(10,10,28,.98);z-index:1;backdrop-filter:blur(12px)}
+.cv-title{font-family:'Sora',sans-serif;font-size:15px;font-weight:700;color:var(--t1);
+  flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-acts{display:flex;gap:8px;flex-shrink:0;align-items:center;flex-wrap:wrap}
+.cv-close{background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:50%;
+  width:30px;height:30px;display:flex;align-items:center;justify-content:center;
+  color:var(--t3);font-size:14px;cursor:pointer;font-family:inherit;transition:all .15s;flex-shrink:0}
+.cv-close:hover{border-color:var(--err);color:var(--err)}
+.cv-body{padding:28px 32px}
+.cv-seo-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:24px}
+.cv-meta-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--t3);margin-bottom:4px}
+.cv-meta-val{font-size:13px;font-weight:600;color:var(--t1);line-height:1.5}
+.cv-meta-desc{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);
+  padding:14px 16px;margin-bottom:22px;font-size:13px;color:var(--t2);line-height:1.65}
+.cv-toc{background:rgba(124,58,237,.06);border:1px solid rgba(124,58,237,.18);
+  border-radius:var(--r2);padding:14px 18px;margin-bottom:24px}
+.cv-toc-ttl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;
+  color:var(--p2);margin-bottom:10px}
+.cv-toc-item{font-size:13px;color:var(--t2);padding:4px 0;display:flex;align-items:center;gap:8px}
+.cv-toc-item::before{content:'§';font-size:10px;color:var(--p);flex-shrink:0}
+.cv-faq-item{border:1px solid var(--border);border-radius:var(--r2);margin-bottom:8px;overflow:hidden}
+.cv-faq-q{padding:12px 16px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+  font-size:13px;font-weight:600;color:var(--t1);transition:background .12s}
+.cv-faq-q:hover{background:rgba(255,255,255,.03)}
+.cv-faq-a{display:none;padding:0 16px 14px;font-size:13px;color:var(--t2);line-height:1.7}
+.cv-faq-a.open{display:block}
+.cv-hashtag{display:inline-flex;background:rgba(6,182,212,.08);border:1px solid rgba(6,182,212,.2);
+  border-radius:20px;padding:3px 12px;font-size:12px;color:var(--c2);margin:3px}
+.cv-cta-box{background:linear-gradient(135deg,rgba(124,58,237,.12),rgba(6,182,212,.08));
+  border:1px solid rgba(124,58,237,.25);border-radius:var(--r2);padding:16px 20px;margin-top:22px}
+.cv-cta-text{font-size:14px;font-weight:600;color:var(--t1);line-height:1.6}
+@media(max-width:700px){.cv-body{padding:20px 16px}.cv-seo-bar{grid-template-columns:1fr 1fr}}
+
+/* ══════════════════════════════════════════════════
+   SOCIAL POST GENERATOR (Phase 6)
+══════════════════════════════════════════════════ */
+.social-section{margin-top:28px;padding-top:24px;border-top:1px solid var(--border)}
+.social-btn-row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 16px}
+.social-platform-btn{
+  padding:10px 18px;border-radius:8px;font-size:13px;font-weight:600;
+  cursor:pointer;font-family:'Inter',sans-serif;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--t2);
+  transition:all .15s;display:inline-flex;align-items:center;gap:7px}
+.social-platform-btn:hover:not(:disabled){color:var(--t1);border-color:var(--p2);background:rgba(124,58,237,.08)}
+.social-platform-btn:disabled{opacity:.4;cursor:not-allowed}
+.social-result-card{background:rgba(255,255,255,.03);border:1px solid var(--border);
+  border-radius:var(--r2);overflow:hidden;animation:fadeUp .25s ease}
+.social-result-hd{padding:12px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:10px}
+.social-result-txt{padding:16px;font-size:13px;color:var(--t2);line-height:1.85;white-space:pre-wrap}
+.social-loading{padding:16px;color:var(--t3);font-size:13px;display:flex;align-items:center;gap:10px}
+
+.cms-publish-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+
+/* ── INTERNAL CMS DASHBOARD ──────────────────────── */
+.icms-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.icms-title{font-family:'Sora',sans-serif;font-size:16px;font-weight:700;color:var(--t1)}
+.icms-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.icms-filter-btn{background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:20px;padding:6px 14px;color:var(--t2);font-size:12px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s;display:inline-flex;align-items:center;gap:6px}
+.icms-filter-btn.on{background:rgba(124,58,237,.15);border-color:rgba(124,58,237,.4);color:var(--p2)}
+.icms-filter-btn:hover:not(.on){border-color:var(--border2);color:var(--t1)}
+.icms-count{background:rgba(255,255,255,.08);border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700}
+.icms-count.draft{background:rgba(245,158,11,.15);color:var(--warn)}
+.icms-count.approved{background:rgba(6,182,212,.15);color:var(--c)}
+.icms-count.published{background:rgba(16,185,129,.15);color:var(--ok)}
+.icms-post-list{display:flex;flex-direction:column;gap:10px}
+.icms-row{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px 18px;display:flex;align-items:center;gap:14px;transition:border-color .18s}
+.icms-row:hover{border-color:rgba(124,58,237,.3)}
+.icms-post-info{flex:1;min-width:0}
+.icms-post-title{font-size:14px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:5px}
+.icms-post-meta{font-size:12px;color:var(--t3);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.status-badge{display:inline-flex;align-items:center;border-radius:12px;padding:3px 10px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.status-badge.draft{background:rgba(245,158,11,.12);color:var(--warn);border:1px solid rgba(245,158,11,.25)}
+.status-badge.approved{background:rgba(6,182,212,.12);color:var(--c);border:1px solid rgba(6,182,212,.25)}
+.status-badge.published{background:rgba(16,185,129,.12);color:var(--ok);border:1px solid rgba(16,185,129,.25)}
+.icms-actions{display:flex;gap:6px;flex-shrink:0}
+.icms-del-btn{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);color:var(--err);border-radius:var(--r3);padding:7px 11px;cursor:pointer;font-size:13px;font-family:'Inter',sans-serif;transition:all .18s}
+.icms-del-btn:hover{background:rgba(239,68,68,.18)}
+.icms-empty{text-align:center;color:var(--t3);font-size:14px;line-height:1.7;padding:44px 20px;background:rgba(255,255,255,.02);border:1px dashed var(--border);border-radius:var(--r2)}
+.icms-save-btn{background:rgba(124,58,237,.15);border:1px solid rgba(124,58,237,.3);color:var(--p2);padding:10px 18px;border-radius:var(--r2);cursor:pointer;font-size:13px;font-weight:600;font-family:'Inter',sans-serif;transition:all .18s;white-space:nowrap}
+.icms-save-btn:hover{background:rgba(124,58,237,.28);border-color:rgba(124,58,237,.5)}
+.icms-save-btn:disabled{opacity:.55;cursor:default}
 </style>
 </head>
 <body>
@@ -403,127 +1397,372 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
 <!-- Animated orbs -->
 <div id="orbs"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div>
 
-<!-- ═══════════ LOGIN ═══════════ -->
-<div id="loginScreen" class="screen active">
-  <div class="auth-card">
-    <div class="brand-wrap">
-      <div class="brand-gem">✦</div>
-      <div class="brand-name">ContentAI</div>
-      <div class="brand-sub">SEO Blog · Podcast Studio · Powered by Gemini 2.5</div>
+<!-- ═══════════ LANDING ═══════════ -->
+<div id="landingScreen" class="screen active">
+  <!-- Background glow layers -->
+  <div class="land-glow land-glow-1"></div>
+  <div class="land-glow land-glow-2"></div>
+  <div class="land-glow land-glow-3"></div>
+
+  <!-- Navbar -->
+  <nav class="land-nav">
+    <div class="land-logo" onclick="void(0)">
+      <div class="land-logo-icon">✦</div>
+      <div>
+        <span class="land-logo-name">ContentAI</span>
+        <span class="land-logo-by">by Divyanetra</span>
+      </div>
     </div>
-    <div class="field"><label class="lbl" for="lu">Username</label>
-      <input class="inp" id="lu" type="text" placeholder="admin" autocomplete="username"></div>
-    <div class="field"><label class="lbl" for="lp">Password</label>
-      <input class="inp" id="lp" type="password" placeholder="••••••••" autocomplete="current-password"></div>
-    <button class="btn btn-p" id="loginBtn" onclick="doLogin()">Sign In →</button>
-    <div class="err-msg" id="loginErr"></div>
+    <div class="land-nav-r">
+      <button class="btn-nav-login" onclick="openApp()">Member Login</button>
+    </div>
+  </nav>
+
+  <!-- Hero -->
+  <section class="land-hero">
+    <div class="hero-badge">
+      <span class="hero-badge-dot"></span>
+      Generative Content Engine v2.0
+    </div>
+    <h1 class="hero-h1">
+      AI-Powered<br>
+      <span class="accent">Content</span> That<br>
+      <span class="muted">Ranks &amp; Converts.</span>
+    </h1>
+    <p class="hero-sub">
+      Create SEO blog posts, podcast scripts, and studio-quality audio in minutes.
+      Powered by Gemini 2.5 — the world's most advanced generative AI.
+    </p>
+    <div class="hero-ctas">
+      <button class="btn-hero-cta primary" onclick="openApp()">
+        Start Creating
+      </button>
+      <button class="btn-hero-cta secondary" onclick="openApp()">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style="flex-shrink:0"><path d="M3 2.5L11 7L3 11.5V2.5Z" fill="currentColor"/></svg>
+        Listen to Samples
+      </button>
+    </div>
+  </section>
+
+  <!-- ── AI STUDIO SECTION ─────────────────────────── -->
+  <section class="land-section">
+    <div class="land-section-inner">
+      <div class="sec-head">
+        <h2 class="sec-title">The AI Studio</h2>
+        <p class="sec-sub">A complete end-to-end audio production facility in your browser.</p>
+      </div>
+      <div class="feat-grid">
+
+        <!-- Deep Research -->
+        <div class="feat-card">
+          <div class="feat-icon blue">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(99,179,237,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </div>
+          <div class="feat-card-title">Deep Research</div>
+          <div class="feat-card-desc">Our agents scan real-time industry data to find compelling topics and trends relevant to your brand.</div>
+        </div>
+
+        <!-- Neural Scripting -->
+        <div class="feat-card">
+          <div class="feat-icon teal">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(52,211,153,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
+            </svg>
+          </div>
+          <div class="feat-card-title">Neural Scripting</div>
+          <div class="feat-card-desc">Generates natural, multi-speaker dialogue with personality, humor, and professional pacing.</div>
+        </div>
+
+        <!-- Viral Marketing Kit -->
+        <div class="feat-card">
+          <div class="feat-icon purple">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(192,132,252,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+            </svg>
+          </div>
+          <div class="feat-card-title">Viral Marketing Kit</div>
+          <div class="feat-card-desc">Automatically produces LinkedIn posts, Twitter threads, and viral visual assets to promote your show.</div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ── WORKFLOW SECTION ──────────────────────────── -->
+  <section class="workflow-section">
+    <div class="wf-glow"></div>
+    <div class="workflow-inner">
+
+      <!-- Left: heading + steps -->
+      <div>
+        <h2 class="wf-heading">From concept to<br><span class="wf-accent">wav file</span> in minutes.</h2>
+        <div class="wf-steps">
+          <div class="wf-step">
+            <div class="wf-num">01</div>
+            <div>
+              <div class="wf-step-title">Input Context</div>
+              <div class="wf-step-desc">Simply enter your company name and target audience.</div>
+            </div>
+          </div>
+          <div class="wf-step">
+            <div class="wf-num">02</div>
+            <div>
+              <div class="wf-step-title">Select Strategy</div>
+              <div class="wf-step-desc">Choose from AI-suggested topics based on real-time market signals.</div>
+            </div>
+          </div>
+          <div class="wf-step">
+            <div class="wf-num">03</div>
+            <div>
+              <div class="wf-step-title">Production</div>
+              <div class="wf-step-desc">Our audio engine renders voice, music, and cover art simultaneously.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: terminal card -->
+      <div class="terminal-card">
+        <div class="term-titlebar">
+          <div class="term-dots">
+            <div class="term-dot r"></div>
+            <div class="term-dot y"></div>
+            <div class="term-dot g"></div>
+          </div>
+          <div class="term-status">PROCESSING...</div>
+        </div>
+        <div class="term-body">
+          <div class="term-line">
+            <span><span class="term-cmd">&gt;</span> Initializing neural voice engine</span>
+            <span class="term-ok">[OK]</span>
+          </div>
+          <div class="term-line">
+            <span><span class="term-cmd">&gt;</span> Parsing script dialogue</span>
+            <span class="term-ok">[OK]</span>
+          </div>
+          <div class="term-line">
+            <span><span class="term-cmd">&gt;</span> Generating spectral data</span>
+            <span class="term-ok">[OK]</span>
+          </div>
+          <div class="term-line">
+            <span><span class="term-cmd">&gt;</span> Rendering 24kHz waveform...</span>
+            <span class="term-pct">65%</span>
+          </div>
+          <div class="term-prog-wrap">
+            <div class="term-prog-bar">
+              <div class="term-prog-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── FOOTER ────────────────────────────────────── -->
+  <footer class="land-footer">
+    <div class="lf-left">
+      <div class="lf-brand">
+        <div class="lf-logo-icon">✦</div>
+        <span class="lf-brand-name">ContentAI</span>
+      </div>
+      <span class="lf-copy">© 2024 Divyanetra Labs</span>
+    </div>
+    <div class="lf-links">
+      <a class="lf-link" href="#">Privacy</a>
+      <a class="lf-link" href="#">Terms</a>
+      <a class="lf-link" href="#">API</a>
+    </div>
+  </footer>
+
+</div>
+
+<!-- ═══════════ LOGIN ═══════════ -->
+<div id="loginScreen" class="screen">
+  <div class="login-modal">
+    <button class="login-close" onclick="show('landingScreen')" aria-label="Close">&#x2715;</button>
+    <div id="clerk-mount"></div>
   </div>
 </div>
 
 <!-- ═══════════ SETUP ═══════════ -->
 <div id="setupScreen" class="screen">
-  <div class="auth-card" style="max-width:500px">
-    <div class="step-lbl">Quick Setup</div>
-    <div class="step-title">Tell us about your brand</div>
-    <div class="step-desc">We'll personalise every blog post and podcast script with your brand identity.</div>
-    <div class="field"><label class="lbl" for="siteName">Website / Brand Name *</label>
-      <input class="inp" id="siteName" type="text" placeholder="e.g. TechInsights, Acme Corp, MyBrand" autocomplete="off">
-      <div class="hint">Used in all content for brand consistency.</div></div>
-    <div id="keySection" class="field"><label class="lbl" for="apiKey">Gemini API Key *</label>
-      <input class="inp" id="apiKey" type="password" placeholder="AIza...">
-      <div class="hint info">🔑 Session-only — never stored to disk. Get yours free at <strong>aistudio.google.com</strong></div></div>
-    <button class="btn btn-p" onclick="doSetup()">Continue to Studio →</button>
+  <div class="setup-glow-l"></div>
+  <div class="setup-card">
+
+    <!-- Brand logo -->
+    <div class="setup-logo">
+      <div class="setup-logo-icon">✦</div>
+      <div class="setup-logo-text">
+        <span class="setup-logo-name">ContentAI</span>
+        <span class="setup-logo-by">by Divyanetra</span>
+      </div>
+    </div>
+
+    <!-- Step badge -->
+    <div class="setup-badge">
+      <span class="setup-badge-dot"></span>
+      One last step
+    </div>
+
+    <!-- Heading -->
+    <h2 class="setup-heading">Set up your<br><span class="setup-accent">workspace</span></h2>
+    <p class="setup-sub">We'll personalise every blog post and podcast script with your brand identity — takes 10 seconds.</p>
+
+    <!-- Fields -->
+    <div class="setup-field-group">
+      <div class="setup-field">
+        <label class="setup-lbl" for="siteName">Website / Brand Name</label>
+        <input class="setup-inp" id="siteName" type="text"
+          placeholder="e.g. TechInsights, Acme Corp, MyBrand" autocomplete="off">
+        <div class="setup-hint">Used in all generated content for brand consistency.</div>
+      </div>
+
+      <div id="keySection" class="setup-field">
+        <label class="setup-lbl" for="apiKey">Gemini API Key</label>
+        <input class="setup-inp" id="apiKey" type="password" placeholder="AIza…">
+        <div class="setup-hint-teal">🔑 Session-only — never stored to disk. Get yours free at <strong>aistudio.google.com</strong></div>
+      </div>
+    </div>
+
+    <!-- CTA -->
+    <button class="setup-btn" onclick="doSetup()">Continue to Studio →</button>
     <div class="err-msg" id="setupErr"></div>
+
+    <!-- Feature pills -->
+    <div class="setup-features">
+      <span class="setup-feat">SEO Blog Generator</span>
+      <span class="setup-feat">Podcast Studio</span>
+      <span class="setup-feat">AI Research</span>
+      <span class="setup-feat">Internal CMS</span>
+    </div>
+
   </div>
 </div>
 
 <!-- ═══════════ DASHBOARD ═══════════ -->
 <div id="dashScreen" class="screen">
+
   <nav class="topbar">
     <div class="tb-l">
       <div class="tb-icon">✦</div>
-      <span class="tb-brand">ContentAI</span>
-      <span class="site-pill" id="sitePill" onclick="goSetup()" title="Click to change">🌐 <span id="siteDisp">—</span></span>
+      <div class="tb-brand-wrap">
+        <span class="tb-brand">ContentAI</span>
+        <span class="tb-by">by Divyanetra</span>
+      </div>
+      <span class="site-pill" id="sitePill" onclick="goSetup()" title="Click to change site">
+        🌐 <span id="siteDisp">—</span>
+      </span>
     </div>
     <div class="tb-r">
       <div class="u-ava" id="uAva">A</div>
       <span class="u-name" id="uName">User</span>
-      <button class="out-btn" onclick="doLogout()">Log out</button>
+      <button class="out-btn" onclick="doLogout()">Sign out</button>
     </div>
   </nav>
 
   <div class="content">
     <div class="tab-bar">
-      <button class="tab-btn on" id="t-blog" onclick="swTab('blog',this)">✍️ Blog Generator</button>
-      <button class="tab-btn"    id="t-pod"  onclick="swTab('pod',this)">🎙️ Podcast Studio</button>
+      <button class="tab-btn on" id="t-blog"    onclick="swTab('blog',this)">✍️ Blog</button>
+      <button class="tab-btn"   id="t-pod"      onclick="swTab('pod',this)">🎙️ Podcast</button>
+      <button class="tab-btn"   id="t-research" onclick="swTab('research',this)">🔬 Research</button>
+      <button class="tab-btn"   id="t-cms"      onclick="swTab('cms',this)">📋 CMS</button>
     </div>
 
     <!-- ── BLOG TAB ── -->
     <div id="tab-blog" class="tab-pnl on">
+
       <!-- AI-suggested topics -->
       <div class="topics-section">
         <div class="topics-header">
-          <div class="topics-title">✦ Top 10 Topics for <span id="topicsSite">your brand</span></div>
+          <div class="topics-title">
+            <span class="topics-dot"></span>
+            AI Topics for <span id="topicsSite">your brand</span>
+          </div>
           <button class="topics-refresh" onclick="suggestTopics()">↻ Refresh</button>
         </div>
-        <div id="topicsGrid"><div class="topics-empty">Loading topic suggestions…</div></div>
+        <div id="topicsGrid"><div class="topics-empty">Analysing your brand topics…</div></div>
       </div>
-      <div class="topics-divider">or enter a custom topic below</div>
+
+      <div class="topics-divider">or write your own topic below</div>
+
       <div class="gen">
+        <!-- Settings panel -->
         <div class="form-card">
-          <div class="fc-title">✍️ SEO Blog Settings</div>
-          <div class="field"><label class="lbl">Topic *</label>
-            <input class="inp" id="bTopic" placeholder="e.g. Best AI tools for small businesses in 2025"></div>
-          <div class="field"><label class="lbl">Target Keywords</label>
+          <div class="fc-title">Blog Settings</div>
+
+          <div class="field">
+            <label class="lbl">Topic *</label>
+            <input class="inp" id="bTopic" placeholder="e.g. Best AI tools for small businesses in 2025">
+          </div>
+
+          <div class="field">
+            <label class="lbl">Target Keywords</label>
             <input class="inp" id="bKw" placeholder="ai tools, small business, productivity">
-            <div class="hint">Comma-separated. Leave blank to auto-detect.</div></div>
+            <div class="hint">Comma-separated. Leave blank to auto-detect.</div>
+          </div>
+
           <div class="two">
-            <div class="field"><label class="lbl">Tone</label>
+            <div class="field">
+              <label class="lbl">Tone</label>
               <select class="sel" id="bTone">
                 <option value="professional">Professional</option>
                 <option value="casual and conversational">Casual</option>
                 <option value="authoritative">Authoritative</option>
                 <option value="educational and friendly">Educational</option>
                 <option value="creative and engaging">Creative</option>
-              </select></div>
-            <div class="field"><label class="lbl">Length</label>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl">Length</label>
               <select class="sel" id="bLen">
                 <option value="600">Short ~600w</option>
-                <option value="1000" selected>Medium ~1000w</option>
-                <option value="1500">Long ~1500w</option>
+                <option value="1000">Medium ~1000w</option>
+                <option value="1400" selected>SEO Optimal ~1400w ✦</option>
+                <option value="1600">Long ~1600w</option>
                 <option value="2000">Deep-dive ~2000w</option>
                 <option value="2500">Pillar ~2500w</option>
-              </select></div>
+              </select>
+            </div>
           </div>
+
           <button class="btn btn-p" id="genBlogBtn" onclick="genBlog()">✦ Generate SEO Blog</button>
 
-          <div style="border-top:1px solid var(--border);margin:20px 0"></div>
-          <div class="fc-title" style="margin-bottom:10px">📲 Send for Approval via WhatsApp</div>
+          <div class="fc-section-divider" data-label="WhatsApp Approval" style="margin:24px 0"></div>
+
           <div class="field">
             <label class="lbl">Reviewer's Phone Number</label>
             <input class="wa-inp inp" id="waPhone" type="tel" placeholder="+91XXXXXXXXXX">
           </div>
           <div style="display:flex;gap:8px">
-            <button class="btn-wa" id="waBtn" onclick="sendWhatsApp()" style="flex:1;border-radius:var(--r2);padding:13px">
-              📲 Send Blog for Approval
+            <button class="btn-wa" id="waBtn" onclick="sendWhatsApp()" style="flex:1;border-radius:10px;padding:12px 14px;font-size:13px;font-weight:600">
+              📲 Send for Approval
             </button>
-            <button class="btn" style="background:rgba(106,90,205,.3);border:1px solid rgba(106,90,205,.5);color:#9f7aea;padding:13px 16px;border-radius:var(--r2);cursor:pointer;font-size:12px;white-space:nowrap" onclick="testWhatsApp()">🧪 Diagnose</button>
+            <button class="btn btn-g btn-sm" style="white-space:nowrap;padding:12px 14px;border-radius:9px" onclick="testWhatsApp()">🧪 Diagnose</button>
           </div>
           <div class="wa-status" id="waStatus"></div>
-          <div id="waApprovalBtns" style="display:none;margin-top:12px">
-            <div style="font-size:12px;color:var(--t3);margin-bottom:8px">Auto-detecting reply… or mark manually:</div>
+          <div id="waApprovalBtns" style="display:none;margin-top:14px">
+            <div style="font-size:11.5px;color:rgba(71,85,105,0.85);margin-bottom:8px;letter-spacing:.02em">Auto-detecting reply… or mark manually:</div>
             <div style="display:flex;gap:8px">
-              <button onclick="markApproval('approved')" style="flex:1;padding:9px;border-radius:var(--r3);border:1px solid var(--ok);background:rgba(16,185,129,.08);color:var(--ok);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">✅ Approved</button>
-              <button onclick="markApproval('rejected')" style="flex:1;padding:9px;border-radius:var(--r3);border:1px solid var(--err);background:rgba(239,68,68,.08);color:var(--err);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">❌ Rejected</button>
+              <button onclick="markApproval('approved')" style="flex:1;padding:10px;border-radius:9px;border:1px solid rgba(16,185,129,.35);background:rgba(16,185,129,.07);color:var(--ok);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s">✅ Approved</button>
+              <button onclick="markApproval('rejected')" style="flex:1;padding:10px;border-radius:9px;border:1px solid rgba(239,68,68,.35);background:rgba(239,68,68,.07);color:var(--err);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s">❌ Rejected</button>
             </div>
           </div>
         </div>
+
+        <!-- Result panel -->
         <div id="blogResult">
-          <div class="res-card"><div class="empty">
-            <div class="empty-ico">✍️</div>
-            <div class="empty-t">Your blog post appears here</div>
-            <div class="empty-d">Enter a topic and click Generate to create an SEO-optimised post.</div>
-          </div></div>
+          <div class="res-card">
+            <div class="empty">
+              <span class="empty-ico">✍️</span>
+              <div class="empty-t">Your blog post will appear here</div>
+              <div class="empty-d">Choose a topic above or enter your own, then click <strong style="color:rgba(110,231,183,0.7)">Generate SEO Blog</strong> to create a fully optimised post.</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -535,33 +1774,35 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
           <div class="fc-title">🎙️ Podcast Settings</div>
           <div class="field"><label class="lbl">Episode Topic *</label>
             <input class="inp" id="pTopic" placeholder="e.g. How AI is reshaping content creation"></div>
-          <div class="field"><label class="lbl">Episode Length</label>
-            <select class="sel" id="pDur">
-              <option value="5">Short · 5 min</option>
-              <option value="10" selected>Standard · 10 min</option>
-              <option value="15">Extended · 15 min</option>
-              <option value="20">Long-form · 20 min</option>
-              <option value="30">Deep-dive · 30 min</option>
-            </select></div>
-          <div class="field"><label class="lbl">AI Voice</label>
-            <select class="sel" id="podVoice">
-              <option value="Kore">Kore — Firm &amp; Reliable</option>
-              <option value="Puck">Puck — Upbeat &amp; Energetic</option>
-              <option value="Charon">Charon — Informative &amp; Clear</option>
-              <option value="Aoede">Aoede — Breezy &amp; Natural ✦ recommended</option>
-              <option value="Zephyr">Zephyr — Bright &amp; Warm</option>
-              <option value="Orus">Orus — Deep &amp; Authoritative</option>
-              <option value="Fenrir">Fenrir — Excited &amp; Dynamic</option>
-              <option value="Leda">Leda — Conversational &amp; Friendly</option>
-            </select>
-            <div class="hint">Powered by Gemini TTS — real human-like voice synthesis.</div>
+          <div class="two">
+            <div class="field"><label class="lbl">Episode Length</label>
+              <select class="sel" id="pDur">
+                <option value="5">Short · 5 min</option>
+                <option value="10" selected>Standard · 10 min</option>
+                <option value="15">Extended · 15 min</option>
+                <option value="20">Long-form · 20 min</option>
+                <option value="30">Deep-dive · 30 min</option>
+              </select></div>
+            <div class="field"><label class="lbl">AI Voice</label>
+              <select class="sel" id="podVoice">
+                <option value="Kore">Kore — Firm</option>
+                <option value="Puck">Puck — Upbeat</option>
+                <option value="Charon">Charon — Clear</option>
+                <option value="Aoede">Aoede — Natural ✦</option>
+                <option value="Zephyr">Zephyr — Warm</option>
+                <option value="Orus">Orus — Deep</option>
+                <option value="Fenrir">Fenrir — Dynamic</option>
+                <option value="Leda">Leda — Friendly</option>
+              </select></div>
           </div>
-          <div class="field">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--t2)">
-              <input type="checkbox" id="useBlog" style="accent-color:var(--p);width:14px;height:14px">
+          <div class="hint" style="margin-top:-6px;margin-bottom:14px">Gemini TTS — real human-like voice synthesis.</div>
+          <div class="field" style="margin-bottom:18px">
+            <label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;color:rgba(148,163,184,0.85)">
+              <input type="checkbox" id="useBlog" style="accent-color:var(--p);width:15px;height:15px;border-radius:4px;flex-shrink:0">
               Use generated blog as source content
             </label>
-            <div class="hint">Adapts your SEO blog into a conversational script.</div></div>
+            <div class="hint" style="margin-top:5px;padding-left:24px">Adapts your SEO blog into a conversational script.</div>
+          </div>
           <button class="btn btn-p" id="genPodBtn" onclick="genPod()">✦ Generate Podcast Script</button>
         </div>
         <div id="podResult">
@@ -573,6 +1814,92 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
         </div>
       </div>
     </div>
+
+    <!-- ── RESEARCH TAB ── -->
+    <div id="tab-research" class="tab-pnl">
+
+      <!-- Input form -->
+      <div class="research-form-card">
+        <div class="fc-title">🔬 AI Topic Research</div>
+        <div class="field">
+          <label class="lbl">Website URL or Niche *</label>
+          <input class="inp" id="rNiche" type="text"
+            placeholder="e.g. fintech startup blog, AI SaaS tools, health &amp; wellness coaching">
+          <div class="hint">Enter your website URL or describe your niche to run deep AI research.</div>
+        </div>
+        <div class="two">
+          <div class="field">
+            <label class="lbl">Number of Topics</label>
+            <select class="sel" id="rCount">
+              <option value="4">4 — Quick scan</option>
+              <option value="6">6 topics</option>
+              <option value="8" selected>8 — Recommended ✦</option>
+              <option value="10">10 topics</option>
+              <option value="12">12 — Deep research</option>
+            </select>
+          </div>
+          <div class="field" style="display:flex;align-items:flex-end">
+            <button class="btn btn-p" id="researchBtn" onclick="startResearchFlow()" style="width:100%">✦ Run Research</button>
+          </div>
+        </div>
+        <div class="hint" style="margin-top:4px;padding:9px 12px;background:rgba(124,58,237,0.06);border:1px solid rgba(124,58,237,0.15);border-radius:8px;color:rgba(148,163,184,0.75)">
+          Runs 4 AI agents in sequence — niche analysis → audience profiling → trend detection → topic generation.
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div id="researchResult">
+        <div class="res-card">
+          <div class="empty">
+            <div class="empty-ico">🔬</div>
+            <div class="empty-t">AI Research Engine</div>
+            <div class="empty-d">Enter your niche and run 4 AI agents to discover high-value, SEO-optimised blog topics tailored to your audience.</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── CMS TAB ── -->
+    <div id="tab-cms" class="tab-pnl">
+
+      <div class="icms-header">
+        <div>
+          <div class="icms-title">📋 CMS Dashboard</div>
+          <div style="font-size:12px;color:rgba(71,85,105,0.85);margin-top:3px">Manage your blog posts through Draft → Approved → Published</div>
+        </div>
+        <button class="btn btn-g btn-sm" onclick="loadInternalCmsPosts()">↻ Refresh</button>
+      </div>
+
+      <div class="icms-filters">
+        <button class="icms-filter-btn on" onclick="filterCmsPosts('all',this)">All Posts <span id="icms-count-all" class="icms-count">0</span></button>
+        <button class="icms-filter-btn" onclick="filterCmsPosts('draft',this)">Draft <span id="icms-count-draft" class="icms-count draft">0</span></button>
+        <button class="icms-filter-btn" onclick="filterCmsPosts('approved',this)">Approved <span id="icms-count-approved" class="icms-count approved">0</span></button>
+        <button class="icms-filter-btn" onclick="filterCmsPosts('published',this)">Published <span id="icms-count-published" class="icms-count published">0</span></button>
+      </div>
+
+      <div id="icmsPostList">
+        <div class="icms-empty">No posts yet.<br>Generate a blog post and click <strong>Save to Internal CMS</strong> to get started.</div>
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<!-- Content Viewer Modal (Phase 5) -->
+<div id="cvOverlay" class="cv-overlay" onclick="if(event.target===this)openContentViewer(false)">
+  <div class="cv-panel">
+    <div class="cv-header">
+      <div class="cv-title" id="cvTitle">Article</div>
+      <div class="cv-acts">
+        <button class="btn btn-g btn-sm" onclick="copyGeneratedContent()">📋 Copy</button>
+        <button class="btn btn-g btn-sm" onclick="downloadMarkdown()">⬇ .md</button>
+        <button class="btn btn-g btn-sm" onclick="openContentInBlog()">✍️ Open in Blog</button>
+        <button class="cv-close" onclick="openContentViewer(false)">✕</button>
+      </div>
+    </div>
+    <div class="cv-body" id="cvBody"></div>
   </div>
 </div>
 
@@ -590,7 +1917,6 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
 // STATE
 // ════════════════════════════════════════
 const S = {
-  token:    localStorage.getItem('ca_tok')  || null,
   user:     localStorage.getItem('ca_usr')  || null,
   site:     localStorage.getItem('ca_site') || null,
   apiKey:   sessionStorage.getItem('ca_key')|| null,
@@ -602,6 +1928,19 @@ const S = {
 
 // audio player state
 let audioEl=null, audioCtx=null, analyser=null, srcNode=null, rafId=null, playing=false;
+
+// Clerk auth state
+let _clerk=null, _clerkReady=false, _clerkSession=null;
+const clerkAppearance={
+  variables:{
+    colorBackground:'#0f0f12',colorPrimary:'#10b981',
+    colorText:'#f8fafc',colorTextSecondary:'#94a3b8',
+    colorInputBackground:'rgba(255,255,255,0.05)',colorInputText:'#f8fafc',
+    colorTextOnPrimaryBackground:'#000',borderRadius:'10px',
+    fontFamily:"'Inter',sans-serif",
+  },
+  layout:{socialButtonsPlacement:'top',socialButtonsVariant:'blockButton'},
+};
 
 // ════════════════════════════════════════
 // UTILS
@@ -619,9 +1958,19 @@ function toast(msg,type='ok'){
 function copy(txt){navigator.clipboard.writeText(txt).then(()=>toast('Copied to clipboard!'))}
 function dl(txt,fn){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download=fn;a.click()}
 
+async function getToken(){
+  const s=_clerkSession||(_clerk&&_clerk.session);
+  if(!s){console.warn('[Auth] getToken: no Clerk session available');return'';}
+  const token=(await s.getToken())||'';
+  console.log('[Auth] token fetched:', token?`present (${token.slice(0,20)}...)`:'MISSING');
+  return token;
+}
+
 async function api(url,body){
+  const token=await getToken();
+  console.log('[Auth] auth header attached to:', url, '| token present:', !!token);
   const r=await fetch(url,{method:'POST',
-    headers:{'Content-Type':'application/json','Authorization':S.token?`Bearer ${S.token}`:''},
+    headers:{'Content-Type':'application/json','Authorization':token?`Bearer ${token}`:''},
     body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({detail:'Network error'}));
   if(!r.ok)throw new Error(d.detail||`HTTP ${r.status}`);
@@ -631,21 +1980,77 @@ async function api(url,body){
 // ════════════════════════════════════════
 // AUTH
 // ════════════════════════════════════════
-async function doLogin(){
-  const u=$('lu').value.trim(),p=$('lp').value;
-  $('loginErr').textContent='';
-  if(!u||!p){$('loginErr').textContent='Enter username and password.';return}
-  $('loginBtn').disabled=true;$('loginBtn').textContent='Signing in…';
+async function handleClerkAuth(){
+  if(!_clerk||!_clerk.user)return;
+  const u=_clerk.user;
+  S.user=u.primaryEmailAddress?.emailAddress||u.id;
+  console.log('[Auth] authenticated user id:', u.id);
   try{
-    const r=await fetch('/api/login',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
-    const d=await r.json();
-    if(!r.ok){$('loginErr').textContent=d.detail||'Login failed';return}
-    S.token=d.token;S.user=u;S.srvKey=d.has_api_key;
-    localStorage.setItem('ca_tok',S.token);localStorage.setItem('ca_usr',S.user);
-    S.site?enterDash():($('keySection').style.display=S.srvKey?'none':'block',show('setupScreen'))
-  }catch(e){$('loginErr').textContent='Cannot connect to server.'}
-  finally{$('loginBtn').disabled=false;$('loginBtn').textContent='Sign In →'}
+    const token=await getToken();
+    if(!token){console.warn('[Auth] handleClerkAuth: no token, skipping API sync');return;}
+    // Persist user to DB (fire-and-forget — does not affect auth flow)
+    fetch('/api/user/sync',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+      body:JSON.stringify({
+        clerk_user_id:u.id||'',
+        email:u.primaryEmailAddress?.emailAddress||'',
+        username:u.username||u.firstName||''
+      })
+    }).catch(()=>{});
+    const r=await fetch('/api/user/settings',{headers:{Authorization:`Bearer ${token}`}});
+    if(r.ok){
+      const d=await r.json();
+      S.site=d.website_name||localStorage.getItem('ca_site')||'';
+      S.srvKey=d.has_api_key;
+      S.user=d.username||S.user;
+      // Auto-redirect to dashboard if user already has a site set up
+      if(S.site&&$('setupScreen').classList.contains('active')){enterDash();}
+    }
+  }catch(e){console.error('[Auth] handleClerkAuth error:', e);}
+  localStorage.setItem('ca_usr',S.user);
+}
+
+async function initClerk(){
+  try{
+    const r=await fetch('/api/clerk-config');
+    const{publishable_key}=await r.json();
+    console.log('[Clerk] Fetched publishableKey:',publishable_key?'present ('+publishable_key.slice(0,12)+'...)':'MISSING');
+    if(!publishable_key)return;
+    // Derive Clerk's own CDN URL from the publishable key.
+    // Key format: pk_test_<base64url(frontendApi$)> — only Clerk's own CDN
+    // auto-instantiates window.Clerk; jsdelivr does not in Clerk v5+.
+    const b64=publishable_key.replace(/^pk_(test|live)_/,'');
+    const frontendApi=atob(b64.replace(/-/g,'+').replace(/_/g,'/')).replace(/\$+$/,'');
+    await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.setAttribute('data-clerk-publishable-key',publishable_key);
+      s.src=`https://${frontendApi}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js`;
+      s.crossOrigin='anonymous';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)
+    });
+    console.log('window.Clerk =',window.Clerk);
+    console.log('publishableKey =',publishable_key);
+    const Clerk=window.Clerk;
+    await Clerk.load({publishableKey:publishable_key,appearance:clerkAppearance});
+    console.log('[Clerk] Loaded successfully');
+    _clerk=Clerk;
+    _clerkReady=true;
+    _clerk.addListener(({user,session})=>{
+      if(user){
+        _clerkSession=session||_clerk.session;
+        openApp();
+        handleClerkAuth();
+      }
+    });
+    if(_clerk.user){_clerkSession=_clerk.session;await handleClerkAuth();openApp();return}
+    const el=$('clerk-mount');
+    if(el&&document.getElementById('loginScreen').classList.contains('active')&&!el.children.length){
+      console.log('[Clerk] mountSignIn started');
+      try{_clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'});console.log('[Clerk] mountSignIn success')}
+      catch(me){console.error('[Clerk] mountSignIn failed:',me)}
+    }
+  }catch(e){console.error('Clerk init:',e)}
 }
 
 async function doSetup(){
@@ -669,20 +2074,23 @@ function enterDash(){
 }
 function goSetup(){$('siteName').value=S.site||'';$('apiKey').value='';
   $('keySection').style.display=S.srvKey?'none':'block';show('setupScreen')}
-function doLogout(){
-  S.token=S.user=S.site=S.apiKey=null;S.blogData=S.podData=null;
-  ['ca_tok','ca_usr','ca_site'].forEach(k=>localStorage.removeItem(k));
+async function doLogout(){
+  S.user=S.site=S.apiKey=null;S.blogData=S.podData=null;
+  ['ca_usr','ca_site'].forEach(k=>localStorage.removeItem(k));
   sessionStorage.removeItem('ca_key');
-  $('lu').value=$('lp').value=$('loginErr').textContent='';
-  stopAudio();show('loginScreen')
+  stopAudio();
+  const el=$('clerk-mount');
+  if(_clerk&&el&&el.children.length){try{_clerk.unmountSignIn(el)}catch{}el.innerHTML=''}
+  if(_clerk)await _clerk.signOut();
+  show('landingScreen')
 }
 
 // ════════════════════════════════════════
 // TABS
 // ════════════════════════════════════════
 function swTab(name,btn){
-  // refresh topics whenever user switches to blog tab without topics loaded
   if(name==='blog'&&!S._suggestedTopics)suggestTopics();
+  if(name==='cms')loadInternalCmsPosts();
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('on'));
   document.querySelectorAll('.tab-pnl').forEach(p=>p.classList.remove('on'));
   btn.classList.add('on');$(`tab-${name}`).classList.add('on')
@@ -752,16 +2160,18 @@ async function genBlog(){
 function seoScore(d){
   const title=d.meta_title||'', desc=d.meta_description||'',
         kw=(d.focus_keyword||'').toLowerCase(),
-        blog=d.blog_content||'', words=blog.split(/\s+/).length;
+        blog=d.blog_content||'', words=blog.split(/\s+/).length,
+        faqCount=(d.faq||[]).length, semKw=(d.semantic_keywords||[]).length;
   const checks=[
-    {label:'Title length',detail:`${title.length} chars`,pass:title.length>=40&&title.length<=60,pts:15},
-    {label:'Meta description',detail:`${desc.length} chars`,pass:desc.length>=120&&desc.length<=160,pts:15},
-    {label:'Keyword in title',detail:kw||'—',pass:kw&&title.toLowerCase().includes(kw),pts:20},
-    {label:'Keyword in description',detail:'',pass:kw&&desc.toLowerCase().includes(kw),pts:10},
-    {label:'Secondary keywords',detail:`${(d.secondary_keywords||[]).length} found`,pass:(d.secondary_keywords||[]).length>=3,pts:10},
-    {label:'Content length',detail:`~${words} words`,pass:words>=500,pts:15},
+    {label:'Title length (50–60 chars)',detail:`${title.length} chars`,pass:title.length>=50&&title.length<=60,pts:15},
+    {label:'Meta description (150–160)',detail:`${desc.length} chars`,pass:desc.length>=140&&desc.length<=165,pts:10},
+    {label:'Keyword in title',detail:kw||'—',pass:!!(kw&&title.toLowerCase().includes(kw)),pts:15},
+    {label:'Keyword in description',detail:'',pass:!!(kw&&desc.toLowerCase().includes(kw)),pts:10},
+    {label:'Secondary keywords',detail:`${(d.secondary_keywords||[]).length} found`,pass:(d.secondary_keywords||[]).length>=4,pts:10},
+    {label:'Semantic / LSI keywords',detail:`${semKw} variants`,pass:semKw>=3,pts:10},
+    {label:'Content length (≥1100w)',detail:`~${words} words`,pass:words>=1100,pts:15},
+    {label:'FAQ section (4–5 FAQs)',detail:faqCount?`${faqCount} FAQs`:'Missing',pass:faqCount>=4,pts:10},
     {label:'Tags',detail:`${(d.tags||[]).length} tags`,pass:(d.tags||[]).length>=3,pts:5},
-    {label:'SEO tips provided',detail:`${(d.seo_score_tips||[]).length} tips`,pass:(d.seo_score_tips||[]).length>=2,pts:10},
   ];
   const score=checks.reduce((s,c)=>s+(c.pass?c.pts:0),0);
   const grade=score>=85?['Excellent','var(--ok)']:score>=65?['Good','var(--c)']:score>=45?['Needs Work','var(--warn)']:['Poor','var(--err)'];
@@ -799,8 +2209,25 @@ function renderBlog(d){
   const slug=d.slug||'post';
   const tags=(d.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
   const skw=(d.secondary_keywords||[]).map(k=>`<span class="tag c">${esc(k)}</span>`).join('');
+  const semkw=(d.semantic_keywords||[]).map(k=>`<span class="tag" style="background:rgba(236,72,153,.1);border-color:rgba(236,72,153,.25);color:#f9a8d4">${esc(k)}</span>`).join('');
   const tips=(d.seo_score_tips||[]).map(t=>`<li><span class="tok">✓</span>${esc(t)}</li>`).join('');
   const html=typeof marked!=='undefined'?marked.parse(d.blog_content||''):esc(d.blog_content||'');
+  // FAQ section
+  const faqHtml=(d.faq||[]).map(f=>`
+    <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px 16px;margin-bottom:8px">
+      <div style="font-size:13px;font-weight:700;color:var(--t1);margin-bottom:6px">Q: ${esc(f.question||'')}</div>
+      <div style="font-size:13px;color:var(--t2);line-height:1.65">A: ${esc(f.answer||'')}</div>
+    </div>`).join('');
+  // Internal links section
+  const linksHtml=(d.internal_links||[]).map(l=>`
+    <div class="mrow">
+      <span class="mlbl" style="min-width:60px">Anchor</span>
+      <span class="mval">
+        <span style="color:var(--c);font-weight:600">"${esc(l.anchor_text||'')}"</span>
+        <span style="color:var(--t3);margin-left:8px;font-size:12px">→ ${esc(l.suggested_url||'')}</span>
+        ${l.placement_hint?`<span style="display:block;font-size:11px;color:var(--t3);margin-top:2px">📍 ${esc(l.placement_hint)}</span>`:''}
+      </span>
+    </div>`).join('');
   S._blogSlug=slug;
   $('blogResult').innerHTML=`
   <div class="res-card">
@@ -821,19 +2248,37 @@ function renderBlog(d){
         <div class="mrow"><span class="mlbl">Focus KW</span><span class="mval">${esc(d.focus_keyword||'')}</span></div>
         ${d.estimated_read_time?`<div class="mrow"><span class="mlbl">Read Time</span><span class="mval">${esc(d.estimated_read_time)}</span></div>`:''}
       </div>
-      ${skw?`<div class="slbl">Secondary Keywords</div><div class="tags">${skw}</div>`:''}
+      ${skw?`<div class="slbl">Secondary Keywords</div><div class="tags" style="margin-bottom:8px">${skw}</div>`:''}
+      ${semkw?`<div class="slbl">Semantic / LSI Keywords</div><div class="tags">${semkw}</div>`:''}
       <div class="slbl">Blog Content</div>
       <div class="blog-r">${html}</div>
+      ${faqHtml?`<hr class="dv"><div class="slbl">❓ FAQ Schema (5 FAQs)</div>${faqHtml}`:''}
+      ${linksHtml?`<hr class="dv"><div class="slbl">🔗 Internal Link Suggestions</div><div class="meta-box">${linksHtml}</div>`:''}
       ${tags?`<hr class="dv"><div class="slbl">Tags</div><div class="tags">${tags}</div>`:''}
       ${tips?`<hr class="dv"><div class="slbl">SEO Tips</div><ul class="tips">${tips}</ul>`:''}
       ${d.social_snippet?`<hr class="dv"><div class="slbl">Social Snippet</div><div class="hint info" style="margin:0">${esc(d.social_snippet)}</div>`:''}
+      <div class="social-section">
+        <div class="slbl">📢 Social Post Generator</div>
+        <div class="hint" style="margin-bottom:4px">Generate platform-optimised posts from this blog with one click.</div>
+        <div class="social-btn-row">
+          <button class="social-platform-btn" onclick="generateBlogSocialPost('linkedin')">💼 LinkedIn Post</button>
+          <button class="social-platform-btn" onclick="generateBlogSocialPost('twitter')">𝕏 Twitter Thread</button>
+        </div>
+        <div id="blogSocialResult"></div>
+      </div>
+      <div class="cms-publish-row">
+        <button class="icms-save-btn" id="icmsSaveBtn" onclick="saveToInternalCms()">💾 Save to Internal CMS</button>
+      </div>
     </div>
   </div>`
 }
 
 function getBlogTxt(){
   const d=S.blogData;if(!d)return'';
-  return`---\ntitle: ${d.meta_title||''}\ndescription: ${d.meta_description||''}\nslug: ${d.slug||''}\nfocus_keyword: ${d.focus_keyword||''}\nsecondary_keywords: ${(d.secondary_keywords||[]).join(', ')}\ntags: ${(d.tags||[]).join(', ')}\n---\n\n${d.blog_content||''}\n\nSEO Tips:\n${(d.seo_score_tips||[]).map(t=>`- ${t}`).join('\n')}\n`
+  const faqMd=(d.faq||[]).map((f,i)=>`**Q${i+1}: ${f.question||''}**\n${f.answer||''}`).join('\n\n');
+  const linksMd=(d.internal_links||[]).map(l=>`- [${l.anchor_text||''}](${l.suggested_url||''})${l.placement_hint?' — '+l.placement_hint:''}`).join('\n');
+  const semKwLine=(d.semantic_keywords||[]).length?`semantic_keywords: ${(d.semantic_keywords||[]).join(', ')}\n`:'';
+  return`---\ntitle: ${d.meta_title||''}\ndescription: ${d.meta_description||''}\nslug: ${d.slug||''}\nfocus_keyword: ${d.focus_keyword||''}\nsecondary_keywords: ${(d.secondary_keywords||[]).join(', ')}\n${semKwLine}tags: ${(d.tags||[]).join(', ')}\n---\n\n${d.blog_content||''}${faqMd?'\n\n## Frequently Asked Questions\n\n'+faqMd:''}${linksMd?'\n\n## Internal Link Suggestions\n\n'+linksMd:''}\n\nSEO Tips:\n${(d.seo_score_tips||[]).map(t=>`- ${t}`).join('\n')}\n`
 }
 
 // ════════════════════════════════════════
@@ -844,7 +2289,7 @@ let _waPolling = null;
 async function checkTemplateStatus(){
   const badge=$('tmplBadge');if(!badge)return;
   try{
-    const r=await fetch('/api/whatsapp/template-status',{headers:{Authorization:'Bearer '+S.token}});
+    const r=await fetch('/api/whatsapp/template-status',{headers:{Authorization:'Bearer '+(await getToken())}});
     const d=await r.json();
     if(!d.configured){
       badge.style.background='rgba(239,68,68,.08)';badge.style.borderColor='rgba(239,68,68,.2)';badge.style.color='var(--err)';
@@ -987,7 +2432,7 @@ function pollApproval(id){
   _waPolling=setInterval(async()=>{
     if(++ticks>60){clearInterval(_waPolling);return}
     try{
-      const r=await fetch('/api/approval/'+id,{headers:{Authorization:'Bearer '+S.token}});
+      const r=await fetch('/api/approval/'+id,{headers:{Authorization:'Bearer '+(await getToken())}});
       if(!r.ok)return;
       const d=await r.json();
       if(d.status==='approved'){
@@ -1316,21 +2761,620 @@ function drawIdle(){
 }
 
 // ════════════════════════════════════════
-// KEYBOARD
-// ════════════════════════════════════════
-$('lp').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
-$('lu').addEventListener('keydown',e=>{if(e.key==='Enter')$('lp').focus()});
-
-// ════════════════════════════════════════
 // INIT
 // ════════════════════════════════════════
+
+// Called by landing-page buttons. Routes based on Clerk auth state.
+function openApp(){
+  if(_clerk&&_clerk.user){
+    if(S.site){enterDash();return}
+    const ks=$('keySection');if(ks)ks.style.display=S.srvKey?'none':'block';
+    const si=$('siteName');if(si)si.value='';
+    show('setupScreen');return
+  }
+  show('loginScreen');
+  const el=$('clerk-mount');
+  if(_clerkReady&&_clerk&&el&&!el.children.length){
+    _clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'})
+  }else if(el&&!el.children.length){
+    el.innerHTML='<p style="color:rgba(255,255,255,.4);text-align:center;padding:40px 20px;font-family:Inter,sans-serif">Loading sign-in…</p>'
+  }
+}
+
 async function init(){
+  show('landingScreen');
   try{const r=await fetch('/api/status');S.srvKey=(await r.json()).has_api_key}catch{}
-  if(S.token&&S.site)enterDash();
-  else if(S.token){$('keySection').style.display=S.srvKey?'none':'block';show('setupScreen')}
-  else show('loginScreen')
+  await initClerk()
 }
 init();
+
+// ════════════════════════════════════════
+// TOPIC RESEARCH (AI Agents)
+// ════════════════════════════════════════
+
+let _lastResearchData = null;
+
+const DIFF_LABELS    = {easy:'🟢 Easy', medium:'🟡 Medium', hard:'🔴 Hard'};
+const TRAFFIC_LABELS = {low:'Low ↔', medium:'Medium ↑', high:'High ↑↑'};
+
+function _seoBadgeColor(score){
+  if(score>=80)return'var(--ok)';
+  if(score>=65)return'var(--c)';
+  if(score>=50)return'var(--warn)';
+  return'var(--err)';
+}
+
+async function startResearchFlow(){
+  const niche=($('rNiche').value||'').trim();
+  if(!niche){toast('Enter a website URL or niche description.','err');return;}
+  const btn=$('researchBtn');
+  btn.disabled=true;
+  load(true,'🔬 Running 4 AI agents — analysing niche, audience, trends & generating topics…');
+  console.log('[Research] research started for:', niche);
+  try{
+    const d=await api('/api/research-topics',{
+      website_or_niche: niche,
+      topic_count:      parseInt($('rCount').value||'8'),
+      api_key:          S.apiKey||undefined
+    });
+    console.log('[Research] AI response received —', d.topic_cards?.length||0, 'topics');
+    _lastResearchData=d;
+    renderResearchTopics(d);
+    toast('Research complete — '+(d.topic_cards?.length||0)+' topics found!');
+  }catch(e){
+    console.error('[Research] API error:', e.message);
+    $('researchResult').innerHTML=`
+      <div class="res-card"><div class="empty">
+        <div class="empty-ico" style="font-size:36px">⚠️</div>
+        <div class="empty-t">Research Failed</div>
+        <div class="empty-d">${esc(e.message)}</div>
+        <button class="btn btn-g" style="margin-top:16px;max-width:200px" onclick="startResearchFlow()">↻ Retry</button>
+      </div></div>`;
+    toast(e.message,'err');
+  }finally{
+    load(false);
+    btn.disabled=false;
+  }
+}
+
+function renderResearchTopics(data){
+  const topics  = data.topic_cards    || [];
+  const niche   = data.niche_analysis || {};
+  const audience= data.audience_profile||{};
+  const trends  = data.trend_report   || {};
+  const summary = data.research_summary||'';
+
+  console.log('[Research] topics rendered:', topics.length);
+
+  // ── insight cards ──
+  const insightHtml=`
+    <div class="research-insights">
+      <div class="ri-card">
+        <div class="ri-label" style="color:var(--c)">Niche</div>
+        <div class="ri-val">${esc(niche.niche||data.input||'')}</div>
+        <div class="ri-sub">Competitive: ${esc(niche.competitive_level||'—')}</div>
+      </div>
+      <div class="ri-card">
+        <div class="ri-label" style="color:var(--p2)">Audience</div>
+        <div class="ri-val" style="font-size:12px;font-weight:400">${esc(audience.primary_audience||'—')}</div>
+        <div class="ri-sub">${esc((audience.demographics||{}).age_range||'')}</div>
+      </div>
+      <div class="ri-card">
+        <div class="ri-label" style="color:var(--warn)">Research Stats</div>
+        <div class="ri-val">${topics.length} topics generated</div>
+        <div class="ri-sub">${(trends.trending_themes||[]).length} trends · ${(trends.content_gaps||[]).length} gaps found</div>
+      </div>
+    </div>`;
+
+  // ── tag rows ──
+  const trendTags=(trends.trending_themes||[]).slice(0,6).map(t=>`<span class="tag c">${esc(t)}</span>`).join('');
+  const gapTags  =(trends.content_gaps  ||[]).slice(0,4).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
+  const painItems=(audience.pain_points ||[]).slice(0,3).map(p=>`<li><span class="tok">→</span>${esc(p)}</li>`).join('');
+
+  // ── topic cards ──
+  const cards=topics.map((t,i)=>{
+    const seoColor=_seoBadgeColor(t.seo_score||0);
+    const kwPills=[t.primary_keyword,...(t.secondary_keywords||[])].slice(0,5).filter(Boolean)
+      .map(k=>`<span class="tag c" style="font-size:11px">${esc(k)}</span>`).join('');
+    return `
+    <div class="topic-card" style="cursor:default;display:flex;flex-direction:column">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div class="tc-cat">${esc(t.category||'Blog')}</div>
+        <span class="seo-badge" style="color:${seoColor};background:${seoColor}18;border:1px solid ${seoColor}33">SEO ${t.seo_score||'—'}</span>
+      </div>
+      <div class="tc-title">${esc(t.title)}</div>
+      <div class="tc-desc">${esc(t.description||'')}</div>
+      ${t.content_angle?`<div class="content-angle">✦ ${esc(t.content_angle)}</div>`:''}
+      ${kwPills?`<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${kwPills}</div>`:''}
+      <div class="topic-meta-row" style="margin-top:auto">
+        <div class="topic-meta-badges">
+          ${DIFF_LABELS[t.difficulty]?`<span>${DIFF_LABELS[t.difficulty]}</span>`:''}
+          ${t.traffic_potential?`<span style="color:var(--ok)">${TRAFFIC_LABELS[t.traffic_potential]||t.traffic_potential}</span>`:''}
+          ${t.search_intent?`<span style="color:var(--t3)">${esc(t.search_intent)}</span>`:''}
+        </div>
+        <button class="btn-gen-blog" onclick="generateArticleFromTopic(${i})">✍️ Generate Blog →</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  $('researchResult').innerHTML=`
+  <div class="res-card">
+    <div class="res-head">
+      <div class="res-head-t">🔬 Research — ${esc(data.input||'')}</div>
+      <div class="res-acts">
+        <button class="btn btn-g btn-sm" onclick="startResearchFlow()">↻ Re-run</button>
+      </div>
+    </div>
+    <div class="res-body">
+      ${summary?`<div class="research-summary-box">${esc(summary)}</div>`:''}
+      ${insightHtml}
+      ${trendTags?`<div class="slbl">Trending Themes</div><div class="tags" style="margin-bottom:20px">${trendTags}</div>`:''}
+      ${gapTags  ?`<div class="slbl">Content Gaps</div><div class="tags" style="margin-bottom:20px">${gapTags}</div>`:''}
+      ${painItems?`<div class="slbl">Audience Pain Points</div><ul class="tips" style="margin-bottom:22px">${painItems}</ul>`:''}
+      <div class="slbl" style="margin-bottom:16px">✦ ${topics.length} Optimised Blog Topics — click to generate</div>
+      <div class="topics-grid">${cards}</div>
+    </div>
+  </div>`;
+}
+
+function pickResearchTopic(i){
+  const topics=_lastResearchData&&_lastResearchData.topic_cards;
+  if(!topics||!topics[i])return;
+  const t=topics[i];
+  if($('bTopic'))$('bTopic').value=t.title;
+  if($('bKw'))   $('bKw').value=[t.primary_keyword,...(t.secondary_keywords||[])].slice(0,5).filter(Boolean).join(', ');
+  swTab('blog',$('t-blog'));
+  setTimeout(()=>{
+    const fc=document.querySelector('.form-card');
+    if(fc)fc.scrollIntoView({behavior:'smooth',block:'start'});
+  },80);
+  toast('Topic loaded — click Generate SEO Blog to create!');
+}
+
+// ════════════════════════════════════════
+// AI CONTENT GENERATION (Phase 5)
+// ════════════════════════════════════════
+
+let _currentArticle = null;
+let _currentTopicIndex = -1;
+
+async function generateArticleFromTopic(i){
+  console.log('[Content Generation] button clicked — index:', i,
+    '| _lastResearchData:', _lastResearchData ? 'set' : 'null');
+
+  // Guard: research data must exist
+  if(!_lastResearchData){
+    console.warn('[Content Generation] _lastResearchData is null — no research run yet');
+    toast('Run Topic Research first, then click Generate Blog.','err');
+    return;
+  }
+  const topics=_lastResearchData.topic_cards;
+  if(!Array.isArray(topics)||!topics[i]){
+    console.warn('[Content Generation] topic at index',i,'not found — topics:',
+      Array.isArray(topics)?topics.length:'not an array');
+    toast('Topic not found — please re-run research.','err');
+    return;
+  }
+
+  const t=topics[i];
+  _currentTopicIndex=i;
+  const keywords=[t.primary_keyword,...(t.secondary_keywords||[])].slice(0,6).filter(Boolean);
+
+  console.log('[Content Generation] article generation started —',
+    JSON.stringify(t.title), '| keywords:', keywords.length,
+    '| site:', S.site||'(none)', '| hasKey:', !!(S.apiKey));
+
+  // Disable the clicked button while generating
+  const clickedBtn=document.querySelector(
+    `.btn-gen-blog[onclick="generateArticleFromTopic(${i})"]`);
+  if(clickedBtn){clickedBtn.disabled=true;clickedBtn.textContent='⏳ Generating…';}
+
+  load(true,'✍️  Generating full SEO article with Gemini AI…');
+  try{
+    const d=await api('/api/generate-content',{
+      topic:        t.title,
+      keywords:     keywords,
+      website_name: S.site||'our website',
+      tone:         'professional',
+      target_words: 1500,
+      api_key:      S.apiKey||undefined
+    });
+    _currentArticle=d.data;
+    console.log('[Content Generation] success —',
+      d.data?.seo_title||t.title,
+      '| chars:', d.data?.article_content?.length||0);
+    renderGeneratedContent(d.data,t.title);
+    openContentViewer(true);
+    toast('Article generated successfully!');
+  }catch(e){
+    console.error('[Content Generation] failed:', e.message);
+    toast(e.message||'Article generation failed — please retry.','err');
+  }finally{
+    load(false);
+    if(clickedBtn){clickedBtn.disabled=false;clickedBtn.textContent='✍️ Generate Blog →';}
+  }
+}
+
+function renderGeneratedContent(data,topic){
+  if(!data)return;
+  const art=data;
+  $('cvTitle').textContent=art.seo_title||topic||'Article';
+  const toc=(art.table_of_contents||[]).map(item=>`<div class="cv-toc-item">${esc(item)}</div>`).join('');
+  const faq=(art.faq||[]).map((q,i)=>`
+    <div class="cv-faq-item">
+      <div class="cv-faq-q" onclick="toggleFaq(${i})">
+        <span>${esc(q.question||'')}</span>
+        <span id="faq-arr-${i}" style="font-size:11px;transition:transform .2s">▼</span>
+      </div>
+      <div class="cv-faq-a" id="faq-ans-${i}">${esc(q.answer||'')}</div>
+    </div>`).join('');
+  const hashtags=(art.hashtags||[]).map(h=>`<span class="cv-hashtag">${esc(h)}</span>`).join('');
+  const articleHtml=typeof marked!=='undefined'?marked.parse(art.article_content||''):esc(art.article_content||'');
+  $('cvBody').innerHTML=`
+    <div class="cv-seo-bar">
+      <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px">
+        <div class="cv-meta-label">SEO Title</div>
+        <div class="cv-meta-val">${esc(art.seo_title||'')}</div>
+      </div>
+      <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px">
+        <div class="cv-meta-label">Primary Keyword</div>
+        <div class="cv-meta-val">${esc(art.primary_keyword||'')}</div>
+      </div>
+      <div style="background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:var(--r2);padding:14px">
+        <div class="cv-meta-label">Reading Time · Words</div>
+        <div class="cv-meta-val">${esc(art.reading_time||'')} · ${art.word_count||0} words</div>
+      </div>
+    </div>
+    ${art.meta_description?`<div class="cv-meta-desc"><strong style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--t3)">Meta Description</strong><div style="margin-top:6px">${esc(art.meta_description)}</div></div>`:''}
+    ${toc?`<div class="cv-toc"><div class="cv-toc-ttl">Table of Contents</div>${toc}</div>`:''}
+    <div class="slbl">Article Content</div>
+    <div class="blog-r" style="margin-bottom:28px">${articleHtml}</div>
+    ${faq?`<div class="slbl">Frequently Asked Questions</div><div style="margin-bottom:22px">${faq}</div>`:''}
+    ${art.cta?`<div class="cv-cta-box"><div class="cv-meta-label" style="margin-bottom:8px">Call to Action</div><div class="cv-cta-text">${esc(art.cta)}</div></div>`:''}
+    ${hashtags?`<div style="margin-top:20px"><div class="slbl">Hashtags</div><div style="padding:4px 0">${hashtags}</div></div>`:''}
+    <div class="social-section">
+      <div class="slbl">📢 Social Post Generator</div>
+      <div class="hint" style="margin-bottom:4px">Generate platform-optimised posts from this article with one click.</div>
+      <div class="social-btn-row">
+        <button class="social-platform-btn" onclick="generateSocialPost('linkedin')">💼 LinkedIn Post</button>
+        <button class="social-platform-btn" onclick="generateSocialPost('twitter')">𝕏 Twitter Thread</button>
+        <button class="social-platform-btn" onclick="generateSocialPost('instagram')">📸 Instagram Caption</button>
+      </div>
+      <div id="socialResult"></div>
+    </div>
+  `;
+}
+
+function openContentViewer(open){
+  const overlay=$('cvOverlay');
+  if(!overlay)return;
+  overlay.classList.toggle('on',open);
+  document.body.style.overflow=open?'hidden':'';
+}
+
+function toggleFaq(i){
+  const ans=$(`faq-ans-${i}`),arr=$(`faq-arr-${i}`);
+  if(!ans)return;
+  const isOpen=ans.classList.contains('open');
+  ans.classList.toggle('open',!isOpen);
+  if(arr)arr.style.transform=isOpen?'':'rotate(180deg)';
+}
+
+function downloadMarkdown(){
+  if(!_currentArticle)return;
+  const art=_currentArticle;
+  const md=`---\ntitle: ${art.seo_title||''}\nmeta_description: ${art.meta_description||''}\nprimary_keyword: ${art.primary_keyword||''}\nkeywords: ${(art.keywords||[]).join(', ')}\nreading_time: ${art.reading_time||''}\nword_count: ${art.word_count||0}\n---\n\n${art.article_content||''}\n\n---\n\n## FAQ\n\n${(art.faq||[]).map(q=>`**Q: ${q.question}**\nA: ${q.answer}`).join('\n\n')}\n\n---\n\n*${art.cta||''}*\n\n${(art.hashtags||[]).join(' ')}\n`;
+  const slug=(art.seo_title||'article').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  dl(md,`${slug}.md`);
+  toast('Markdown downloaded!');
+}
+
+function copyGeneratedContent(){
+  if(!_currentArticle)return;
+  const art=_currentArticle;
+  copy(`${art.seo_title||''}\n\n${art.meta_description||''}\n\n${art.article_content||''}`);
+}
+
+function openContentInBlog(){
+  if(!_currentArticle)return;
+  const art=_currentArticle;
+  openContentViewer(false);
+  if($('bTopic'))$('bTopic').value=art.seo_title||'';
+  if($('bKw'))   $('bKw').value=(art.keywords||[]).join(', ');
+  swTab('blog',$('t-blog'));
+  toast('Article loaded into Blog Generator!');
+}
+
+// ════════════════════════════════════════
+// SOCIAL POST GENERATION (Phase 6)
+// ════════════════════════════════════════
+
+let _lastSocialPost = {platform:'', platformName:'', text:''};
+
+const _SOCIAL_META = {
+  linkedin:  {name:'LinkedIn Post',     color:'#0a66c2'},
+  twitter:   {name:'Twitter/X Thread',  color:'#1d9bf0'},
+  instagram: {name:'Instagram Caption', color:'#e1306c'},
+};
+
+async function generateSocialPost(platform){
+  if(!_currentArticle){toast('Generate an article first.','err');return;}
+  const meta=_SOCIAL_META[platform]||{name:platform,color:'var(--p)'};
+  const resultEl=$('socialResult');
+  if(!resultEl)return;
+
+  // Loading state
+  resultEl.innerHTML=`<div class="social-loading">
+    <div class="spin-ring" style="width:18px;height:18px;border-width:2px;flex-shrink:0"></div>
+    Generating ${esc(meta.name)}…
+  </div>`;
+
+  document.querySelectorAll('.social-platform-btn').forEach(b=>b.disabled=true);
+  console.log('[Social AI] generation start — platform:', platform);
+
+  try{
+    const d=await api('/api/generate-social',{
+      platform,
+      topic:           _currentArticle.seo_title||_currentArticle.primary_keyword||'',
+      article_content: _currentArticle.article_content||'',
+      website_name:    S.site||'',
+      api_key:         S.apiKey||undefined
+    });
+    console.log('[Social AI] success — platform:', platform, '| chars:', d.post_text?.length||0);
+    _lastSocialPost={platform, platformName:meta.name, text:d.post_text||''};
+    _renderSocialResult(meta);
+    toast(`${meta.name} generated!`);
+  }catch(e){
+    console.error('[Social AI] failed:', e.message);
+    resultEl.innerHTML=`<div style="padding:14px;color:var(--err);font-size:13px">❌ ${esc(e.message)}</div>`;
+    toast(e.message,'err');
+  }finally{
+    document.querySelectorAll('.social-platform-btn').forEach(b=>b.disabled=false);
+  }
+}
+
+function _renderSocialResult(meta){
+  const resultEl=$('socialResult');
+  if(!resultEl)return;
+  resultEl.innerHTML=`
+    <div class="social-result-card">
+      <div class="social-result-hd">
+        <span style="font-size:13px;font-weight:700;color:${meta.color}">${esc(meta.name)}</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-g btn-sm" onclick="_copySocialPost()" style="font-size:11px">📋 Copy</button>
+          <button class="btn btn-g btn-sm" onclick="_dlSocialPost()" style="font-size:11px">⬇ .txt</button>
+        </div>
+      </div>
+      <div class="social-result-txt">${esc(_lastSocialPost.text)}</div>
+    </div>`;
+}
+
+function _copySocialPost(){copy(_lastSocialPost.text);}
+
+function _dlSocialPost(){
+  const slug=((_currentArticle&&_currentArticle.seo_title)||'article')
+    .toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  dl(_lastSocialPost.text,`${slug}-${_lastSocialPost.platform}.txt`);
+  toast('Social post downloaded!');
+}
+
+// ════════════════════════════════════════
+// BLOG TAB — SOCIAL POST GENERATION
+// Uses S.blogData instead of _currentArticle.
+// Scoped button disabling avoids touching the Phase-5 article viewer buttons.
+// ════════════════════════════════════════
+
+let _lastBlogSocialPost = {platform:'', platformName:'', text:''};
+
+async function generateBlogSocialPost(platform){
+  if(!S.blogData){toast('Generate a blog post first.','err');return;}
+  const meta=_SOCIAL_META[platform]||{name:platform,color:'var(--p)'};
+  const resultEl=$('blogSocialResult');
+  if(!resultEl)return;
+
+  // Show spinner inside result area
+  resultEl.innerHTML=`<div class="social-loading">
+    <div class="spin-ring" style="width:18px;height:18px;border-width:2px;flex-shrink:0"></div>
+    Generating ${esc(meta.name)}…
+  </div>`;
+
+  // Disable only the buttons in this blog social section
+  const blogSocialBtns=resultEl.closest('.social-section')?.querySelectorAll('.social-platform-btn')||[];
+  blogSocialBtns.forEach(b=>{b.disabled=true;});
+  console.log('[Social AI] blog tab — generation start, platform:', platform);
+
+  try{
+    const d=await api('/api/generate-social',{
+      platform,
+      topic:           S.blogData.meta_title||S.blogData.focus_keyword||'',
+      article_content: S.blogData.blog_content||'',
+      website_name:    S.site||'',
+      api_key:         S.apiKey||undefined,
+    });
+    console.log('[Social AI] blog tab — success, platform:', platform, '| chars:', d.post_text?.length||0);
+    _lastBlogSocialPost={platform, platformName:meta.name, text:d.post_text||''};
+    _renderBlogSocialResult(meta, resultEl);
+    toast(`${meta.name} generated!`);
+  }catch(e){
+    console.error('[Social AI] blog tab — failed:', e.message);
+    resultEl.innerHTML=`<div style="padding:14px;color:var(--err);font-size:13px">❌ ${esc(e.message)}</div>`;
+    toast(e.message,'err');
+  }finally{
+    blogSocialBtns.forEach(b=>{b.disabled=false;});
+  }
+}
+
+function _renderBlogSocialResult(meta, resultEl){
+  resultEl.innerHTML=`
+    <div class="social-result-card">
+      <div class="social-result-hd">
+        <span style="font-size:13px;font-weight:700;color:${meta.color}">${esc(meta.name)}</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-g btn-sm" onclick="_copyBlogSocialPost()" style="font-size:11px">📋 Copy</button>
+          <button class="btn btn-g btn-sm" onclick="_dlBlogSocialPost()" style="font-size:11px">⬇ .txt</button>
+        </div>
+      </div>
+      <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
+    </div>`;
+}
+
+function _copyBlogSocialPost(){
+  if(!_lastBlogSocialPost.text){toast('No post to copy.','err');return;}
+  copy(_lastBlogSocialPost.text);
+}
+
+function _dlBlogSocialPost(){
+  if(!_lastBlogSocialPost.text){toast('No post to download.','err');return;}
+  const slug=((S.blogData&&S.blogData.slug)||'blog')
+    .replace(/[^a-z0-9-]+/g,'-').replace(/^-|-$/g,'');
+  dl(_lastBlogSocialPost.text,`${slug}-${_lastBlogSocialPost.platform}.txt`);
+  toast('Social post downloaded!');
+}
+
+// ════════════════════════════════════════
+// INTERNAL CMS DASHBOARD
+// ════════════════════════════════════════
+let _icmsPosts  = [];
+let _icmsFilter = 'all';
+let _icmsCounts = {total:0,draft:0,approved:0,published:0};
+
+async function loadInternalCmsPosts(status){
+  const filterStatus=status||_icmsFilter;
+  _icmsFilter=filterStatus;
+  const listEl=$('icmsPostList');
+  if(listEl)listEl.innerHTML='<div class="icms-empty"><div class="spin-ring" style="margin:0 auto 12px;width:28px;height:28px;border-width:2px"></div>Loading posts…</div>';
+  try{
+    const token=await getToken();
+    const r=await fetch(`/api/internal/cms/posts?status=${encodeURIComponent(filterStatus)}`,{
+      headers:{Authorization:token?`Bearer ${token}`:''}
+    });
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    _icmsPosts=data.posts||[];
+    _icmsCounts=data.counts||{total:0,draft:0,approved:0,published:0};
+    _updateIcmsCounts();
+    renderInternalCmsPosts(_icmsPosts);
+  }catch(e){
+    if(listEl)listEl.innerHTML=`<div class="icms-empty">Failed to load posts — ${esc(e.message)}</div>`;
+  }
+}
+
+function _updateIcmsCounts(){
+  if($('icms-count-all'))       $('icms-count-all').textContent       =_icmsCounts.total    ||0;
+  if($('icms-count-draft'))     $('icms-count-draft').textContent     =_icmsCounts.draft    ||0;
+  if($('icms-count-approved'))  $('icms-count-approved').textContent  =_icmsCounts.approved ||0;
+  if($('icms-count-published')) $('icms-count-published').textContent =_icmsCounts.published||0;
+}
+
+function filterCmsPosts(status,btn){
+  document.querySelectorAll('.icms-filter-btn').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  loadInternalCmsPosts(status);
+}
+
+function _fmtDate(iso){
+  if(!iso)return'—';
+  return new Date(iso).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+}
+
+function renderInternalCmsPosts(posts){
+  const listEl=$('icmsPostList');
+  if(!listEl)return;
+  if(!posts.length){
+    listEl.innerHTML='<div class="icms-empty">No posts in this category.</div>';
+    return;
+  }
+  const rows=posts.map(p=>{
+    const badge=`<span class="status-badge ${esc(p.status)}">${esc(p.status)}</span>`;
+    const actions=[];
+    if(p.status==='draft'){
+      actions.push(`<button class="btn btn-g btn-sm" onclick="updateCmsPostStatus('${esc(p.id)}','approved')">✓ Approve</button>`);
+    }
+    if(p.status==='approved'){
+      actions.push(`<button class="btn btn-p btn-sm" onclick="updateCmsPostStatus('${esc(p.id)}','published')">🚀 Publish</button>`);
+    }
+    if(p.status==='published'){
+      actions.push(`<button class="btn btn-g btn-sm" style="opacity:.55;cursor:default" disabled>✅ Live</button>`);
+    }
+    const safeTitle=(p.title||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    actions.push(`<button class="icms-del-btn" onclick="deleteCmsPost('${esc(p.id)}','${safeTitle}')">🗑</button>`);
+    return `<div class="icms-row">
+      <div class="icms-post-info">
+        <div class="icms-post-title">${esc(p.title)}</div>
+        <div class="icms-post-meta">
+          ${badge}
+          <span>${_fmtDate(p.created_at)}</span>
+          ${p.word_count?`<span>${p.word_count} words</span>`:''}
+          ${p.website_name?`<span>${esc(p.website_name)}</span>`:''}
+        </div>
+      </div>
+      <div class="icms-actions">${actions.join('')}</div>
+    </div>`;
+  }).join('');
+  listEl.innerHTML=`<div class="icms-post-list">${rows}</div>`;
+}
+
+async function updateCmsPostStatus(postId,newStatus){
+  try{
+    const token=await getToken();
+    const r=await fetch(`/api/internal/cms/posts/${postId}/status`,{
+      method:'PATCH',
+      headers:{'Content-Type':'application/json',Authorization:token?`Bearer ${token}`:''},
+      body:JSON.stringify({status:newStatus})
+    });
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.detail||`HTTP ${r.status}`);
+    const labels={approved:'Post approved!',published:'Post published to Internal CMS!'};
+    toast(labels[newStatus]||`Status updated to ${newStatus}`);
+    loadInternalCmsPosts(_icmsFilter);
+  }catch(e){
+    toast(e.message,'err');
+  }
+}
+
+async function deleteCmsPost(postId,title){
+  if(!confirm(`Delete "${title}"?\n\nThis cannot be undone.`))return;
+  try{
+    const token=await getToken();
+    const r=await fetch(`/api/internal/cms/posts/${postId}`,{
+      method:'DELETE',
+      headers:{Authorization:token?`Bearer ${token}`:''}
+    });
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.detail||`HTTP ${r.status}`);
+    toast('Post deleted.');
+    loadInternalCmsPosts(_icmsFilter);
+  }catch(e){
+    toast(e.message,'err');
+  }
+}
+
+async function saveToInternalCms(){
+  if(!S.blogData){toast('Generate a blog post first.','err');return;}
+  const btn=$('icmsSaveBtn');
+  if(btn){btn.disabled=true;btn.textContent='⏳ Saving…';}
+  try{
+    const d=S.blogData;
+    const wc=(d.blog_content||'').split(/\s+/).filter(Boolean).length;
+    await api('/api/internal/cms/posts',{
+      title:         d.meta_title       ||'',
+      slug:          d.slug             ||'',
+      content:       d.blog_content     ||'',
+      excerpt:       d.meta_description ||'',
+      focus_keyword: d.focus_keyword    ||'',
+      tags:          d.tags             ||[],
+      website_name:  S.site             ||'',
+      word_count:    wc,
+      seo_score:     0,
+    });
+    toast('Blog saved to Internal CMS as Draft!');
+    if(btn){btn.disabled=false;btn.textContent='✅ Saved to CMS';}
+  }catch(e){
+    toast(e.message,'err');
+    if(btn){btn.disabled=false;btn.textContent='💾 Save to Internal CMS';}
+  }
+}
+
 </script>
 </body>
 </html>

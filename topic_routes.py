@@ -1,0 +1,93 @@
+"""
+Topic Research Routes — isolated FastAPI router for POST /api/research-topics.
+
+Uses a factory function so that verify_session (defined in main.py) is injected
+as a Depends callable, avoiding circular imports entirely.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Callable, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from ai_research_service import run_topic_research
+
+# Import topic_db here so its ORM model is registered with Base.metadata
+# before startup_event() calls init_db() → Base.metadata.create_all().
+import topic_db  # noqa: F401 — side-effect import registers GeneratedTopics
+
+logger = logging.getLogger("contentai.topic_routes")
+
+_SERVER_KEY   = os.getenv("GEMINI_API_KEY", "")
+_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+
+class ResearchRequest(BaseModel):
+    website_or_niche: str
+    topic_count:      Optional[int] = 8
+    api_key:          Optional[str] = None
+
+
+def _persist(clerk_user_id: str, website_or_niche: str, result: dict) -> None:
+    """Fire-and-forget DB save; never raises."""
+    try:
+        from topic_db import db_save_research_topics
+        db_save_research_topics(
+            clerk_user_id    = clerk_user_id,
+            website_or_niche = website_or_niche,
+            research_result  = result,
+        )
+    except Exception as exc:
+        logger.warning("Research DB persist failed (non-fatal): %s", exc)
+
+
+def create_router(verify_session: Callable) -> APIRouter:
+    """
+    Return an APIRouter containing POST /api/research-topics.
+    Pass verify_session from main.py to avoid circular imports.
+    """
+    router = APIRouter()
+
+    @router.post("/api/research-topics")
+    async def research_topics_endpoint(
+        req: ResearchRequest,
+        session: dict = Depends(verify_session),
+    ):
+        niche = (req.website_or_niche or "").strip()
+        if not niche:
+            raise HTTPException(status_code=400, detail="website_or_niche is required")
+
+        api_key = req.api_key or session.get("api_key") or _SERVER_KEY
+        if not api_key:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Gemini API key required. "
+                    "Enter it in Setup or add GEMINI_API_KEY to .env"
+                ),
+            )
+
+        count = max(4, min(req.topic_count or 8, 12))
+        print(f"[Research] POST /api/research-topics — niche: {niche!r}, count: {count}")
+
+        try:
+            result = run_topic_research(
+                website_or_niche = niche,
+                api_key          = api_key,
+                topic_count      = count,
+                gemini_model     = _GEMINI_MODEL,
+            )
+        except Exception as exc:
+            logger.error("[Research] pipeline failed: %s", exc)
+            print(f"[Research] API error: {exc}")
+            raise HTTPException(status_code=500, detail=f"Research failed: {exc}")
+
+        clerk_user_id = session.get("_clerk_user_id", session.get("_token", ""))
+        _persist(clerk_user_id, niche, result)
+
+        return result
+
+    return router
