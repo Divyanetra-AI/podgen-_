@@ -1360,6 +1360,27 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
 .social-result-txt{padding:16px;font-size:13px;color:var(--t2);line-height:1.85;white-space:pre-wrap}
 .social-loading{padding:16px;color:var(--t3);font-size:13px;display:flex;align-items:center;gap:10px}
 
+/* ── LINKEDIN CONNECT / PUBLISH ──────────────────── */
+.li-connect-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:20px;font-size:11.5px;font-weight:600;cursor:pointer;border:1px solid;transition:all .18s;user-select:none;white-space:nowrap}
+.li-connect-badge.connected{background:rgba(10,102,194,.12);border-color:rgba(10,102,194,.35);color:#7ab8f0}
+.li-connect-badge.connected:hover{background:rgba(10,102,194,.22)}
+.li-connect-badge.disconnected{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);color:var(--t3)}
+.li-connect-badge.disconnected:hover{border-color:rgba(10,102,194,.4);color:#7ab8f0;background:rgba(10,102,194,.08)}
+.li-publish-row{padding:12px 16px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.li-publish-btn{background:rgba(10,102,194,.16);border:1px solid rgba(10,102,194,.38);color:#7ab8f0;border-radius:9px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s;white-space:nowrap}
+.li-publish-btn:hover{background:rgba(10,102,194,.28);border-color:rgba(10,102,194,.6)}
+.li-publish-btn:disabled{opacity:.45;cursor:not-allowed}
+.li-view-link{font-size:12px;color:#7ab8f0;text-decoration:none;font-weight:500}
+.li-view-link:hover{text-decoration:underline}
+
+/* ── SOCIAL IMAGE PREVIEW ────────────────────────── */
+.social-img-wrap{margin-top:12px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;animation:fadeUp .3s ease}
+.social-img-hd{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.025)}
+.social-img-lbl{font-size:12px;font-weight:600;color:var(--t2);display:flex;align-items:center;gap:6px}
+.social-img-el{width:100%;display:block;max-height:420px;object-fit:contain;background:#000}
+.social-img-loading{padding:18px 16px;font-size:13px;color:var(--t3);display:flex;align-items:center;gap:10px}
+.social-img-err{padding:12px 14px;font-size:13px;color:var(--warn);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
 .cms-publish-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
 
 /* ── INTERNAL CMS DASHBOARD ──────────────────────── */
@@ -2071,6 +2092,7 @@ function enterDash(){
   show('dashScreen');
   suggestTopics();
   checkTemplateStatus();
+  loadLinkedInStatus();
 }
 function goSetup(){$('siteName').value=S.site||'';$('apiKey').value='';
   $('keySection').style.display=S.srvKey?'none':'block';show('setupScreen')}
@@ -2259,10 +2281,14 @@ function renderBlog(d){
       ${d.social_snippet?`<hr class="dv"><div class="slbl">Social Snippet</div><div class="hint info" style="margin:0">${esc(d.social_snippet)}</div>`:''}
       <div class="social-section">
         <div class="slbl">📢 Social Post Generator</div>
-        <div class="hint" style="margin-bottom:4px">Generate platform-optimised posts from this blog with one click.</div>
-        <div class="social-btn-row">
+        <div class="hint" style="margin-bottom:10px">Generate platform-optimised posts from this blog with one click.</div>
+        <div class="social-btn-row" style="align-items:center;flex-wrap:wrap;gap:8px">
           <button class="social-platform-btn" onclick="generateBlogSocialPost('linkedin')">💼 LinkedIn Post</button>
           <button class="social-platform-btn" onclick="generateBlogSocialPost('twitter')">𝕏 Twitter Thread</button>
+          <span id="liStatusBadge" class="li-connect-badge disconnected" onclick="handleLinkedInConnect()" title="Connect your LinkedIn account to publish directly">
+            <span id="liStatusDot" style="font-size:8px">○</span>
+            <span id="liStatusText">Connect LinkedIn</span>
+          </span>
         </div>
         <div id="blogSocialResult"></div>
       </div>
@@ -2271,6 +2297,7 @@ function renderBlog(d){
       </div>
     </div>
   </div>`
+  _updateLiBadge();
 }
 
 function getBlogTxt(){
@@ -3195,6 +3222,15 @@ async function generateBlogSocialPost(platform){
     _lastBlogSocialPost={platform, platformName:meta.name, text:d.post_text||''};
     _renderBlogSocialResult(meta, resultEl);
     toast(`${meta.name} generated!`);
+    // Automatically generate the social image for LinkedIn and Twitter
+    if(platform==='linkedin'||platform==='twitter'){
+      _lastBlogSocialImage={
+        platform, b64:'', format:'png',
+        topic:  S.blogData.meta_title||S.blogData.focus_keyword||'',
+        postText: d.post_text||'',
+      };
+      _generateBlogSocialImage();
+    }
   }catch(e){
     console.error('[Social AI] blog tab — failed:', e.message);
     resultEl.innerHTML=`<div style="padding:14px;color:var(--err);font-size:13px">❌ ${esc(e.message)}</div>`;
@@ -3204,7 +3240,27 @@ async function generateBlogSocialPost(platform){
   }
 }
 
+let _lastBlogSocialMeta = null;  // used to re-render after LinkedIn connect
+
 function _renderBlogSocialResult(meta, resultEl){
+  _lastBlogSocialMeta = meta;
+  const needsImg    = _lastBlogSocialPost.platform==='linkedin'||_lastBlogSocialPost.platform==='twitter';
+  const isLinkedIn  = _lastBlogSocialPost.platform==='linkedin';
+
+  // LinkedIn publish row — shown only for LinkedIn posts
+  const liRow = isLinkedIn ? `
+    <div class="li-publish-row">
+      ${_liConnected
+        ? `<button class="li-publish-btn" id="liPublishBtn" onclick="publishToLinkedIn()">
+             🔗 Publish to LinkedIn
+           </button>`
+        : `<span style="font-size:12px;color:var(--t3)">Publish directly?</span>
+           <span class="li-connect-badge disconnected" onclick="handleLinkedInConnect()" style="font-size:11px;padding:4px 11px">
+             🔗 Connect LinkedIn
+           </span>`
+      }
+    </div>` : '';
+
   resultEl.innerHTML=`
     <div class="social-result-card">
       <div class="social-result-hd">
@@ -3215,7 +3271,9 @@ function _renderBlogSocialResult(meta, resultEl){
         </div>
       </div>
       <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
-    </div>`;
+      ${liRow}
+    </div>
+    ${needsImg ? '<div id="blogSocialImageArea" class="social-img-wrap"></div>' : ''}`;
 }
 
 function _copyBlogSocialPost(){
@@ -3229,6 +3287,286 @@ function _dlBlogSocialPost(){
     .replace(/[^a-z0-9-]+/g,'-').replace(/^-|-$/g,'');
   dl(_lastBlogSocialPost.text,`${slug}-${_lastBlogSocialPost.platform}.txt`);
   toast('Social post downloaded!');
+}
+
+// ════════════════════════════════════════
+// LINKEDIN CONNECT & PUBLISH
+// Isolated: touches only #liStatusBadge,
+// #liStatusDot, #liStatusText, #liPublishBtn,
+// and re-renders blogSocialResult on connect.
+// ════════════════════════════════════════
+
+let _liConnected  = false;
+let _liPersonName = '';
+
+async function loadLinkedInStatus(){
+  try{
+    const token=await getToken();
+    if(!token)return;
+    const r=await fetch('/api/linkedin/status',{
+      headers:{Authorization:`Bearer ${token}`}
+    });
+    if(!r.ok)return;
+    const d=await r.json();
+    _liConnected  = d.connected||false;
+    _liPersonName = d.person_name||'';
+    _updateLiBadge();
+  }catch(e){
+    console.warn('[LinkedIn] status check failed:',e.message);
+  }
+}
+
+function _updateLiBadge(){
+  const badge=$('liStatusBadge');
+  const dot  =$('liStatusDot');
+  const text =$('liStatusText');
+  if(!badge)return;
+  if(_liConnected){
+    badge.className='li-connect-badge connected';
+    badge.title='Connected — click to disconnect';
+    if(dot)  dot.textContent='●';
+    if(text) text.textContent=_liPersonName?`in ${_liPersonName}`:'LinkedIn Connected';
+  }else{
+    badge.className='li-connect-badge disconnected';
+    badge.title='Connect your LinkedIn account to publish directly';
+    if(dot)  dot.textContent='○';
+    if(text) text.textContent='Connect LinkedIn';
+  }
+}
+
+async function handleLinkedInConnect(){
+  console.log('[LinkedIn] handleLinkedInConnect fired — _liConnected=', _liConnected,
+    '| session=', !!(_clerkSession||(_clerk&&_clerk.session)));
+  if(_liConnected){
+    if(!confirm('Disconnect LinkedIn?\n\nYou will need to reconnect to publish posts.'))return;
+    try{
+      const token=await getToken();
+      await fetch('/api/linkedin/disconnect',{
+        method:'POST',
+        headers:{Authorization:`Bearer ${token}`}
+      });
+      _liConnected=false; _liPersonName='';
+      _updateLiBadge();
+      _refreshLinkedInPublishRow();
+      toast('LinkedIn disconnected.');
+    }catch(e){
+      toast('Failed to disconnect: '+e.message,'err');
+    }
+    return;
+  }
+  // Not connected — initiate OAuth
+  try{
+    console.log('[LinkedIn] calling getToken()...');
+    const token=await getToken();
+    console.log('[LinkedIn] getToken() returned, token present:', !!token);
+    console.log('[LinkedIn] fetching /api/linkedin/auth-url...');
+    const r=await fetch('/api/linkedin/auth-url',{
+      headers:{Authorization:`Bearer ${token}`}
+    });
+    console.log('[LinkedIn] auth-url response HTTP', r.status);
+    if(!r.ok){
+      const d=await r.json().catch(()=>({}));
+      console.error('[LinkedIn] auth-url error body:', d);
+      toast(d.detail||'Failed to start LinkedIn auth.','err');
+      return;
+    }
+    const {auth_url}=await r.json();
+    console.log('[LinkedIn] auth_url received, opening popup...');
+    _openLinkedInPopup(auth_url);
+  }catch(e){
+    console.error('[LinkedIn] handleLinkedInConnect exception:', e);
+    toast('LinkedIn connect failed: '+e.message,'err');
+  }
+}
+
+function _openLinkedInPopup(authUrl){
+  console.log('[LinkedIn] _openLinkedInPopup called, url starts:', authUrl.slice(0,80));
+  const w=600,h=700;
+  const left=Math.max(0,(screen.width -w)/2);
+  const top =Math.max(0,(screen.height-h)/2);
+  const popup=window.open(
+    authUrl,'linkedin_oauth',
+    `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no,scrollbars=yes`
+  );
+  console.log('[LinkedIn] window.open result:', popup?'opened':'null/blocked', '| closed:', !!(popup&&popup.closed));
+  if(!popup||popup.closed){
+    toast('Popup was blocked. Please allow popups for this site, then try again.','err');
+    return;
+  }
+
+  // Listen for postMessage from the callback page
+  const onMsg=(ev)=>{
+    console.log('[LinkedIn] postMessage received:', ev.origin, ev.data&&ev.data.type);
+    if(!ev.data||ev.data.type!=='LINKEDIN_AUTH')return;
+    window.removeEventListener('message',onMsg);
+    const d=ev.data;
+    if(d.success){
+      _liConnected =true;
+      _liPersonName=d.person_name||'';
+      _updateLiBadge();
+      _refreshLinkedInPublishRow();
+      toast('LinkedIn connected'+(d.person_name?' as '+d.person_name:'')+'!');
+    }else{
+      toast('LinkedIn connection failed: '+(d.message||'Unknown error'),'err');
+    }
+  };
+  window.addEventListener('message',onMsg);
+
+  // Clean up listener if popup is closed without postMessage (user closed it)
+  const poll=setInterval(()=>{
+    if(popup.closed){
+      clearInterval(poll);
+      window.removeEventListener('message',onMsg);
+    }
+  },600);
+}
+
+function _refreshLinkedInPublishRow(){
+  // If a LinkedIn post is currently displayed, re-render it to show/hide publish button
+  const resultEl=$('blogSocialResult');
+  if(!resultEl||!_lastBlogSocialMeta||_lastBlogSocialPost.platform!=='linkedin')return;
+  const meta=_lastBlogSocialMeta;
+  // Rebuild only the result card — preserve the image area beneath it
+  const imgArea=$('blogSocialImageArea');
+  const imgHtml=imgArea?imgArea.outerHTML:'';
+  const isLinkedIn=true;
+  const liRow=`
+    <div class="li-publish-row">
+      ${_liConnected
+        ?`<button class="li-publish-btn" id="liPublishBtn" onclick="publishToLinkedIn()">
+            🔗 Publish to LinkedIn
+          </button>`
+        :`<span style="font-size:12px;color:var(--t3)">Publish directly?</span>
+          <span class="li-connect-badge disconnected" onclick="handleLinkedInConnect()" style="font-size:11px;padding:4px 11px">
+            🔗 Connect LinkedIn
+          </span>`
+      }
+    </div>`;
+  resultEl.innerHTML=`
+    <div class="social-result-card">
+      <div class="social-result-hd">
+        <span style="font-size:13px;font-weight:700;color:${meta.color}">${esc(meta.name)}</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-g btn-sm" onclick="_copyBlogSocialPost()" style="font-size:11px">📋 Copy</button>
+          <button class="btn btn-g btn-sm" onclick="_dlBlogSocialPost()" style="font-size:11px">⬇ .txt</button>
+        </div>
+      </div>
+      <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
+      ${liRow}
+    </div>
+    ${imgHtml}`;
+}
+
+async function publishToLinkedIn(){
+  if(!_liConnected){toast('Connect LinkedIn first.','err');return;}
+  const postText=_lastBlogSocialPost.text;
+  if(!postText){toast('Generate a LinkedIn post first.','err');return;}
+
+  const btn=$('liPublishBtn');
+  if(btn){btn.disabled=true;btn.textContent='⏳ Publishing…';}
+
+  try{
+    const d=await api('/api/linkedin/publish',{post_text:postText});
+    toast('Published to LinkedIn!');
+    if(btn){
+      btn.disabled=false;
+      btn.textContent='✅ Published';
+      if(d.post_url){
+        const row=btn.closest('.li-publish-row');
+        if(row&&!row.querySelector('.li-view-link')){
+          const a=document.createElement('a');
+          a.href=d.post_url;a.target='_blank';a.rel='noopener noreferrer';
+          a.className='li-view-link';
+          a.textContent='View Feed →';
+          row.appendChild(a);
+        }
+      }
+    }
+  }catch(e){
+    if(btn){btn.disabled=false;btn.textContent='🔗 Publish to LinkedIn';}
+    const msg=e.message||'';
+    if(msg.toLowerCase().includes('expired')||msg.toLowerCase().includes('reconnect')){
+      _liConnected=false;_liPersonName='';
+      _updateLiBadge();
+      _refreshLinkedInPublishRow();
+      toast('LinkedIn session expired. Please reconnect.','err');
+    }else{
+      toast(msg,'err');
+    }
+  }
+}
+
+// ════════════════════════════════════════
+// BLOG TAB — SOCIAL IMAGE GENERATION
+// Isolated: only touches #blogSocialImageArea.
+// ════════════════════════════════════════
+
+let _lastBlogSocialImage = {platform:'', b64:'', format:'png', topic:'', postText:''};
+
+async function _generateBlogSocialImage(){
+  const el=$('blogSocialImageArea');
+  if(!el)return;
+
+  const {platform, topic, postText} = _lastBlogSocialImage;
+  const label = platform==='linkedin' ? 'LinkedIn' : 'Twitter/X';
+
+  // Show spinner while generating
+  el.innerHTML=`<div class="social-img-loading">
+    <div class="spin-ring" style="width:16px;height:16px;border-width:2px;flex-shrink:0"></div>
+    Generating ${esc(label)} image…
+  </div>`;
+
+  try{
+    const d=await api('/api/generate-social-image',{
+      platform,
+      topic:        topic||'',
+      post_text:    postText||'',
+      website_name: S.site||'',
+      api_key:      S.apiKey||undefined,
+    });
+
+    _lastBlogSocialImage.b64    = d.image_b64||'';
+    _lastBlogSocialImage.format = d.format||'png';
+
+    const mime=`image/${d.format||'png'}`;
+    el.innerHTML=`
+      <div class="social-img-hd">
+        <span class="social-img-lbl">🖼️ ${esc(label)} Image</span>
+        <button class="btn btn-g btn-sm" onclick="_downloadBlogSocialImage()" style="font-size:11px">⬇ Download</button>
+      </div>
+      <img class="social-img-el"
+           src="data:${esc(mime)};base64,${d.image_b64}"
+           alt="${esc(label)} social media image">`;
+    toast(`${label} image ready!`);
+  }catch(e){
+    console.error('[Social Image] failed:', e.message);
+    el.innerHTML=`<div class="social-img-err">
+      ⚠️ Image generation failed: ${esc(e.message)}
+      <button class="btn btn-g btn-sm" onclick="_generateBlogSocialImage()" style="font-size:11px;margin-left:4px">↻ Retry</button>
+    </div>`;
+  }
+}
+
+function _downloadBlogSocialImage(){
+  const img=_lastBlogSocialImage;
+  if(!img.b64){toast('No image to download.','err');return;}
+  try{
+    const mime=`image/${img.format||'png'}`;
+    const bytes=atob(img.b64);
+    const arr=new Uint8Array(bytes.length);
+    for(let i=0;i<bytes.length;i++) arr[i]=bytes.charCodeAt(i);
+    const blob=new Blob([arr],{type:mime});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    const slug=((S.blogData&&S.blogData.slug)||'post').replace(/[^a-z0-9-]+/g,'-').replace(/^-|-$/g,'');
+    a.href=url;
+    a.download=`${slug}-${img.platform}-image.${img.format||'png'}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('Image downloaded!');
+  }catch(e){
+    toast('Download failed: '+e.message,'err');
+  }
 }
 
 // ════════════════════════════════════════

@@ -43,6 +43,8 @@ async def startup_event():
         init_social_tables()
         from cms_content_db import init_cms_content_tables
         init_cms_content_tables()
+        from linkedin_db import init_linkedin_tables
+        init_linkedin_tables()
     else:
         print("[ContentAI] WARNING: No DATABASE_URL — running in memory-only mode.")
     if CLERK_PUBLISHABLE_KEY:
@@ -1051,6 +1053,14 @@ app.include_router(_create_social_router(verify_session))
 # ── Internal CMS Dashboard Router ────────────────────────────────────────────
 from internal_cms_routes import create_router as _create_internal_cms_router
 app.include_router(_create_internal_cms_router(verify_session))
+
+# ── Social Image Generation Router ───────────────────────────────────────────
+from social_image_routes import create_router as _create_social_image_router
+app.include_router(_create_social_image_router(verify_session))
+
+# ── LinkedIn OAuth + Publishing Router ───────────────────────────────────────
+from linkedin_routes import create_router as _create_linkedin_router
+app.include_router(_create_linkedin_router(verify_session))
 
 if __name__ == "__main__":
     import uvicorn

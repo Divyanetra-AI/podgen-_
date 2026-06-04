@@ -1,0 +1,116 @@
+"""
+Social Image Routes — isolated FastAPI router for social media image generation.
+
+POST /api/generate-social-image
+
+Completely additive — does NOT touch /api/generate-social, social_db,
+social_generator, or any existing table.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Callable, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from social_image_generator import generate_social_image
+
+logger = logging.getLogger("contentai.social_image_routes")
+
+_SUPPORTED_PLATFORMS = {"linkedin", "twitter"}
+
+
+# ── Request model ─────────────────────────────────────────────────────────────
+
+class SocialImageRequest(BaseModel):
+    platform:     str
+    topic:        str
+    post_text:    Optional[str] = ""
+    website_name: Optional[str] = ""
+    api_key:      Optional[str] = None
+
+
+# ── Router factory ────────────────────────────────────────────────────────────
+
+def create_router(verify_session: Callable) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/api/generate-social-image")
+    async def generate_social_image_endpoint(
+        req: SocialImageRequest,
+        session: dict = Depends(verify_session),
+    ):
+        platform = (req.platform or "").strip().lower()
+        if platform not in _SUPPORTED_PLATFORMS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Image generation is supported for: "
+                    f"{', '.join(sorted(_SUPPORTED_PLATFORMS))}. "
+                    f"Received: '{platform}'."
+                ),
+            )
+
+        topic = (req.topic or "").strip()
+        if not topic:
+            raise HTTPException(status_code=400, detail="topic is required.")
+
+        # Resolve API key: request body → session cache → env
+        api_key = (
+            (req.api_key or "").strip()
+            or session.get("api_key", "")
+            or os.getenv("GEMINI_API_KEY", "")
+        )
+        if not api_key:
+            raise HTTPException(
+                status_code=400,
+                detail="Gemini API key is required for image generation.",
+            )
+
+        website = (
+            (req.website_name or "").strip()
+            or session.get("website_name", "")
+            or "ContentAI"
+        )
+
+        logger.info(
+            "Social image request — platform: %s, topic: %s, user: %s",
+            platform,
+            topic[:60],
+            session.get("_clerk_user_id", "?"),
+        )
+
+        result = generate_social_image(
+            api_key      = api_key,
+            platform     = platform,
+            topic        = topic,
+            post_text    = (req.post_text or "").strip(),
+            website_name = website,
+        )
+
+        if not result:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Image generation is unavailable. "
+                    "All Gemini image models were tried and none returned an image. "
+                    "Check your API key permissions or retry in a moment."
+                ),
+            )
+
+        image_b64, mime_type = result
+        # Derive a clean format string from mime_type (e.g. 'image/png' → 'png')
+        fmt = (mime_type or "image/png").split("/")[-1].split(";")[0].strip() or "png"
+
+        return {
+            "success":   True,
+            "platform":  platform,
+            "image_b64": image_b64,
+            "format":    fmt,          # real format from model response
+            "mime_type": mime_type,    # full MIME string for debugging
+            "topic":     topic,
+        }
+
+    return router
