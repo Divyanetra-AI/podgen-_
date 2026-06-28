@@ -14,6 +14,12 @@ psycopg2-binary>=2.9.0
 # ── HTTP client (CMS integration) ────────────────────────────────────────────
 requests>=2.31.0
 
+# ── Markdown → HTML conversion (blog publishing) ─────────────────────────────
+markdown>=3.5.0
+
+# ── URL scraping (WhatsApp automation pipeline) ───────────────────────────────
+beautifulsoup4==4.12.3
+
 # ── Clerk JWT verification ────────────────────────────────────────────────────
 PyJWT>=2.8.0
 cryptography>=42.0.0
