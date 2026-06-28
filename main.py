@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Header, Depends, Form
+from fastapi import FastAPI, HTTPException, Header, Depends, Form, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -980,17 +980,89 @@ async def notify_sms(req: WhatsAppRequest, _session: dict = Depends(verify_sessi
 
 
 @app.post("/api/webhook/whatsapp", response_class=PlainTextResponse)
-async def whatsapp_webhook(From: str = Form(...), Body: str = Form(...)):
+async def whatsapp_webhook(
+    From: str = Form(...),
+    Body: str = Form(...),
+    background_tasks: BackgroundTasks = BackgroundTasks(),
+):
     """Twilio calls this when someone messages +918796289594 on WhatsApp."""
-    sender = _normalize_wa(From)
-    sender_plain = From.replace("whatsapp:", "").strip()
-    text = Body.strip()
+    sender       = _normalize_wa(From)               # whatsapp:+NNNN  (for sending)
+    sender_plain = From.replace("whatsapp:", "").strip()  # +NNNN  (for DB lookup)
+    text  = Body.strip()
     upper = text.upper()
 
-    # Check if this is an APPROVE/REJECT reply
+    _TWIML_OK = PlainTextResponse('<?xml version="1.0"?><Response></Response>', media_type="application/xml")
+
+    # ── Pipeline state-machine routing (new) ──────────────────────────────────
+    # Check the workflows table first. If this sender has an active pipeline
+    # workflow, handle it and return early without touching the approvals dict.
+    from whatsapp_workflow_db import wf_find_active_by_phone, wf_update
+    from whatsapp_workflow_routes import (
+        _wa_send_free_form,
+        _wa_send_template,
+        generate_and_send_blog,
+        _TMPL_TOPICS_LIST,
+    )
+
+    wf = wf_find_active_by_phone(sender_plain)
+    if wf:
+        wf_id  = wf["id"]
+        status = wf["status"]
+
+        if status == "session_pending":
+            # User replied to the consent-ping template — session is now open.
+            # Send the 5-topic selection (template if configured, free-form fallback).
+            topics = wf["topics"]
+            if _TMPL_TOPICS_LIST and topics:
+                variables = {str(i + 1): topics[i]["title"] for i in range(min(5, len(topics)))}
+                _wa_send_template(sender_plain, _TMPL_TOPICS_LIST, variables)
+            elif topics:
+                lines = [f"{i + 1}. {t['title']}" for i, t in enumerate(topics)]
+                _wa_send_free_form(
+                    sender_plain,
+                    "Here are 5 blog topics for your website:\n\n"
+                    + "\n".join(lines)
+                    + "\n\nReply with a number (1-5) to select your topic.",
+                )
+            wf_update(wf_id, status="waiting_selection")
+            return _TWIML_OK
+
+        if status == "waiting_selection" and upper in ("1", "2", "3", "4", "5"):
+            # User selected a topic number.
+            idx    = int(upper) - 1
+            topics = wf["topics"]
+            if 0 <= idx < len(topics):
+                selected = topics[idx]["title"]
+                wf_update(wf_id, selected_index=idx, selected_topic=selected)
+                _wa_send_free_form(
+                    sender_plain,
+                    f"✦ Great choice! Generating your blog post on:\n\n"
+                    f"*{selected}*\n\nThis may take a moment...",
+                )
+                background_tasks.add_task(generate_and_send_blog, wf_id)
+            return _TWIML_OK
+
+        if status == "waiting_approval":
+            # User sent APPROVE or REJECT for the pipeline-generated blog.
+            if upper.startswith("APPROVE"):
+                wf_update(wf_id, status="approved")
+                _wa_send_free_form(sender_plain, "✅ Blog approved! Queued for publishing.")
+            elif upper.startswith("REJECT"):
+                reason = text[6:].strip()
+                wf_update(wf_id, status="rejected")
+                _wa_send_free_form(
+                    sender_plain,
+                    f"❌ Blog declined. Reason noted: {reason or '(none)'}",
+                )
+            return _TWIML_OK
+
+    # ── Existing simple approval flow (unchanged logic, bug fixed) ─────────────
+    # Bug fix: compare against `sender` (whatsapp:+NNNN) which is what
+    # /api/notify/whatsapp stores in approvals[id]["to"] via _normalize_wa().
+    # Previously compared against sender_plain (+NNNN) which never matched.
     match = next(
         (r for r in reversed(list(approvals.values()))
-         if r["to"] == sender_plain and r["status"] == "pending"),
+         if r["to"] == sender and r["status"] == "pending"),
         None,
     )
     if match and upper.startswith("APPROVE"):
@@ -1008,7 +1080,7 @@ async def whatsapp_webhook(From: str = Form(...), Body: str = Form(...)):
         # Not a reply — check if there's a pending blog to send to this person
         pending = next(
             (r for r in reversed(list(approvals.values()))
-             if r["to"] == sender_plain and r["status"] == "pending"),
+             if r["to"] == sender and r["status"] == "pending"),
             None,
         )
         if pending:
@@ -1031,7 +1103,7 @@ async def whatsapp_webhook(From: str = Form(...), Body: str = Form(...)):
                 except Exception:
                     pass
 
-    return PlainTextResponse('<?xml version="1.0"?><Response></Response>', media_type="application/xml")
+    return _TWIML_OK
 
 
 @app.post("/api/webhook/sms", response_class=PlainTextResponse)
