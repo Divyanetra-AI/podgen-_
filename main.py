@@ -45,6 +45,8 @@ async def startup_event():
         init_cms_content_tables()
         from linkedin_db import init_linkedin_tables
         init_linkedin_tables()
+        from whatsapp_workflow_db import init_workflow_tables
+        init_workflow_tables()
     else:
         print("[ContentAI] WARNING: No DATABASE_URL — running in memory-only mode.")
     if CLERK_PUBLISHABLE_KEY:
@@ -155,7 +157,7 @@ def verify_session(authorization: Optional[str] = Header(default=None)) -> dict:
         signing_key = client.get_signing_key_from_jwt(token)
         claims = pyjwt.decode(
             token, signing_key.key, algorithms=["RS256"],
-            options={"verify_exp": True},
+            options={"verify_exp": True, "verify_iat": False},
         )
         print(f"[Auth] backend token verified successfully")
     except Exception as e:
@@ -213,6 +215,17 @@ def _enrich_seo_fields(result: dict, topic: str, focus_kw: str, model) -> dict:
     """
     gaps: dict[str, str] = {}
 
+    # 0. meta_title — needs 50-60 chars AND must contain focus keyword verbatim
+    title = result.get("meta_title", "")
+    if not (50 <= len(title) <= 60) or focus_kw.lower() not in title.lower():
+        gaps["meta_title"] = (
+            f'Write ONE SEO blog title for the topic "{topic}". '
+            f'Requirements: (1) EXACTLY 50-60 characters long — count every character including spaces; '
+            f'(2) must contain the exact phrase "{focus_kw}" near the start; '
+            f'(3) compelling and click-worthy. '
+            f'Return a plain string only, no JSON, no quotes.'
+        )
+
     # 1. meta_description — needs 150-160 chars
     desc = result.get("meta_description", "")
     if not (148 <= len(desc) <= 162):
@@ -258,37 +271,62 @@ def _enrich_seo_fields(result: dict, topic: str, focus_kw: str, model) -> dict:
 
     if not gaps:
         print("[SEO] enrichment skipped (all fields present)")
-        return result
+    else:
+        print(f"[SEO] enrichment needed: {list(gaps.keys())}")
 
-    print(f"[SEO] enrichment needed: {list(gaps.keys())}")
+        # Build one compact gap-fill prompt requesting ALL missing fields at once
+        schema_lines = "\n".join(
+            f'  "{field}": <{instruction}>'
+            for field, instruction in gaps.items()
+        )
+        fill_prompt = (
+            f'You are an SEO specialist. A blog post about "{topic}" '
+            f'(focus keyword: "{focus_kw}") is missing the following SEO fields.\n\n'
+            f'Return ONLY a raw JSON object with EXACTLY these keys '
+            f'(no markdown fences, no extra text):\n'
+            f'{{\n{schema_lines}\n}}\n\n'
+            f'Follow every instruction in the angle-brackets for each field precisely.'
+        )
 
-    # Build one compact gap-fill prompt requesting ALL missing fields at once
-    schema_lines = "\n".join(
-        f'  "{field}": <{instruction}>'
-        for field, instruction in gaps.items()
-    )
-    fill_prompt = (
-        f'You are an SEO specialist. A blog post about "{topic}" '
-        f'(focus keyword: "{focus_kw}") is missing the following SEO fields.\n\n'
-        f'Return ONLY a raw JSON object with EXACTLY these keys '
-        f'(no markdown fences, no extra text):\n'
-        f'{{\n{schema_lines}\n}}\n\n'
-        f'Follow every instruction in the angle-brackets for each field precisely.'
-    )
+        for attempt in range(2):
+            try:
+                fill_resp = model.generate_content(fill_prompt)
+                fill_data = parse_json_response(fill_resp.text)
 
-    try:
-        fill_resp = model.generate_content(fill_prompt)
-        fill_data = parse_json_response(fill_resp.text)
+                for field in list(gaps.keys()):
+                    value = fill_data.get(field)
+                    if value:
+                        result[field] = value
+                        preview = repr(value)[:80] if not isinstance(value, list) else f"{len(value)} items"
+                        print(f"[SEO] enriched '{field}': {preview}")
+                break
+            except Exception as exc:
+                if attempt == 1:
+                    print(f"[SEO] enrichment failed (non-fatal): {exc}")
 
-        for field in list(gaps.keys()):
-            value = fill_data.get(field)
-            if value:
-                result[field] = value
-                preview = repr(value)[:80] if not isinstance(value, list) else f"{len(value)} items"
-                print(f"[SEO] enriched '{field}': {preview}")
-
-    except Exception as exc:
-        print(f"[SEO] enrichment failed (non-fatal): {exc}")
+    # Always check blog_content word count — handled separately as it needs existing content as context
+    content = result.get("blog_content", "")
+    content_words = len(content.split())
+    if content_words < 1100:
+        print(f"[SEO] blog_content extension needed: {content_words} words < 1100")
+        extend_prompt = (
+            f'You are an SEO writer. The blog post about "{topic}" '
+            f'(focus keyword: "{focus_kw}") is only {content_words} words and needs at least 1100 words.\n\n'
+            f'Extend it by expanding 2-3 existing sections with more detail, examples, and actionable advice. '
+            f'Return ONLY the complete extended blog post in markdown, starting with # H1. '
+            f'Include all original content plus the additions.\n\n'
+            f'CURRENT CONTENT:\n{content}'
+        )
+        try:
+            ext_resp = model.generate_content(extend_prompt)
+            extended = ext_resp.text.strip()
+            if extended.startswith("```"):
+                extended = extended.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+            if len(extended.split()) >= 1100:
+                result["blog_content"] = extended
+                print(f"[SEO] extended blog_content: {len(extended.split())} words")
+        except Exception as exc:
+            print(f"[SEO] blog_content extension failed (non-fatal): {exc}")
 
     return result
 
@@ -402,7 +440,7 @@ CONTENT SPECS:
 - Body Word Count: Write EXACTLY {req.word_count}–{req.word_count + 300} words of article body. MINIMUM {req.word_count} words — strictly enforced.
 
 SEO RULES — follow every rule:
-1. TITLE: 50–60 characters (REQUIRED range, NOT a max). Primary keyword near the start.
+1. TITLE: Exactly 50–60 characters — count every character including spaces (REQUIRED range, not a max, not a min). Primary keyword must appear verbatim near the start. Verify the character count before finalising.
 2. META DESCRIPTION: 150–160 characters. Include primary keyword + clear value proposition.
 3. KEYWORD PLACEMENT: Use the primary keyword in: the H1, the opening paragraph, at least 2 H2 headings, and the conclusion. Do NOT repeat the exact phrase more than once per 150 words.
 4. SEMANTIC VARIATION: Identify 4–6 LSI / semantic variants of the primary keyword. Weave them naturally throughout the body — never forced or repetitive.
@@ -616,6 +654,18 @@ class AudioRequest(BaseModel):
     voice: str = "Kore"
 
 
+class PodcastPublishRequest(BaseModel):
+    title:        str
+    description:  str          = ""
+    duration:     str          = ""           # e.g. "5 min"
+    audio_b64:    str                         # base64 audio from /api/generate/audio
+    audio_format: str          = "wav"        # "wav" or "mp3" — drives MIME type
+    cover_b64:    str          = ""           # optional base64 cover image
+    cover_mime:   str          = "image/png"
+    as_draft:     bool         = False
+    api_key:      Optional[str] = None
+
+
 def _clean_for_tts(text: str) -> str:
     text = re.sub(r'\[[^\]]+\]', ', ', text)          # [pause] → natural comma pause
     text = re.sub(r'#{1,6}\s+', '', text)              # strip markdown headers
@@ -720,12 +770,64 @@ async def generate_audio(req: AudioRequest, session: dict = Depends(verify_sessi
         raise HTTPException(status_code=500, detail=f"Audio generation failed: {e}")
 
 
-def _normalize_wa(number: str) -> str:
-    """Ensure number has whatsapp: prefix and leading +."""
-    n = number.strip().replace(" ", "")
-    if not n.startswith("whatsapp:"):
-        n = "whatsapp:" + (n if n.startswith("+") else "+" + n)
-    return n
+@app.post("/api/publish/podcast")
+async def publish_podcast(req: PodcastPublishRequest, session: dict = Depends(verify_session)):
+    """
+    Decode the base64 audio returned by /api/generate/audio, upload it to the
+    Strapi media library, and create a Podcast entry at /api/podcasts.
+
+    The cover image is optional — the podcast publishes without one if omitted
+    or if decoding fails. Mirrors the non-fatal cover-image pattern used for blogs.
+    """
+    from strapi_service import publish_podcast_to_strapi
+
+    if not (req.audio_b64 or "").strip():
+        raise HTTPException(status_code=400, detail="audio_b64 is required.")
+    title = (req.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="title is required.")
+
+    try:
+        audio_bytes = base64.b64decode(req.audio_b64)
+    except Exception:
+        raise HTTPException(status_code=400, detail="audio_b64 is not valid base64.")
+
+    audio_mime = "audio/wav" if req.audio_format.lower() == "wav" else "audio/mpeg"
+
+    cover_bytes: Optional[bytes] = None
+    if req.cover_b64:
+        try:
+            cover_bytes = base64.b64decode(req.cover_b64)
+        except Exception:
+            cover_bytes = None  # non-fatal — publish without cover
+
+    result = publish_podcast_to_strapi(
+        title        = title,
+        description  = req.description,
+        duration     = req.duration,
+        audio_bytes  = audio_bytes,
+        audio_mime   = audio_mime,
+        cover_bytes  = cover_bytes,
+        cover_mime   = req.cover_mime or "image/png",
+        as_draft     = req.as_draft,
+        website_name = session.get("website_name", ""),
+    )
+
+    if not result["ok"]:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Podcast publish failed: {result.get('error', 'Unknown error')}",
+        )
+
+    return {
+        "success":            True,
+        "strapi_document_id": result.get("strapi_document_id", ""),
+        "strapi_id":          result.get("strapi_id"),
+        "message":            "Podcast published to website successfully!",
+    }
+
+
+from twilio_utils import _normalize_wa  # shared with whatsapp_workflow_routes
 
 
 @app.post("/api/notify/whatsapp")
@@ -1061,6 +1163,10 @@ app.include_router(_create_social_image_router(verify_session))
 # ── LinkedIn OAuth + Publishing Router ───────────────────────────────────────
 from linkedin_routes import create_router as _create_linkedin_router
 app.include_router(_create_linkedin_router(verify_session))
+
+# ── WhatsApp Automation Pipeline Router ──────────────────────────────────────
+from whatsapp_workflow_routes import create_router as _create_wa_pipeline_router
+app.include_router(_create_wa_pipeline_router(verify_session))
 
 if __name__ == "__main__":
     import uvicorn
