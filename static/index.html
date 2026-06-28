@@ -113,6 +113,9 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--t1);min-hei
 .btn-audio{background:linear-gradient(135deg,#ec4899,#f59e0b);color:#fff;width:100%;
   box-shadow:0 4px 20px rgba(236,72,153,.25)}
 .btn-audio:hover{transform:translateY(-2px);box-shadow:0 8px 32px rgba(236,72,153,.4)}
+.btn-pub-web{background:rgba(16,185,129,.15);border:1px solid rgba(16,185,129,.3);color:#34d399;border-radius:9px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;font-family:'Inter',sans-serif;transition:all .18s;white-space:nowrap}
+.btn-pub-web:hover{background:rgba(16,185,129,.25);border-color:rgba(16,185,129,.5)}
+.btn-pub-web:disabled{opacity:.45;cursor:not-allowed;transform:none}
 
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none !important;box-shadow:none !important}
 .err-msg{color:var(--err);font-size:13px;margin-top:10px;text-align:center;min-height:17px}
@@ -578,7 +581,7 @@ hr.dv{border:none;border-top:1px solid var(--border);margin:22px 0}
 .speed-sel option{background:#101028}
 
 /* gen-audio button row */
-.audio-gen-row{margin-bottom:20px}
+.audio-gen-row{margin-bottom:20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 
 /* ── TOPIC SUGGESTIONS ───────────────────────────── */
 .topics-section{margin-bottom:32px}
@@ -1372,6 +1375,21 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
 .li-publish-btn:disabled{opacity:.45;cursor:not-allowed}
 .li-view-link{font-size:12px;color:#7ab8f0;text-decoration:none;font-weight:500}
 .li-view-link:hover{text-decoration:underline}
+/* ── LinkedIn Analytics Panel ───────────────────────── */
+.li-analytics{border-top:1px solid var(--border);padding:14px 16px}
+.li-analytics-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.li-analytics-lbl{font-size:11px;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.06em}
+.li-analytics-refresh{background:rgba(255,255,255,.04);border:1px solid var(--border);color:var(--t3);border-radius:6px;padding:3px 10px;font-size:11px;font-weight:500;cursor:pointer;font-family:'Inter',sans-serif;transition:all .15s}
+.li-analytics-refresh:hover{border-color:rgba(10,102,194,.5);color:#7ab8f0;background:rgba(10,102,194,.08)}
+.li-analytics-refresh:disabled{opacity:.45;cursor:not-allowed}
+.li-analytics-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.li-analytics-stat{background:rgba(255,255,255,.025);border:1px solid var(--border);border-radius:8px;padding:10px 12px;text-align:center}
+.li-analytics-val{font-size:20px;font-weight:700;color:var(--t1);font-family:'Sora',sans-serif;line-height:1}
+.li-analytics-val.dim{color:var(--t3);font-size:15px}
+.li-analytics-key{font-size:10px;color:var(--t3);margin-top:4px;text-transform:uppercase;letter-spacing:.05em}
+.li-analytics-footer{margin-top:9px;font-size:11px;color:var(--t3);text-align:right}
+.li-analytics-spinner{padding:8px 0;font-size:12px;color:var(--t3);display:flex;align-items:center;gap:8px}
+.li-analytics-err{padding:8px 0;font-size:12px;color:var(--warn);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* ── SOCIAL IMAGE PREVIEW ────────────────────────── */
 .social-img-wrap{margin-top:12px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;animation:fadeUp .3s ease}
@@ -1692,6 +1710,7 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
       <button class="tab-btn"   id="t-pod"      onclick="swTab('pod',this)">🎙️ Podcast</button>
       <button class="tab-btn"   id="t-research" onclick="swTab('research',this)">🔬 Research</button>
       <button class="tab-btn"   id="t-cms"      onclick="swTab('cms',this)">📋 CMS</button>
+      <button class="tab-btn"   id="t-wa"       onclick="swTab('wa',this)">📱 WA Pipeline</button>
     </div>
 
     <!-- ── BLOG TAB ── -->
@@ -1905,8 +1924,83 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
 
     </div>
 
+    <!-- ── WA PIPELINE TAB ── -->
+    <div id="tab-wa" class="tab-pnl">
+
+      <div class="icms-header">
+        <div>
+          <div class="icms-title">📱 WhatsApp Pipeline</div>
+          <div style="font-size:12px;color:rgba(71,85,105,0.85);margin-top:3px">Analyse a URL, select a topic via WhatsApp, and approve the generated blog — all from your phone.</div>
+        </div>
+        <button class="btn btn-g btn-sm" onclick="resetPipeline()">↻ Reset</button>
+      </div>
+
+      <!-- Input form -->
+      <div id="waPipeForm" class="form-card" style="margin-top:16px">
+        <div class="form-group">
+          <label class="form-label">Page URL to analyse</label>
+          <input id="waPipeUrl" class="form-input" type="url" placeholder="https://yourwebsite.com/page" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">WhatsApp number (with country code)</label>
+          <input id="waPipePhone" class="form-input" type="tel" placeholder="+918796289594" />
+        </div>
+        <button class="btn btn-p" style="width:100%;margin-top:8px" onclick="startPipeline(this)">🚀 Analyse &amp; Start Pipeline</button>
+        <div id="waPipeErr" style="color:var(--err);font-size:13px;margin-top:8px"></div>
+      </div>
+
+      <!-- Pipeline status display (shown after start) -->
+      <div id="waPipeStatus" style="display:none;margin-top:20px">
+
+        <div style="font-size:13px;color:rgba(148,163,184,0.7);margin-bottom:12px">
+          Workflow ID: <code id="waPipeId" style="color:var(--p);font-size:12px"></code>
+        </div>
+
+        <!-- 4-step progress indicator -->
+        <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap">
+          <div class="wa-step" id="wa-step-1">
+            <span class="wa-dot" id="wa-dot-1">●</span> URL Analysed
+          </div>
+          <div style="color:rgba(148,163,184,0.3);align-self:center">→</div>
+          <div class="wa-step" id="wa-step-2">
+            <span class="wa-dot" id="wa-dot-2">●</span> Topics Sent
+          </div>
+          <div style="color:rgba(148,163,184,0.3);align-self:center">→</div>
+          <div class="wa-step" id="wa-step-3">
+            <span class="wa-dot" id="wa-dot-3">●</span> Blog Generated
+          </div>
+          <div style="color:rgba(148,163,184,0.3);align-self:center">→</div>
+          <div class="wa-step" id="wa-step-4">
+            <span class="wa-dot" id="wa-dot-4">●</span> Decision
+          </div>
+        </div>
+
+        <!-- Live status message -->
+        <div id="waPipeLive" style="font-size:14px;color:rgba(148,163,184,0.85);padding:12px;background:rgba(255,255,255,0.03);border-radius:10px;border:1px solid rgba(255,255,255,0.06)">
+          Waiting for status…
+        </div>
+
+        <!-- Topics list (shown after URL analysed) -->
+        <div id="waPipeTopics" style="display:none;margin-top:16px">
+          <div style="font-size:13px;font-weight:600;color:rgba(148,163,184,0.9);margin-bottom:8px">Generated Topics</div>
+          <div id="waPipeTopicsList"></div>
+        </div>
+
+      </div>
+
+    </div>
+
   </div>
 </div>
+
+<style>
+.wa-step{display:flex;align-items:center;gap:6px;font-size:13px;color:rgba(148,163,184,0.5);font-weight:500}
+.wa-step.done{color:var(--ok)}
+.wa-step.active{color:var(--p)}
+.wa-dot{font-size:10px;transition:color 0.3s}
+.wa-step.done .wa-dot{color:var(--ok)}
+.wa-step.active .wa-dot{color:var(--p)}
+</style>
 
 <!-- Content Viewer Modal (Phase 5) -->
 <div id="cvOverlay" class="cv-overlay" onclick="if(event.target===this)openContentViewer(false)">
@@ -2118,6 +2212,7 @@ function swTab(name,btn){
   btn.classList.add('on');$(`tab-${name}`).classList.add('on')
 }
 
+
 // ════════════════════════════════════════
 // TOPIC SUGGESTIONS
 // ════════════════════════════════════════
@@ -2187,8 +2282,8 @@ function seoScore(d){
   const checks=[
     {label:'Title length (50–60 chars)',detail:`${title.length} chars`,pass:title.length>=50&&title.length<=60,pts:15},
     {label:'Meta description (150–160)',detail:`${desc.length} chars`,pass:desc.length>=140&&desc.length<=165,pts:10},
-    {label:'Keyword in title',detail:kw||'—',pass:!!(kw&&title.toLowerCase().includes(kw)),pts:15},
-    {label:'Keyword in description',detail:'',pass:!!(kw&&desc.toLowerCase().includes(kw)),pts:10},
+    {label:'Keyword in title',detail:kw||'—',pass:!!(kw&&kw.split(' ').every(w=>title.toLowerCase().includes(w))),pts:15},
+    {label:'Keyword in description',detail:'',pass:!!(kw&&kw.split(' ').every(w=>desc.toLowerCase().includes(w))),pts:10},
     {label:'Secondary keywords',detail:`${(d.secondary_keywords||[]).length} found`,pass:(d.secondary_keywords||[]).length>=4,pts:10},
     {label:'Semantic / LSI keywords',detail:`${semKw} variants`,pass:semKw>=3,pts:10},
     {label:'Content length (≥1100w)',detail:`~${words} words`,pass:words>=1100,pts:15},
@@ -2541,6 +2636,7 @@ function renderPod(d){
       <!-- Audio player -->
       <div class="audio-gen-row">
         <button class="btn btn-audio" id="genAudioBtn" onclick="genAudio()">🎵 Generate Audio &amp; Visualizer</button>
+        <button class="btn-pub-web" id="pubWebBtn" onclick="publishPodcastToWebsite()" disabled title="Generate audio first, then publish">🌐 Publish to Website</button>
       </div>
       <div class="player-wrap" id="playerWrap">
         <div class="player-top">
@@ -2631,7 +2727,9 @@ async function genAudio(){
     initPlayer(d.audio);
     const engineLabel = d.engine==='gemini-tts' ? `Gemini TTS · ${d.voice}` : 'Standard TTS';
     btn.textContent=`✓ ${engineLabel} · ${d.size_kb}KB — Press Play`;
-    toast(`Audio ready! Voice: ${d.voice||'standard'}`)
+    toast(`Audio ready! Voice: ${d.voice||'standard'}`);
+    const pubBtn=$('pubWebBtn');
+    if(pubBtn){pubBtn.disabled=false;pubBtn.title='Publish this podcast to the DivyaNetra website';}
   }catch(e){
     toast(e.message,'err');
     btn.disabled=false;btn.textContent='🎵 Generate Audio & Visualizer'
@@ -2727,6 +2825,31 @@ function stopAudio(){
   if(srcNode){try{srcNode.disconnect()}catch{}}
   if(audioCtx){try{audioCtx.close()}catch{}}
   audioCtx=analyser=srcNode=null;playing=false
+}
+
+// ════════════════════════════════════════
+// PUBLISH PODCAST TO WEBSITE
+// ════════════════════════════════════════
+async function publishPodcastToWebsite(){
+  if(!_audioB64){toast('Generate audio first.','err');return}
+  if(!S.podData){toast('No podcast data found.','err');return}
+  const btn=$('pubWebBtn');
+  if(btn){btn.disabled=true;btn.textContent='🌐 Publishing…';}
+  load(true,'🌐  Publishing podcast to website…');
+  try{
+    const d=await api('/api/publish/podcast',{
+      title:       S.podData.episode_title||'Podcast Episode',
+      description: S.podData.episode_description||S.podData.show_notes||'',
+      duration:    S.podData.duration_estimate||'',
+      audio_b64:   _audioB64,
+      audio_format:'mp3',
+    });
+    toast('Podcast published to website! 🎉');
+    if(btn){btn.textContent='✅ Published';btn.disabled=true;}
+  }catch(e){
+    toast(e.message,'err');
+    if(btn){btn.disabled=false;btn.textContent='🌐 Publish to Website';}
+  }finally{load(false)}
 }
 
 // ════════════════════════════════════════
@@ -3298,6 +3421,8 @@ function _dlBlogSocialPost(){
 
 let _liConnected  = false;
 let _liPersonName = '';
+let _liPublishing = false;  // shared guard — prevents both buttons firing concurrently
+let _liPostUrn    = '';     // full URN of the most recently published post
 
 async function loadLinkedInStatus(){
   try{
@@ -3426,7 +3551,9 @@ function _refreshLinkedInPublishRow(){
   const resultEl=$('blogSocialResult');
   if(!resultEl||!_lastBlogSocialMeta||_lastBlogSocialPost.platform!=='linkedin')return;
   const meta=_lastBlogSocialMeta;
-  // Rebuild only the result card — preserve the image area beneath it
+  // Rebuild only the result card — preserve analytics panel and image area
+  const analyticsPanel=$('liAnalyticsPanel');
+  const analyticsHtml=analyticsPanel?analyticsPanel.outerHTML:'';
   const imgArea=$('blogSocialImageArea');
   const imgHtml=imgArea?imgArea.outerHTML:'';
   const isLinkedIn=true;
@@ -3453,21 +3580,41 @@ function _refreshLinkedInPublishRow(){
       </div>
       <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
       ${liRow}
+      ${analyticsHtml}
     </div>
     ${imgHtml}`;
 }
 
 async function publishToLinkedIn(){
+  console.log("publish clicked", Date.now());
   if(!_liConnected){toast('Connect LinkedIn first.','err');return;}
   const postText=_lastBlogSocialPost.text;
   if(!postText){toast('Generate a LinkedIn post first.','err');return;}
 
   const btn=$('liPublishBtn');
+  if(btn&&btn.disabled)return;  // prevent double-click on same button
+  if(_liPublishing)return;       // prevent concurrent call from the image button
+  _liPublishing=true;
   if(btn){btn.disabled=true;btn.textContent='⏳ Publishing…';}
 
   try{
-    const d=await api('/api/linkedin/publish',{post_text:postText});
+    // If the linkedin image was requested but not yet ready, wait for it now
+    if(_lastBlogSocialImage&&_lastBlogSocialImage.platform==='linkedin'&&!_lastBlogSocialImage.b64&&_lastBlogSocialImage.topic){
+      if(btn)btn.textContent='⏳ Generating image…';
+      await _generateBlogSocialImage();
+    }
+    const d=await api('/api/linkedin/publish',{
+      post_text:postText,
+      image_b64:(_lastBlogSocialImage&&_lastBlogSocialImage.b64)||'',
+      image_mime:(_lastBlogSocialImage&&_lastBlogSocialImage.format==='jpeg')?'image/jpeg':'image/png'
+    });
     toast('Published to LinkedIn!');
+    if(d.post_urn){
+      _liPostUrn=d.post_urn;
+      _renderLiAnalyticsPanel('loading');
+      setTimeout(()=>_fetchLiPostStats(),5000);
+    }
+    _liPublishing=false;
     if(btn){
       btn.disabled=false;
       btn.textContent='✅ Published';
@@ -3483,6 +3630,7 @@ async function publishToLinkedIn(){
       }
     }
   }catch(e){
+    _liPublishing=false;
     if(btn){btn.disabled=false;btn.textContent='🔗 Publish to LinkedIn';}
     const msg=e.message||'';
     if(msg.toLowerCase().includes('expired')||msg.toLowerCase().includes('reconnect')){
@@ -3494,6 +3642,87 @@ async function publishToLinkedIn(){
       toast(msg,'err');
     }
   }
+}
+
+// ════════════════════════════════════════
+// LINKEDIN ANALYTICS
+// ════════════════════════════════════════
+
+function _renderLiAnalyticsPanel(state, data){
+  const publishRow=document.querySelector('.li-publish-row');
+  if(!publishRow)return;
+  let panel=$('liAnalyticsPanel');
+  if(!panel){
+    panel=document.createElement('div');
+    panel.id='liAnalyticsPanel';
+    panel.className='li-analytics';
+    publishRow.parentNode.insertBefore(panel,publishRow.nextSibling);
+  }
+  if(state==='loading'){
+    panel.innerHTML=`<div class="li-analytics-spinner">
+      <div class="spin-ring" style="width:12px;height:12px;border-width:2px;flex-shrink:0"></div>
+      Fetching post stats…
+    </div>`;
+    return;
+  }
+  if(state==='error'){
+    panel.innerHTML=`
+      <div class="li-analytics-hd">
+        <span class="li-analytics-lbl">📊 Post Performance</span>
+        <button class="li-analytics-refresh" onclick="_fetchLiPostStats()">↻ Retry</button>
+      </div>
+      <div class="li-analytics-err">⚠️ Stats unavailable — LinkedIn may still be processing the post.</div>`;
+    return;
+  }
+  const likes   =data.likes    ??0;
+  const comments=data.comments ??0;
+  const synced  =data.last_synced_at?_liRelTime(new Date(data.last_synced_at)):'just now';
+  panel.innerHTML=`
+    <div class="li-analytics-hd">
+      <span class="li-analytics-lbl">📊 Post Performance</span>
+      <button class="li-analytics-refresh" id="liStatsRefreshBtn" onclick="_fetchLiPostStats()">↻ Refresh</button>
+    </div>
+    <div class="li-analytics-grid">
+      <div class="li-analytics-stat">
+        <div class="li-analytics-val">${likes}</div>
+        <div class="li-analytics-key">👍 Likes</div>
+      </div>
+      <div class="li-analytics-stat">
+        <div class="li-analytics-val">${comments}</div>
+        <div class="li-analytics-key">💬 Comments</div>
+      </div>
+      <div class="li-analytics-stat">
+        <div class="li-analytics-val dim">—</div>
+        <div class="li-analytics-key" title="Repost count requires additional LinkedIn permissions">🔄 Reposts</div>
+      </div>
+    </div>
+    <div class="li-analytics-footer">Last synced: ${esc(synced)}</div>`;
+}
+
+async function _fetchLiPostStats(){
+  if(!_liPostUrn)return;
+  const btn=$('liStatsRefreshBtn');
+  if(btn){btn.disabled=true;btn.textContent='…';}
+  try{
+    const token=await getToken();
+    const r=await fetch(`/api/linkedin/post-stats?post_urn=${encodeURIComponent(_liPostUrn)}`,{
+      headers:{Authorization:`Bearer ${token}`}
+    });
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    _renderLiAnalyticsPanel('data',data);
+  }catch(e){
+    console.warn('[LinkedIn Stats] fetch failed:',e.message);
+    _renderLiAnalyticsPanel('error');
+  }
+}
+
+function _liRelTime(date){
+  const s=Math.floor((Date.now()-date)/1000);
+  if(s<60)  return'just now';
+  if(s<3600)return Math.floor(s/60)+' min ago';
+  if(s<86400)return Math.floor(s/3600)+' hr ago';
+  return date.toLocaleDateString();
 }
 
 // ════════════════════════════════════════
@@ -3693,11 +3922,12 @@ async function saveToInternalCms(){
   if(btn){btn.disabled=true;btn.textContent='⏳ Saving…';}
   try{
     const d=S.blogData;
-    const wc=(d.blog_content||'').split(/\s+/).filter(Boolean).length;
+    const blogBody=d.blog_content||d.article_content||'';
+    const wc=blogBody.split(/\s+/).filter(Boolean).length;
     await api('/api/internal/cms/posts',{
-      title:         d.meta_title       ||'',
+      title:         d.meta_title||d.seo_title||'',
       slug:          d.slug             ||'',
-      content:       d.blog_content     ||'',
+      content:       blogBody,
       excerpt:       d.meta_description ||'',
       focus_keyword: d.focus_keyword    ||'',
       tags:          d.tags             ||[],
@@ -3711,6 +3941,109 @@ async function saveToInternalCms(){
     toast(e.message,'err');
     if(btn){btn.disabled=false;btn.textContent='💾 Save to Internal CMS';}
   }
+}
+
+// ════════════════════════════════════════
+// WA PIPELINE
+// ════════════════════════════════════════
+let _waPollTimer = null;
+
+const WA_STATUS_MAP = {
+  submitted:        {label:'Submitted',                step:0},
+  session_pending:  {label:'Consent sent — waiting for reply…', step:1},
+  waiting_selection:{label:'Topics sent — waiting for selection (1-5)…', step:1},
+  generating:       {label:'Generating your blog post…', step:2},
+  preview_sent:     {label:'Preview sent — waiting for APPROVE / REJECT…', step:2},
+  waiting_approval: {label:'Preview sent — waiting for APPROVE / REJECT…', step:2},
+  approved:         {label:'✅ Blog approved!', step:3},
+  rejected:         {label:'❌ Blog declined.', step:3},
+  error:            {label:'⚠️ Pipeline error. Check WhatsApp or retry.', step:3},
+};
+
+function _waPipeSetStep(step){
+  for(let i=1;i<=4;i++){
+    const el=$(`wa-step-${i}`);
+    if(!el)continue;
+    el.classList.remove('done','active');
+    if(i<step+1)el.classList.add('done');
+    else if(i===step+1)el.classList.add('active');
+  }
+}
+
+function _waPipeSetLive(msg){
+  const el=$('waPipeLive');
+  if(el)el.textContent=msg;
+}
+
+function _waPipeShowTopics(topics){
+  const wrap=$('waPipeTopics');
+  const list=$('waPipeTopicsList');
+  if(!wrap||!list||!topics||!topics.length)return;
+  list.innerHTML=topics.map((t,i)=>`
+    <div style="padding:10px 14px;margin-bottom:6px;background:rgba(255,255,255,0.04);border-radius:8px;border:1px solid rgba(255,255,255,0.06)">
+      <span style="color:var(--p);font-weight:600">${i+1}.</span>
+      <span style="font-weight:500;color:rgba(248,250,252,0.9)"> ${esc(t.title)}</span>
+      ${t.description?`<div style="font-size:12px;color:rgba(148,163,184,0.7);margin-top:4px">${esc(t.description)}</div>`:''}
+    </div>`).join('');
+  wrap.style.display='block';
+}
+
+async function startPipeline(btn){
+  const url=($('waPipeUrl').value||'').trim();
+  const phone=($('waPipePhone').value||'').trim();
+  const errEl=$('waPipeErr');
+  errEl.textContent='';
+  if(!url){errEl.textContent='Enter a page URL.';return}
+  if(!phone){errEl.textContent='Enter a WhatsApp number.';return}
+
+  if(btn){btn.disabled=true;btn.textContent='Starting…'}
+  try{
+    const data=await api('/api/workflow/start',{url,user_phone:phone,website_name:S.site||''});
+    const wfId=data.workflow_id;
+    $('waPipeId').textContent=wfId;
+    $('waPipeForm').style.display='none';
+    $('waPipeStatus').style.display='block';
+    _waPipeSetStep(0);
+    _waPipeSetLive('URL analysed — consent template sent to WhatsApp…');
+    if(data.topics&&data.topics.length)_waPipeShowTopics(data.topics);
+    pollWorkflow(wfId);
+  }catch(e){
+    errEl.textContent=e.message||'Failed to start pipeline.';
+    if(btn){btn.disabled=false;btn.textContent='🚀 Analyse & Start Pipeline';}
+  }
+}
+
+async function pollWorkflow(wfId){
+  if(_waPollTimer)clearTimeout(_waPollTimer);
+  try{
+    const token=await getToken();
+    const r=await fetch(`/api/workflow/${wfId}`,{headers:{Authorization:token?`Bearer ${token}`:''}});
+    if(!r.ok)return;
+    const wf=await r.json();
+    const info=WA_STATUS_MAP[wf.status]||{label:wf.status,step:0};
+    _waPipeSetLive(info.label);
+    _waPipeSetStep(info.step);
+    if(wf.topics&&wf.topics.length)_waPipeShowTopics(wf.topics);
+    const terminal=['approved','rejected','error'];
+    if(!terminal.includes(wf.status)){
+      _waPollTimer=setTimeout(()=>pollWorkflow(wfId),4000);
+    }
+  }catch(e){
+    _waPollTimer=setTimeout(()=>pollWorkflow(wfId),6000);
+  }
+}
+
+function resetPipeline(){
+  if(_waPollTimer){clearTimeout(_waPollTimer);_waPollTimer=null;}
+  $('waPipeUrl').value='';
+  $('waPipePhone').value='';
+  $('waPipeErr').textContent='';
+  $('waPipeForm').style.display='block';
+  $('waPipeStatus').style.display='none';
+  $('waPipeTopics').style.display='none';
+  $('waPipeTopicsList').innerHTML='';
+  $('waPipeLive').textContent='Waiting for status…';
+  _waPipeSetStep(-1);
 }
 
 </script>
