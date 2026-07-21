@@ -27,7 +27,17 @@ services:
     plan: starter
     region: oregon
     branch: main
-    buildCommand: "pip install -r requirements.txt && playwright install --with-deps chromium"
+    # NOT --with-deps: that flag apt-get installs OS packages as root, and
+    # Render's native Python runtime build doesn't grant root/sudo — it
+    # fails every time with "su: Authentication failure". Chromium's binary
+    # itself installs fine without root; Render's base image commonly has
+    # the shared libraries Chromium needs already. If LinkedIn carousel
+    # generation ever fails at runtime with a missing-shared-library error,
+    # that assumption didn't hold — the fix at that point is switching this
+    # service to a Dockerfile using Playwright's official base image
+    # (mcr.microsoft.com/playwright/python), which ships every OS dependency
+    # Chromium needs preinstalled.
+    buildCommand: "pip install -r requirements.txt && playwright install chromium"
     startCommand: "python main.py"
     envVars:
       - key: GEMINI_API_KEY
