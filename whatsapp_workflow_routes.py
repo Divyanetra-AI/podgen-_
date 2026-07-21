@@ -99,6 +99,10 @@ class WorkflowStartRequest(BaseModel):
     website_name: str = ""
 
 
+class WorkflowAbandonRequest(BaseModel):
+    user_phone: str = ""  # optional — falls back to the client's onboarded business_profiles phone, same as WorkflowStartRequest
+
+
 # ── Twilio helpers ────────────────────────────────────────────────────────────
 def _wa_send_free_form(to_plain: str, body: str, media_url: str = "") -> Optional[str]:
     """
@@ -999,6 +1003,40 @@ def create_router(verify_session: Callable) -> APIRouter:
     the same pattern used by all other route files in this project.
     """
     router = APIRouter()
+
+    @router.post("/api/workflow/abandon")
+    async def workflow_abandon(
+        req: WorkflowAbandonRequest,
+        session: dict = Depends(verify_session),
+    ):
+        """
+        Look up whatever non-terminal workflow is currently blocking a phone
+        number (same lookup workflow_start uses) and mark it rejected, without
+        needing to already know its workflow_id — the proactive counterpart
+        to POST /api/workflow/{id}/cancel, which requires the ID up front.
+        Meant to sit right in the pipeline form, before a "start" attempt
+        ever fails with a 409, not just as a reactive fix after one does.
+        No-ops (success, cancelled:false) if the number isn't blocked.
+        """
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        raw_phone = req.user_phone.strip()
+        if not raw_phone:
+            from business_profiles_db import db_get_business_profile
+            profile = db_get_business_profile(clerk_user_id) or {}
+            raw_phone = profile.get("whatsapp_phone", "")
+        if not raw_phone:
+            raise HTTPException(status_code=400, detail="No WhatsApp number on file.")
+        phone = _normalize_phone(raw_phone)
+
+        existing = wf_find_active_by_phone(phone)
+        if not existing:
+            return {"success": True, "cancelled": False}
+        if existing.get("clerk_user_id") and existing["clerk_user_id"] != clerk_user_id and not is_super_admin(clerk_user_id):
+            raise HTTPException(status_code=403, detail="Not your workflow.")
+
+        wf_update(existing["id"], status="rejected")
+        logger.info("Workflow %s abandoned via phone lookup by %s", existing["id"], clerk_user_id[:14])
+        return {"success": True, "cancelled": True, "workflow_id": existing["id"]}
 
     @router.post("/api/workflow/start")
     async def workflow_start(

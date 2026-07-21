@@ -2196,6 +2196,7 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <input id="waPipeAdminPhone" class="form-input" type="tel" placeholder="+91XXXXXXXXXX — leave blank to use your own number" />
         </div>
         <div style="font-size:12px;color:var(--t3);margin-bottom:8px">Leave blank to send to your onboarded WhatsApp number.</div>
+        <button class="btn btn-g" style="width:100%" onclick="abandonPipeline(this)">🗑️ Abandon Active Pipeline for This Number</button>
         <button class="btn btn-p" style="width:100%;margin-top:8px" onclick="startPipeline(this)">🚀 Analyse &amp; Start Pipeline</button>
         <div id="waPipeErr" style="color:var(--err);font-size:13px;margin-top:8px"></div>
       </div>
@@ -4968,6 +4969,21 @@ async function cancelStuckWorkflow(wfId,btn){
     startPipeline();
   }catch(e){
     toast(e.message||'Failed to cancel workflow.','err');
+    if(btn)btn.disabled=false;
+  }
+}
+
+async function abandonPipeline(btn){
+  const adminPhoneEl=$('waPipeAdminPhone');
+  const overridePhone=(adminPhoneEl&&adminPhoneEl.value||'').trim();
+  if(btn)btn.disabled=true;
+  try{
+    const r=await api('/api/workflow/abandon',{user_phone:overridePhone||undefined});
+    $('waPipeErr').innerHTML='';$('waPipeErr').textContent='';
+    toast(r.cancelled?'Active pipeline abandoned — you can start a new one.':'No active pipeline for this number.');
+  }catch(e){
+    toast(e.message||'Failed to abandon pipeline.','err');
+  }finally{
     if(btn)btn.disabled=false;
   }
 }
