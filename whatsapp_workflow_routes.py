@@ -35,6 +35,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from requests.auth import HTTPBasicAuth
 
+from admin_utils import is_super_admin
 import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
 from ad_accounts_db import db_get_ad_accounts
 import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
@@ -1143,12 +1144,18 @@ def create_router(verify_session: Callable) -> APIRouter:
         if someone never replies (abandoned test, wrong number, changed their
         mind), wf_find_active_by_phone() would otherwise block that number
         forever with no way to clear it short of a direct DB edit.
+
+        Owner-or-admin, not owner-only: the "send to a different WhatsApp
+        number" override lets any account run a test against a shared demo
+        number, so that number's workflow history can legitimately belong to
+        a different account than whoever is stuck on it next. An admin must
+        be able to clear it regardless of who created it.
         """
         wf = wf_get(workflow_id)
         if not wf:
             raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found.")
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
-        if wf.get("clerk_user_id") and wf["clerk_user_id"] != clerk_user_id:
+        if wf.get("clerk_user_id") and wf["clerk_user_id"] != clerk_user_id and not is_super_admin(clerk_user_id):
             raise HTTPException(status_code=403, detail="Not your workflow.")
         if wf["status"] in TERMINAL_STATUSES:
             return {"success": True, "status": wf["status"]}
