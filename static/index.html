@@ -1194,6 +1194,47 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
 .feat-card-desc{font-size:14px;color:rgba(255,255,255,.42);line-height:1.78}
 
 /* ══════════════════════════════════════════════════
+   PRICING SECTION
+══════════════════════════════════════════════════ */
+.pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+.pricing-card{
+  background:rgba(255,255,255,.03);
+  border:1px solid rgba(255,255,255,.07);
+  border-radius:20px;padding:36px 30px;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  transition:border-color .28s,box-shadow .28s,transform .28s;
+  display:flex;flex-direction:column;position:relative;
+}
+.pricing-card:hover{border-color:rgba(255,255,255,.13);transform:translateY(-4px)}
+.pricing-card.featured{
+  border-color:rgba(16,185,129,.4);
+  box-shadow:0 0 50px rgba(16,185,129,.08),0 20px 60px rgba(0,0,0,.45);
+}
+.pricing-badge{
+  position:absolute;top:-13px;left:50%;transform:translateX(-50%);
+  background:#10b981;color:#000;font-size:11px;font-weight:800;
+  padding:5px 16px;border-radius:100px;letter-spacing:.03em;
+}
+.pricing-name{font-family:'Sora',sans-serif;font-size:20px;font-weight:800;color:#fff;margin-bottom:6px}
+.pricing-cadence{font-size:13px;color:rgba(255,255,255,.42);margin-bottom:24px}
+.pricing-features{list-style:none;margin:0 0 28px;padding:0;flex:1}
+.pricing-features li{
+  font-size:14px;color:rgba(255,255,255,.75);padding:9px 0;
+  border-top:1px solid rgba(255,255,255,.06);display:flex;gap:9px;align-items:flex-start;
+}
+.pricing-features li:first-child{border-top:none}
+.pricing-features li.no{color:rgba(255,255,255,.28)}
+.pricing-cta{
+  width:100%;padding:14px;border:none;border-radius:100px;
+  font-family:'Inter',sans-serif;font-size:14px;font-weight:700;cursor:pointer;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#fff;
+  transition:all .22s;
+}
+.pricing-card.featured .pricing-cta{background:#10b981;color:#000;border-color:transparent}
+.pricing-cta:hover{transform:translateY(-2px);filter:brightness(1.1)}
+@media(max-width:900px){.pricing-grid{grid-template-columns:1fr}}
+
+/* ══════════════════════════════════════════════════
    WORKFLOW SECTION
 ══════════════════════════════════════════════════ */
 .workflow-section{
@@ -1391,6 +1432,42 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
 .li-analytics-spinner{padding:8px 0;font-size:12px;color:var(--t3);display:flex;align-items:center;gap:8px}
 .li-analytics-err{padding:8px 0;font-size:12px;color:var(--warn);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
+/* ── CONNECTED ACCOUNTS GRID (WA Pipeline) ─────────── */
+.connect-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.connect-card{
+  position:relative;background:rgba(255,255,255,.03);border:1px solid var(--border);
+  border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;
+  transition:border-color .2s,transform .2s,box-shadow .2s;overflow:hidden;
+}
+.connect-card::before{
+  content:'';position:absolute;inset:0;opacity:0;transition:opacity .2s;pointer-events:none;
+}
+.connect-card.on{border-color:var(--cc-border,rgba(255,255,255,.16))}
+.connect-card.on::before{opacity:1;background:radial-gradient(ellipse at 0% 0%,var(--cc-glow,transparent) 0%,transparent 70%)}
+.connect-card:hover{transform:translateY(-2px)}
+.cc-top{display:flex;align-items:center;gap:10px}
+.cc-icon{
+  width:38px;height:38px;border-radius:10px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;background:var(--cc-bg,rgba(255,255,255,.06));
+}
+.cc-icon svg{width:20px;height:20px}
+.cc-name{font-family:'Sora',sans-serif;font-size:14px;font-weight:700;color:var(--t1)}
+.cc-status{font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:5px}
+.cc-status .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.cc-status.on{color:var(--ok)}
+.cc-status.on .dot{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.cc-status.off{color:var(--t3)}
+.cc-status.off .dot{background:var(--t3)}
+.cc-detail{font-size:11.5px;color:var(--t3);line-height:1.4;min-height:15px}
+.cc-btn{
+  margin-top:auto;width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);
+  background:rgba(255,255,255,.04);color:var(--t2);font-size:12px;font-weight:600;cursor:pointer;
+  font-family:'Inter',sans-serif;transition:all .18s;
+}
+.cc-btn:hover{background:var(--cc-bg,rgba(255,255,255,.08));border-color:var(--cc-border,rgba(255,255,255,.2));color:var(--t1)}
+.cc-btn.primary{background:var(--cc-bg,rgba(255,255,255,.1));border-color:var(--cc-border,rgba(255,255,255,.24));color:var(--t1)}
+.cc-orgpicker{margin-top:14px;padding:14px 16px;background:rgba(255,255,255,.025);border:1px solid var(--border);border-radius:12px}
+
 /* ── SOCIAL IMAGE PREVIEW ────────────────────────── */
 .social-img-wrap{margin-top:12px;background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--r2);overflow:hidden;animation:fadeUp .3s ease}
 .social-img-hd{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.025)}
@@ -1473,12 +1550,11 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
       Powered by Gemini 2.5 — the world's most advanced generative AI.
     </p>
     <div class="hero-ctas">
-      <button class="btn-hero-cta primary" onclick="openApp()">
-        Start Creating
+      <button class="btn-hero-cta primary" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">
+        View Plans
       </button>
       <button class="btn-hero-cta secondary" onclick="openApp()">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style="flex-shrink:0"><path d="M3 2.5L11 7L3 11.5V2.5Z" fill="currentColor"/></svg>
-        Listen to Samples
+        Member Login
       </button>
     </div>
   </section>
@@ -1525,6 +1601,59 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
           </div>
           <div class="feat-card-title">Viral Marketing Kit</div>
           <div class="feat-card-desc">Automatically produces LinkedIn posts, Twitter threads, and viral visual assets to promote your show.</div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ── PRICING SECTION ───────────────────────────── -->
+  <section class="land-section" id="pricingSection">
+    <div class="land-section-inner">
+      <div class="sec-head">
+        <h2 class="sec-title">Pick your plan</h2>
+        <p class="sec-sub">Bring your website, choose a cadence — we run the whole marketing pipeline through WhatsApp from there.</p>
+      </div>
+      <div class="pricing-grid">
+
+        <div class="pricing-card">
+          <div class="pricing-name">Starter</div>
+          <div class="pricing-cadence">1 pipeline run / week</div>
+          <ul class="pricing-features">
+            <li>✓ SEO blog post</li>
+            <li>✓ LinkedIn + Twitter/X + Instagram</li>
+            <li class="no">✕ Podcast episode</li>
+            <li class="no">✕ LinkedIn carousel</li>
+            <li class="no">✕ Weekly performance digest</li>
+          </ul>
+          <button class="pricing-cta" onclick="choosePlan('starter')">Choose Starter</button>
+        </div>
+
+        <div class="pricing-card featured">
+          <div class="pricing-badge">Most popular</div>
+          <div class="pricing-name">Growth</div>
+          <div class="pricing-cadence">1 pipeline run / day</div>
+          <ul class="pricing-features">
+            <li>✓ SEO blog post</li>
+            <li>✓ LinkedIn + Twitter/X + Instagram</li>
+            <li>✓ Podcast episode</li>
+            <li class="no">✕ LinkedIn carousel</li>
+            <li class="no">✕ Weekly performance digest</li>
+          </ul>
+          <button class="pricing-cta" onclick="choosePlan('growth')">Choose Growth</button>
+        </div>
+
+        <div class="pricing-card">
+          <div class="pricing-name">Pro</div>
+          <div class="pricing-cadence">1 pipeline run / day</div>
+          <ul class="pricing-features">
+            <li>✓ SEO blog post</li>
+            <li>✓ LinkedIn + Twitter/X + Instagram</li>
+            <li>✓ Podcast episode</li>
+            <li>✓ LinkedIn carousel</li>
+            <li>✓ Weekly performance digest</li>
+          </ul>
+          <button class="pricing-cta" onclick="choosePlan('pro')">Choose Pro</button>
         </div>
 
       </div>
@@ -1683,6 +1812,73 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
   </div>
 </div>
 
+<!-- ═══════════ ONBOARDING ═══════════ -->
+<div id="onboardScreen" class="screen">
+  <div class="setup-glow-l"></div>
+  <div class="setup-card">
+
+    <div class="setup-logo">
+      <div class="setup-logo-icon">✦</div>
+      <div class="setup-logo-text">
+        <span class="setup-logo-name">ContentAI</span>
+        <span class="setup-logo-by">by Divyanetra</span>
+      </div>
+    </div>
+
+    <div class="setup-badge">
+      <span class="setup-badge-dot"></span>
+      <span id="obPlanBadge">Set up your business</span>
+    </div>
+
+    <h2 class="setup-heading">Tell us about<br><span class="setup-accent">your business</span></h2>
+    <p class="setup-sub">Bring your website and we'll auto-detect your niche and audience — or enter details manually if you'd rather.</p>
+
+    <div id="obScrapedFields" class="setup-field-group">
+      <div class="setup-field">
+        <label class="setup-lbl" for="obWebsiteUrl">Your website</label>
+        <input class="setup-inp" id="obWebsiteUrl" type="text" placeholder="https://yourbusiness.com" autocomplete="off">
+        <div class="setup-hint">We'll scan it to understand your niche, audience, and voice.</div>
+      </div>
+    </div>
+
+    <div id="obManualFields" class="setup-field-group" style="display:none">
+      <div class="setup-field">
+        <label class="setup-lbl" for="obBusinessName">Business name</label>
+        <input class="setup-inp" id="obBusinessName" type="text" placeholder="e.g. Acme Corp" autocomplete="off">
+      </div>
+      <div class="setup-field">
+        <label class="setup-lbl" for="obNicheSummary">What do you do? (a sentence or two)</label>
+        <input class="setup-inp" id="obNicheSummary" type="text" placeholder="e.g. We help small retailers run loyalty programs">
+      </div>
+    </div>
+
+    <div class="setup-field-group">
+      <div class="setup-field">
+        <label class="setup-lbl" for="obPhone">WhatsApp number (with country code)</label>
+        <input class="setup-inp" id="obPhone" type="text" placeholder="+91XXXXXXXXXX" autocomplete="off">
+        <div class="setup-hint">This is where your topic previews and approvals will arrive.</div>
+      </div>
+
+      <div id="obKeySection" class="setup-field">
+        <label class="setup-lbl" for="obApiKey">Gemini API Key</label>
+        <input class="setup-inp" id="obApiKey" type="password" placeholder="AIza…">
+        <div class="setup-hint-teal">🔑 Session-only — never stored to disk. Get yours free at <strong>aistudio.google.com</strong></div>
+      </div>
+    </div>
+
+    <button class="setup-btn" id="obSubmitBtn" onclick="submitOnboarding()">Finish setup →</button>
+    <div class="err-msg" id="obErr"></div>
+
+    <div style="text-align:center;margin-top:18px">
+      <a href="javascript:void(0)" id="obToggleMode" onclick="_obToggleMode()"
+         style="font-size:13px;color:rgba(255,255,255,.5);text-decoration:underline">
+        Enter details manually instead
+      </a>
+    </div>
+
+  </div>
+</div>
+
 <!-- ═══════════ DASHBOARD ═══════════ -->
 <div id="dashScreen" class="screen">
 
@@ -1708,9 +1904,8 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
     <div class="tab-bar">
       <button class="tab-btn on" id="t-blog"    onclick="swTab('blog',this)">✍️ Blog</button>
       <button class="tab-btn"   id="t-pod"      onclick="swTab('pod',this)">🎙️ Podcast</button>
-      <button class="tab-btn"   id="t-research" onclick="swTab('research',this)">🔬 Research</button>
-      <button class="tab-btn"   id="t-cms"      onclick="swTab('cms',this)">📋 CMS</button>
       <button class="tab-btn"   id="t-wa"       onclick="swTab('wa',this)">📱 WA Pipeline</button>
+      <button class="tab-btn"   id="t-admin"    onclick="swTab('admin',this)" style="display:none">🛡️ Admin</button>
     </div>
 
     <!-- ── BLOG TAB ── -->
@@ -1855,75 +2050,6 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
       </div>
     </div>
 
-    <!-- ── RESEARCH TAB ── -->
-    <div id="tab-research" class="tab-pnl">
-
-      <!-- Input form -->
-      <div class="research-form-card">
-        <div class="fc-title">🔬 AI Topic Research</div>
-        <div class="field">
-          <label class="lbl">Website URL or Niche *</label>
-          <input class="inp" id="rNiche" type="text"
-            placeholder="e.g. fintech startup blog, AI SaaS tools, health &amp; wellness coaching">
-          <div class="hint">Enter your website URL or describe your niche to run deep AI research.</div>
-        </div>
-        <div class="two">
-          <div class="field">
-            <label class="lbl">Number of Topics</label>
-            <select class="sel" id="rCount">
-              <option value="4">4 — Quick scan</option>
-              <option value="6">6 topics</option>
-              <option value="8" selected>8 — Recommended ✦</option>
-              <option value="10">10 topics</option>
-              <option value="12">12 — Deep research</option>
-            </select>
-          </div>
-          <div class="field" style="display:flex;align-items:flex-end">
-            <button class="btn btn-p" id="researchBtn" onclick="startResearchFlow()" style="width:100%">✦ Run Research</button>
-          </div>
-        </div>
-        <div class="hint" style="margin-top:4px;padding:9px 12px;background:rgba(124,58,237,0.06);border:1px solid rgba(124,58,237,0.15);border-radius:8px;color:rgba(148,163,184,0.75)">
-          Runs 4 AI agents in sequence — niche analysis → audience profiling → trend detection → topic generation.
-        </div>
-      </div>
-
-      <!-- Results -->
-      <div id="researchResult">
-        <div class="res-card">
-          <div class="empty">
-            <div class="empty-ico">🔬</div>
-            <div class="empty-t">AI Research Engine</div>
-            <div class="empty-d">Enter your niche and run 4 AI agents to discover high-value, SEO-optimised blog topics tailored to your audience.</div>
-          </div>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- ── CMS TAB ── -->
-    <div id="tab-cms" class="tab-pnl">
-
-      <div class="icms-header">
-        <div>
-          <div class="icms-title">📋 CMS Dashboard</div>
-          <div style="font-size:12px;color:rgba(71,85,105,0.85);margin-top:3px">Manage your blog posts through Draft → Approved → Published</div>
-        </div>
-        <button class="btn btn-g btn-sm" onclick="loadInternalCmsPosts()">↻ Refresh</button>
-      </div>
-
-      <div class="icms-filters">
-        <button class="icms-filter-btn on" onclick="filterCmsPosts('all',this)">All Posts <span id="icms-count-all" class="icms-count">0</span></button>
-        <button class="icms-filter-btn" onclick="filterCmsPosts('draft',this)">Draft <span id="icms-count-draft" class="icms-count draft">0</span></button>
-        <button class="icms-filter-btn" onclick="filterCmsPosts('approved',this)">Approved <span id="icms-count-approved" class="icms-count approved">0</span></button>
-        <button class="icms-filter-btn" onclick="filterCmsPosts('published',this)">Published <span id="icms-count-published" class="icms-count published">0</span></button>
-      </div>
-
-      <div id="icmsPostList">
-        <div class="icms-empty">No posts yet.<br>Generate a blog post and click <strong>Save to Internal CMS</strong> to get started.</div>
-      </div>
-
-    </div>
-
     <!-- ── WA PIPELINE TAB ── -->
     <div id="tab-wa" class="tab-pnl">
 
@@ -1935,16 +2061,50 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
         <button class="btn btn-g btn-sm" onclick="resetPipeline()">↻ Reset</button>
       </div>
 
+      <!-- Connected Accounts — LinkedIn (required gate) + Twitter/Instagram (optional) -->
+      <div class="form-card" style="margin-top:16px">
+        <div style="font-size:12px;color:var(--t3);margin-bottom:12px;font-weight:600;letter-spacing:.02em">CONNECTED ACCOUNTS</div>
+        <div class="connect-grid">
+          <div id="ccLinkedIn" class="connect-card"></div>
+          <div id="ccTwitter" class="connect-card"></div>
+          <div id="ccInstagram" class="connect-card"></div>
+        </div>
+        <div id="waOrgPicker" class="cc-orgpicker" style="display:none"></div>
+      </div>
+
+      <!-- Ad Accounts — optional. Campaigns are drafted by the agent and
+           approved over WhatsApp after a blog publishes, not built here. -->
+      <div class="form-card" style="margin-top:16px">
+        <div style="font-size:12px;color:var(--t3);margin-bottom:12px;font-weight:600;letter-spacing:.02em">AD ACCOUNTS</div>
+        <div class="connect-grid">
+          <div id="ccMetaAds" class="connect-card"></div>
+          <div id="ccLinkedinAds" class="connect-card"></div>
+        </div>
+        <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.06)">
+          <label class="form-label">Max daily ad budget (₹)</label>
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <input id="adBudgetInput" class="form-input" type="number" min="0" step="1" placeholder="e.g. 500" style="flex:1" />
+            <button class="btn btn-g btn-sm" onclick="saveAdBudget()">Save</button>
+          </div>
+          <div style="font-size:12px;color:rgba(148,163,184,0.6);margin-top:6px">
+            Required before any ad campaign can be proposed. The agent will never suggest a budget above this — after a blog is approved and published, it may propose a campaign on WhatsApp for you to approve, adjust, or skip.
+          </div>
+          <div id="adBudgetMsg" style="font-size:12px;margin-top:6px"></div>
+        </div>
+        <div id="adCampaignsList" style="margin-top:16px"></div>
+      </div>
+
       <!-- Input form -->
-      <div id="waPipeForm" class="form-card" style="margin-top:16px">
+      <div id="waPipeForm" class="form-card" style="margin-top:16px;display:none">
         <div class="form-group">
           <label class="form-label">Page URL to analyse</label>
           <input id="waPipeUrl" class="form-input" type="url" placeholder="https://yourwebsite.com/page" />
         </div>
-        <div class="form-group">
-          <label class="form-label">WhatsApp number (with country code)</label>
-          <input id="waPipePhone" class="form-input" type="tel" placeholder="+918796289594" />
+        <div id="waPipeAdminPhoneGroup" class="form-group">
+          <label class="form-label">Send to a different WhatsApp number (optional)</label>
+          <input id="waPipeAdminPhone" class="form-input" type="tel" placeholder="+91XXXXXXXXXX — leave blank to use your own number" />
         </div>
+        <div style="font-size:12px;color:rgba(148,163,184,0.6);margin-bottom:8px">Leave blank to send to your onboarded WhatsApp number.</div>
         <button class="btn btn-p" style="width:100%;margin-top:8px" onclick="startPipeline(this)">🚀 Analyse &amp; Start Pipeline</button>
         <div id="waPipeErr" style="color:var(--err);font-size:13px;margin-top:8px"></div>
       </div>
@@ -1986,6 +2146,27 @@ hr.dv{border-top:1px solid rgba(16,185,129,0.1);margin:20px 0}
           <div id="waPipeTopicsList"></div>
         </div>
 
+      </div>
+
+    </div>
+
+    <!-- ── ADMIN TAB ── -->
+    <div id="tab-admin" class="tab-pnl">
+
+      <div class="icms-header">
+        <div>
+          <div class="icms-title">🛡️ Admin</div>
+          <div style="font-size:12px;color:rgba(71,85,105,0.85);margin-top:3px">View all signed-up clients. To demo the WA pipeline on any number, use the "Override WhatsApp number" field on the WA Pipeline tab.</div>
+        </div>
+        <button class="btn btn-g btn-sm" onclick="loadAdminClients()">↻ Refresh</button>
+      </div>
+
+      <!-- Client list + plan assignment -->
+      <div style="margin-top:16px">
+        <div class="fc-title" style="margin-bottom:10px">👥 Clients</div>
+        <div id="adminClientList">
+          <div class="icms-empty">Loading…</div>
+        </div>
       </div>
 
     </div>
@@ -2063,7 +2244,7 @@ const clerkAppearance={
 const $  = id => document.getElementById(id);
 const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
-function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));$(id).classList.add('active')}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));$(id).classList.add('active');window.scrollTo(0,0)}
 function load(on,msg='Generating with Gemini AI…'){$('overlayMsg').textContent=msg;$('overlay').classList.toggle('on',on)}
 function toast(msg,type='ok'){
   const d=document.createElement('div');d.className=`toast ${type}`;
@@ -2073,11 +2254,13 @@ function toast(msg,type='ok'){
 function copy(txt){navigator.clipboard.writeText(txt).then(()=>toast('Copied to clipboard!'))}
 function dl(txt,fn){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download=fn;a.click()}
 
+let _cachedToken = '';
 async function getToken(){
   const s=_clerkSession||(_clerk&&_clerk.session);
   if(!s){console.warn('[Auth] getToken: no Clerk session available');return'';}
   const token=(await s.getToken())||'';
   console.log('[Auth] token fetched:', token?`present (${token.slice(0,20)}...)`:'MISSING');
+  _cachedToken=token;
   return token;
 }
 
@@ -2095,6 +2278,28 @@ async function api(url,body){
 // ════════════════════════════════════════
 // AUTH
 // ════════════════════════════════════════
+// Fetches S.businessProfile if not already populated, sharing one in-flight
+// request across concurrent callers (Clerk's addListener can re-fire close
+// together, and landing-page buttons call openApp() independently of it —
+// without this, openApp() could run before the profile was ever fetched and
+// misroute an unonboarded user straight into the dashboard).
+let _bpFetchPromise=null;
+async function _ensureBusinessProfile(){
+  if(S.businessProfile)return S.businessProfile;
+  if(!_bpFetchPromise){
+    _bpFetchPromise=(async()=>{
+      try{
+        const token=await getToken();
+        if(!token)return null;
+        const br=await fetch('/api/business/me',{headers:{Authorization:`Bearer ${token}`}});
+        if(br.ok)S.businessProfile=await br.json();
+      }catch(e){console.warn('[Business] profile fetch failed:',e.message)}
+      return S.businessProfile;
+    })();
+  }
+  return _bpFetchPromise;
+}
+
 async function handleClerkAuth(){
   if(!_clerk||!_clerk.user)return;
   const u=_clerk.user;
@@ -2119,9 +2324,25 @@ async function handleClerkAuth(){
       S.site=d.website_name||localStorage.getItem('ca_site')||'';
       S.srvKey=d.has_api_key;
       S.user=d.username||S.user;
-      // Auto-redirect to dashboard if user already has a site set up
-      if(S.site&&$('setupScreen').classList.contains('active')){enterDash();}
+      // Routing (dashboard vs. onboarding vs. legacy setup) is decided by
+      // openApp() once S.businessProfile is populated below — this used to
+      // also auto-redirect here based on S.site alone, which raced ahead of
+      // the onboarding-completeness check and could drop unonboarded users
+      // straight into the dashboard.
     }
+    if(S.pendingPlan){
+      try{await api('/api/business/plan',{plan:S.pendingPlan})}catch(e){}
+      S.pendingPlan=null;
+    }
+    await _ensureBusinessProfile();
+    try{
+      const ar=await fetch('/api/admin/status',{headers:{Authorization:`Bearer ${token}`}});
+      if(ar.ok){
+        const{is_admin}=await ar.json();
+        S.isAdmin=!!is_admin;
+        const tAdmin=$('t-admin');if(tAdmin)tAdmin.style.display=S.isAdmin?'':'none';
+      }
+    }catch(e){console.warn('[Admin] status fetch failed:',e.message)}
   }catch(e){console.error('[Auth] handleClerkAuth error:', e);}
   localStorage.setItem('ca_usr',S.user);
 }
@@ -2151,19 +2372,27 @@ async function initClerk(){
     console.log('[Clerk] Loaded successfully');
     _clerk=Clerk;
     _clerkReady=true;
+    // addListener fires immediately with the CURRENT auth state (not just
+    // future changes) — so this single registration already covers "already
+    // logged in on page load" as well as future login/logout events. A
+    // second manual `if(_clerk.user){...}` check here used to duplicate the
+    // entire auth+dashboard-init sequence (including a real Gemini call in
+    // suggestTopics()) on every reload — removed, this is the only call now.
     _clerk.addListener(({user,session})=>{
       if(user){
         _clerkSession=session||_clerk.session;
-        openApp();
-        handleClerkAuth();
+        // Await handleClerkAuth first — it populates S.businessProfile/S.site,
+        // which openApp()'s routing logic depends on.
+        handleClerkAuth().then(()=>openApp());
       }
     });
-    if(_clerk.user){_clerkSession=_clerk.session;await handleClerkAuth();openApp();return}
-    const el=$('clerk-mount');
-    if(el&&document.getElementById('loginScreen').classList.contains('active')&&!el.children.length){
-      console.log('[Clerk] mountSignIn started');
-      try{_clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'});console.log('[Clerk] mountSignIn success')}
-      catch(me){console.error('[Clerk] mountSignIn failed:',me)}
+    if(!_clerk.user){
+      const el=$('clerk-mount');
+      if(el&&document.getElementById('loginScreen').classList.contains('active')&&!el.children.length){
+        console.log('[Clerk] mountSignIn started');
+        try{_clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'});console.log('[Clerk] mountSignIn success')}
+        catch(me){console.error('[Clerk] mountSignIn failed:',me)}
+      }
     }
   }catch(e){console.error('Clerk init:',e)}
 }
@@ -2183,10 +2412,95 @@ function enterDash(){
   $('siteDisp').textContent=S.site;$('uName').textContent=S.user||'User';
   $('uAva').textContent=(S.user||'U')[0].toUpperCase();
   if($('topicsSite'))$('topicsSite').textContent=S.site||'your brand';
+  // Clerk's addListener re-fires on periodic session/token activity, not
+  // just real login/logout — each firing runs openApp() -> enterDash()
+  // again. Without this guard that meant a full re-fetch (including a real
+  // Gemini call in suggestTopics()) every few seconds. Once the dashboard is
+  // already showing, just re-show it — don't redo the network-heavy setup.
+  const alreadyOn=$('dashScreen').classList.contains('active');
   show('dashScreen');
+  if(alreadyOn)return;
   suggestTopics();
   checkTemplateStatus();
   loadLinkedInStatus();
+  loadZernioStatus();
+  loadAdsStatus();
+}
+
+// ════════════════════════════════════════
+// PLAN SELECTION + ONBOARDING
+// ════════════════════════════════════════
+const PLAN_LABELS={starter:'Starter (weekly)',growth:'Growth (daily)',pro:'Pro (daily)'};
+
+async function choosePlan(plan){
+  if(_clerk&&_clerk.user){
+    try{
+      await api('/api/business/plan',{plan});
+      S.businessProfile=Object.assign({},S.businessProfile,{plan,onboarding_complete:!!(S.businessProfile&&S.businessProfile.onboarding_complete)});
+      openApp();
+    }catch(e){toast(e.message||'Failed to set plan.','err')}
+  }else{
+    S.pendingPlan=plan;
+    openApp();
+  }
+}
+
+let _obMode='scraped';
+function _obToggleMode(){
+  _obMode=_obMode==='scraped'?'manual':'scraped';
+  $('obScrapedFields').style.display=_obMode==='scraped'?'block':'none';
+  $('obManualFields').style.display=_obMode==='manual'?'block':'none';
+  $('obToggleMode').textContent=_obMode==='scraped'
+    ?'Enter details manually instead'
+    :'Auto-detect from my website instead';
+}
+
+function _renderOnboardScreen(){
+  const bp=S.businessProfile||{};
+  $('obPlanBadge').textContent=bp.plan?`${PLAN_LABELS[bp.plan]||bp.plan} plan selected`:'Set up your business';
+  $('obKeySection').style.display=S.srvKey?'none':'block';
+  _obMode='scraped';
+  $('obScrapedFields').style.display='block';
+  $('obManualFields').style.display='none';
+  $('obToggleMode').textContent='Enter details manually instead';
+}
+
+async function submitOnboarding(){
+  const errEl=$('obErr');errEl.textContent='';
+  const phone=$('obPhone').value.trim();
+  const key=$('obApiKey').value.trim();
+  if(!phone){errEl.textContent='Enter your WhatsApp number.';return}
+  if(!S.srvKey&&!key){errEl.textContent='Enter your Gemini API key.';return}
+
+  const body={mode:_obMode,whatsapp_phone:phone,api_key:key||undefined};
+  if(_obMode==='scraped'){
+    const url=$('obWebsiteUrl').value.trim();
+    if(!url){errEl.textContent='Enter your website URL, or switch to manual entry.';return}
+    body.website_url=url;
+  }else{
+    const name=$('obBusinessName').value.trim();
+    if(!name){errEl.textContent='Enter your business name.';return}
+    body.business_name=name;
+    body.niche_summary=$('obNicheSummary').value.trim();
+  }
+
+  const btn=$('obSubmitBtn');btn.disabled=true;btn.textContent='Setting up…';
+  try{
+    const r=await api('/api/business/onboard',body);
+    S.businessProfile=r.profile;
+    if(key){S.apiKey=key;sessionStorage.setItem('ca_key',key)}
+    if(!S.site&&r.profile.business_name){
+      S.site=r.profile.business_name;
+      localStorage.setItem('ca_site',S.site);
+      try{await api('/api/save-settings',{website_name:S.site,api_key:key||undefined})}catch{}
+    }
+    toast('Business profile saved!');
+    enterDash();
+  }catch(e){
+    errEl.textContent=e.message||'Failed to save your business profile.';
+  }finally{
+    btn.disabled=false;btn.textContent='Finish setup →';
+  }
 }
 function goSetup(){$('siteName').value=S.site||'';$('apiKey').value='';
   $('keySection').style.display=S.srvKey?'none':'block';show('setupScreen')}
@@ -2206,7 +2520,8 @@ async function doLogout(){
 // ════════════════════════════════════════
 function swTab(name,btn){
   if(name==='blog'&&!S._suggestedTopics)suggestTopics();
-  if(name==='cms')loadInternalCmsPosts();
+  if(name==='wa'){loadZernioStatus();loadAdsStatus();}
+  if(name==='admin')loadAdminClients();
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('on'));
   document.querySelectorAll('.tab-pnl').forEach(p=>p.classList.remove('on'));
   btn.classList.add('on');$(`tab-${name}`).classList.add('on')
@@ -2915,8 +3230,13 @@ function drawIdle(){
 // ════════════════════════════════════════
 
 // Called by landing-page buttons. Routes based on Clerk auth state.
-function openApp(){
+async function openApp(){
   if(_clerk&&_clerk.user){
+    const bp=await _ensureBusinessProfile();
+    if(bp&&!bp.onboarding_complete){
+      _renderOnboardScreen();
+      show('onboardScreen');return
+    }
     if(S.site){enterDash();return}
     const ks=$('keySection');if(ks)ks.style.display=S.srvKey?'none':'block';
     const si=$('siteName');if(si)si.value='';
@@ -3395,6 +3715,7 @@ function _renderBlogSocialResult(meta, resultEl){
       </div>
       <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
       ${liRow}
+      ${isLinkedIn ? _buildZrRowHtml() : ''}
     </div>
     ${needsImg ? '<div id="blogSocialImageArea" class="social-img-wrap"></div>' : ''}`;
 }
@@ -3580,6 +3901,7 @@ function _refreshLinkedInPublishRow(){
       </div>
       <div class="social-result-txt">${esc(_lastBlogSocialPost.text)}</div>
       ${liRow}
+      ${_buildZrRowHtml()}
       ${analyticsHtml}
     </div>
     ${imgHtml}`;
@@ -3641,6 +3963,501 @@ async function publishToLinkedIn(){
     }else{
       toast(msg,'err');
     }
+  }
+}
+
+// ════════════════════════════════════════
+// ZERNIO — LINKEDIN COMPANY PAGE CONNECT & PUBLISH
+// Separate from the personal-profile LinkedIn flow above: this posts to a
+// client's LinkedIn *company page* via Zernio's shared, pre-approved app
+// (no per-client LinkedIn developer review needed).
+// ════════════════════════════════════════
+
+let _zrConnected     = false;
+let _zrOrgName       = '';
+let _zrPostingAs     = '';     // 'organization' | 'personal' | ''
+let _zrAvailableOrgs = [];     // company pages this account could optionally switch to
+let _zrPendingOrgs   = null;   // set when connected but awaiting org selection
+let _zrShowOrgPicker = false;  // user opted in to "Use a company page instead"
+let _zrPublishing    = false;
+let _zrTwitterConnected   = false;
+let _zrInstagramConnected = false;
+let _adAccounts  = [];   // connected ad platform accounts: [{platform, ad_account_name, ...}]
+let _adCampaigns = [];   // this client's ad campaigns, any status
+
+async function loadZernioStatus(){
+  try{
+    const token=await getToken();
+    if(!token)return;
+    const r=await fetch('/api/zernio/status',{headers:{Authorization:`Bearer ${token}`}});
+    if(!r.ok)return;
+    const d=await r.json();
+    _zrConnected  = d.connected||false;
+    _zrOrgName    = d.organization_name||'';
+    _zrPostingAs  = d.posting_as||'';
+    _zrPendingOrgs= d.awaiting_org_selection ? (d.organizations||[]) : null;
+    _zrAvailableOrgs = d.organizations||[];
+    _zrTwitterConnected   = d.twitter_connected||false;
+    _zrInstagramConnected = d.instagram_connected||false;
+    _refreshZrRow();
+    _renderWaLinkedInGate();
+    _renderWaExtraPlatforms();
+    if(_zrConnected){
+      if(!_zrTwitterConnected)  _prefetchZernioConnectUrl('twitter');
+      if(!_zrInstagramConnected)_prefetchZernioConnectUrl('instagram');
+    }
+  }catch(e){
+    console.warn('[Zernio] status check failed:',e.message);
+  }
+}
+
+let _zrConnectUrlCache={};
+async function _prefetchZernioConnectUrl(platform){
+  try{
+    const token=await getToken();
+    if(!token)return;
+    const r=await fetch('/api/zernio/connect-platform',{
+      method:'POST',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify({platform}),
+    });
+    if(!r.ok)return;
+    const {url}=await r.json();
+    if(url)_zrConnectUrlCache[platform]=url;
+  }catch(e){
+    console.warn(`[Zernio] prefetch ${platform} connect url failed:`,e.message);
+  }
+}
+
+const CC_ICONS={
+  linkedin:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>',
+  twitter:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
+  instagram:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>',
+  metaads:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 8.5c0 3-2 5.5-5 7-3-1.5-5-4-5-7 0-1.5 1-3 3-3 1 0 1.7.5 2 1 .3-.5 1-1 2-1 2 0 3 1.5 3 3z"/></svg>',
+  linkedinads:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>',
+};
+const CC_THEME={
+  linkedin:  {bg:'#0A66C2', border:'rgba(10,102,194,.45)',  glow:'rgba(10,102,194,.2)'},
+  twitter:   {bg:'#000',    border:'rgba(255,255,255,.28)', glow:'rgba(255,255,255,.08)'},
+  instagram: {bg:'linear-gradient(135deg,#f58529,#dd2a7b,#8134af,#515bd4)', border:'rgba(221,42,123,.45)', glow:'rgba(221,42,123,.2)'},
+  metaads:   {bg:'linear-gradient(135deg,#0082FB,#0064E0)', border:'rgba(0,130,251,.45)', glow:'rgba(0,130,251,.2)'},
+  linkedinads: {bg:'#004182', border:'rgba(0,65,130,.45)', glow:'rgba(0,65,130,.2)'},
+};
+
+function _renderConnectCard(elId,platform,{connected,name,detail,btnText,btnAction}){
+  const el=$(elId);
+  if(!el)return;
+  const theme=CC_THEME[platform];
+  el.classList.toggle('on',connected);
+  el.style.setProperty('--cc-bg',theme.bg);
+  el.style.setProperty('--cc-border',theme.border);
+  el.style.setProperty('--cc-glow',theme.glow);
+  el.innerHTML=`
+    <div class="cc-top">
+      <div class="cc-icon">${CC_ICONS[platform]}</div>
+      <div>
+        <div class="cc-name">${esc(name)}</div>
+        <div class="cc-status ${connected?'on':'off'}"><span class="dot"></span>${connected?'Connected':'Not connected'}</div>
+      </div>
+    </div>
+    <div class="cc-detail">${esc(detail||'')}</div>
+    <button class="cc-btn ${connected?'':'primary'}" onclick="${btnAction}">${esc(btnText)}</button>
+  `;
+}
+
+function _renderWaExtraPlatforms(){
+  if(!$('ccTwitter')||!$('ccInstagram'))return;
+  _renderConnectCard('ccTwitter','twitter',{
+    connected: _zrTwitterConnected,
+    name: 'Twitter / X',
+    detail: _zrTwitterConnected ? 'Auto-posting enabled' : 'Optional — auto-post alongside LinkedIn',
+    btnText: _zrTwitterConnected ? 'Connected' : 'Connect',
+    btnAction: "handleZernioConnectPlatform('twitter')",
+  });
+  _renderConnectCard('ccInstagram','instagram',{
+    connected: _zrInstagramConnected,
+    name: 'Instagram',
+    detail: _zrInstagramConnected ? 'Auto-posting enabled' : 'Optional — auto-post alongside LinkedIn',
+    btnText: _zrInstagramConnected ? 'Connected' : 'Connect',
+    btnAction: "handleZernioConnectPlatform('instagram')",
+  });
+}
+
+function handleZernioConnectPlatform(platform){
+  const w=600,h=700;
+  const left=Math.max(0,(screen.width -w)/2);
+  const top =Math.max(0,(screen.height-h)/2);
+  const popup=window.open(
+    'about:blank',`zernio_${platform}_oauth`,
+    `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no,scrollbars=yes`
+  );
+  if(!popup||popup.closed){
+    toast('Popup was blocked. Please allow popups for this site, then try again.','err');
+    return;
+  }
+  const label=platform==='twitter'?'Twitter/X':'Instagram';
+  const cached=_zrConnectUrlCache[platform];
+  if(cached){
+    // Common case: URL was pre-fetched in the background by loadZernioStatus(),
+    // so we can navigate instantly with zero network wait on click.
+    popup.location.href=cached;
+    delete _zrConnectUrlCache[platform];
+    toast(`Opening ${label}…`);
+    _watchZernioPopup(popup,platform);
+    _prefetchZernioConnectUrl(platform); // refresh cache for next time
+    return;
+  }
+  // Fallback (cache miss, e.g. first click before background prefetch landed):
+  // deliberately synchronous, not fetch/await — Chrome treats a popup opened
+  // synchronously on click but navigated after an async gap as a "tab-under"
+  // and silently no-ops the navigation (no console error). A blocking XHR
+  // keeps this whole handler in one tick so the click's user-activation is
+  // still live when we set popup.location.href below.
+  try{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/zernio/connect-platform',false);
+    xhr.setRequestHeader('Authorization',`Bearer ${_cachedToken}`);
+    xhr.setRequestHeader('Content-Type','application/json');
+    xhr.send(JSON.stringify({platform}));
+    if(xhr.status<200||xhr.status>=300){
+      let detail=`Failed to start ${platform} connect.`;
+      try{ detail=JSON.parse(xhr.responseText).detail||detail; }catch(e){}
+      toast(detail,'err');
+      popup.close();
+      return;
+    }
+    const {url}=JSON.parse(xhr.responseText);
+    popup.location.href=url;
+    toast(`Opening ${label}…`);
+    _watchZernioPopup(popup,platform);
+  }catch(e){
+    toast(`${platform} connect failed: `+e.message,'err');
+    popup.close();
+  }
+}
+
+function _renderWaLinkedInGate(){
+  const form=$('waPipeForm');
+  const picker=$('waOrgPicker');
+  if(!$('ccLinkedIn'))return;
+
+  if(_zrConnected){
+    const isOrg = _zrPostingAs==='organization';
+    _renderConnectCard('ccLinkedIn','linkedin',{
+      connected: true,
+      name: 'LinkedIn',
+      detail: isOrg ? `Publishing to ${_zrOrgName}` : 'Publishing to your personal LinkedIn profile',
+      btnText: isOrg ? 'Change page' : (_zrAvailableOrgs.length ? 'Use a company page instead' : 'Reconnect'),
+      btnAction: isOrg ? 'handleZernioConnect()' : (_zrAvailableOrgs.length ? '_toggleZrOrgPicker()' : 'handleZernioConnect()'),
+    });
+    if(form)form.style.display='block';
+    if(picker){
+      if(!isOrg && _zrShowOrgPicker && _zrAvailableOrgs.length){
+        const opts=_zrAvailableOrgs.map(o=>
+          `<button class="btn btn-p btn-sm" style="margin:4px 6px 0 0" onclick='_selectZrOrg(${JSON.stringify(o.urn)},${JSON.stringify(o.name)})'>${esc(o.name||o.urn)}</button>`
+        ).join('');
+        picker.innerHTML=`<div style="margin-bottom:8px;font-size:13px;color:var(--t2)">Optional — pick a company page to publish to instead of your personal profile:</div>${opts}`;
+        picker.style.display='block';
+      }else{
+        picker.style.display='none';
+      }
+    }
+    return;
+  }
+  if(form)form.style.display='none';
+  _renderConnectCard('ccLinkedIn','linkedin',{
+    connected: false,
+    name: 'LinkedIn',
+    detail: 'Required — approved blogs publish here (personal profile or a company page)',
+    btnText: 'Connect',
+    btnAction: 'handleZernioConnect()',
+  });
+  if(picker)picker.style.display='none';
+}
+
+function _toggleZrOrgPicker(){
+  _zrShowOrgPicker=!_zrShowOrgPicker;
+  _renderWaLinkedInGate();
+}
+
+function _buildZrRowHtml(){
+  if(_zrConnected){
+    const label = _zrPostingAs==='organization'
+      ? `📢 Publish to Company Page${_zrOrgName?` (${esc(_zrOrgName)})`:''}`
+      : `📢 Publish to LinkedIn (personal profile)`;
+    return `
+    <div class="li-publish-row" id="zrPublishRow">
+      <button class="li-publish-btn" id="zrPublishBtn" onclick="publishToLinkedInCompanyPage()">
+        ${label}
+      </button>
+    </div>`;
+  }
+  if(_zrPendingOrgs){
+    if(_zrPendingOrgs.length===0){
+      return `<div class="li-publish-row" id="zrPublishRow">
+        <span style="font-size:12px;color:var(--t3)">No LinkedIn company pages found for that account.</span>
+      </div>`;
+    }
+    const opts=_zrPendingOrgs.map(o=>
+      `<button class="btn btn-g btn-sm" style="font-size:11px" onclick='_selectZrOrg(${JSON.stringify(o.urn)},${JSON.stringify(o.name)})'>${esc(o.name||o.urn)}</button>`
+    ).join('');
+    return `<div class="li-publish-row" id="zrPublishRow">
+      <span style="font-size:12px;color:var(--t3)">Pick a company page:</span>${opts}
+    </div>`;
+  }
+  return `
+    <div class="li-publish-row" id="zrPublishRow">
+      <span style="font-size:12px;color:var(--t3)">Post to a company page?</span>
+      <span class="li-connect-badge disconnected" onclick="handleZernioConnect()" style="font-size:11px;padding:4px 11px">
+        📢 Connect Company Page
+      </span>
+    </div>`;
+}
+
+function _refreshZrRow(){
+  const row=$('zrPublishRow');
+  if(!row)return;
+  row.outerHTML=_buildZrRowHtml();
+}
+
+async function handleZernioConnect(){
+  // Open the popup synchronously, in direct response to the click — browsers
+  // block window.open() called after an await chain (it no longer counts as
+  // a direct user gesture). Navigate this placeholder once we have the URL.
+  const w=600,h=700;
+  const left=Math.max(0,(screen.width -w)/2);
+  const top =Math.max(0,(screen.height-h)/2);
+  const popup=window.open(
+    'about:blank','zernio_oauth',
+    `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no,scrollbars=yes`
+  );
+  if(!popup||popup.closed){
+    toast('Popup was blocked. Please allow popups for this site, then try again.','err');
+    return;
+  }
+
+  try{
+    const token=await getToken();
+    const r=await fetch('/api/zernio/connect',{method:'POST',headers:{Authorization:`Bearer ${token}`}});
+    if(!r.ok){
+      const d=await r.json().catch(()=>({}));
+      toast(d.detail||'Failed to start company-page connect.','err');
+      popup.close();
+      return;
+    }
+    const {url}=await r.json();
+    popup.location.href=url;
+    _watchZernioPopup(popup);
+  }catch(e){
+    toast('Company page connect failed: '+e.message,'err');
+    popup.close();
+  }
+}
+
+function _watchZernioPopup(popup,platform){
+  platform=platform||'linkedin';
+  let connected=false;
+  const onMsg=(ev)=>{
+    if(!ev.data||ev.data.type!=='ZERNIO_LINKEDIN_CONNECTED')return;
+    connected=true;
+    window.removeEventListener('message',onMsg);
+    if(platform==='linkedin'){
+      toast('LinkedIn account connected — choose a company page.');
+    }else{
+      toast(`${platform==='twitter'?'Twitter/X':'Instagram'} connected!`);
+    }
+    loadZernioStatus();
+  };
+  window.addEventListener('message',onMsg);
+  const poll=setInterval(()=>{
+    if(popup.closed){
+      clearInterval(poll);
+      window.removeEventListener('message',onMsg);
+      if(!connected){
+        toast('No connection detected. If the popup looked blank, an ad-blocker or privacy extension is likely blocking it — try disabling it for this site, or use a different browser.','err');
+      }
+    }
+  },600);
+}
+
+// ════════════════════════════════════════
+// ADS — connect accounts, budget ceiling, campaign list.
+// Campaigns themselves are drafted by the agent and approved over WhatsApp
+// (see main.py's webhook APPROVE AD / REJECT AD / SET BUDGET) — this section
+// is read-only status + the one-time setup (connect + budget ceiling).
+// ════════════════════════════════════════
+const AD_PLATFORM_LABEL={metaads:'Meta Ads',linkedinads:'LinkedIn Ads'};
+
+async function loadAdsStatus(){
+  try{
+    const token=await getToken();
+    if(!token)return;
+    const [ar,cr,pr]=await Promise.all([
+      fetch('/api/ads/accounts',{headers:{Authorization:`Bearer ${token}`}}),
+      fetch('/api/ads/campaigns',{headers:{Authorization:`Bearer ${token}`}}),
+      fetch('/api/business/me',{headers:{Authorization:`Bearer ${token}`}}),
+    ]);
+    _adAccounts  = ar.ok ? (await ar.json()).accounts||[] : [];
+    _adCampaigns = cr.ok ? (await cr.json()).campaigns||[] : [];
+    if(pr.ok){
+      const bp=await pr.json();
+      const budgetEl=$('adBudgetInput');
+      if(budgetEl && document.activeElement!==budgetEl && bp.max_ad_budget_daily){
+        budgetEl.value=bp.max_ad_budget_daily;
+      }
+    }
+    _renderAdsConnectCards();
+    _renderAdCampaigns();
+  }catch(e){
+    console.warn('[Ads] status check failed:',e.message);
+  }
+}
+
+function _renderAdsConnectCards(){
+  if(!$('ccMetaAds')||!$('ccLinkedinAds'))return;
+  for(const platform of ['metaads','linkedinads']){
+    const acc=_adAccounts.find(a=>a.platform===platform);
+    _renderConnectCard(platform==='metaads'?'ccMetaAds':'ccLinkedinAds',platform,{
+      connected: !!acc,
+      name: AD_PLATFORM_LABEL[platform],
+      detail: acc ? (acc.ad_account_name||'Connected') : 'Optional — required only if you want paid ad proposals',
+      btnText: acc ? 'Connected' : 'Connect',
+      btnAction: `handleAdsConnect('${platform}')`,
+    });
+  }
+}
+
+function handleAdsConnect(platform){
+  const w=600,h=700;
+  const left=Math.max(0,(screen.width -w)/2);
+  const top =Math.max(0,(screen.height-h)/2);
+  const popup=window.open(
+    'about:blank',`ads_${platform}_oauth`,
+    `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no,scrollbars=yes`
+  );
+  if(!popup||popup.closed){
+    toast('Popup was blocked. Please allow popups for this site, then try again.','err');
+    return;
+  }
+  try{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/ads/connect',false);
+    xhr.setRequestHeader('Authorization',`Bearer ${_cachedToken}`);
+    xhr.setRequestHeader('Content-Type','application/json');
+    xhr.send(JSON.stringify({platform}));
+    if(xhr.status<200||xhr.status>=300){
+      let detail=`Failed to start ${AD_PLATFORM_LABEL[platform]} connect.`;
+      try{ detail=JSON.parse(xhr.responseText).detail||detail; }catch(e){}
+      toast(detail,'err');
+      popup.close();
+      return;
+    }
+    const {url}=JSON.parse(xhr.responseText);
+    popup.location.href=url;
+    toast(`Opening ${AD_PLATFORM_LABEL[platform]}…`);
+    _watchAdsPopup(popup,platform);
+  }catch(e){
+    toast(`${AD_PLATFORM_LABEL[platform]} connect failed: `+e.message,'err');
+    popup.close();
+  }
+}
+
+function _watchAdsPopup(popup,platform){
+  let connected=false;
+  const onMsg=(ev)=>{
+    if(!ev.data||ev.data.type!=='ZERNIO_LINKEDIN_CONNECTED')return;
+    connected=true;
+    window.removeEventListener('message',onMsg);
+    toast(`${AD_PLATFORM_LABEL[platform]} connected!`);
+    loadAdsStatus();
+  };
+  window.addEventListener('message',onMsg);
+  const poll=setInterval(()=>{
+    if(popup.closed){
+      clearInterval(poll);
+      window.removeEventListener('message',onMsg);
+      if(!connected){
+        toast('No connection detected. If the popup looked blank, an ad-blocker or privacy extension is likely blocking it — try disabling it for this site, or use a different browser.','err');
+      }
+    }
+  },600);
+}
+
+async function saveAdBudget(){
+  const el=$('adBudgetInput');
+  const msgEl=$('adBudgetMsg');
+  const amount=parseFloat(el.value);
+  if(!amount||amount<=0){msgEl.textContent='Enter an amount greater than 0.';msgEl.style.color='var(--err)';return}
+  try{
+    await api('/api/ads/budget',{max_daily_budget:amount});
+    msgEl.textContent='Saved.';
+    msgEl.style.color='var(--ok)';
+  }catch(e){
+    msgEl.textContent=e.message||'Failed to save budget.';
+    msgEl.style.color='var(--err)';
+  }
+}
+
+function _renderAdCampaigns(){
+  const el=$('adCampaignsList');
+  if(!el)return;
+  if(!_adCampaigns.length){el.innerHTML='';return}
+  const statusColor={proposed:'var(--warn)',live:'var(--ok)',rejected:'var(--t3)',error:'var(--err)',completed:'var(--t3)'};
+  el.innerHTML=`
+    <div style="font-size:12px;color:var(--t3);margin-bottom:8px;font-weight:600;letter-spacing:.02em">CAMPAIGNS</div>
+    ${_adCampaigns.map(c=>`
+      <div style="padding:10px 14px;margin-bottom:6px;background:rgba(255,255,255,0.04);border-radius:8px;border:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div style="min-width:0">
+          <div style="font-weight:500;color:rgba(248,250,252,0.9);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.name||AD_PLATFORM_LABEL[c.platform]||c.platform)}</div>
+          <div style="font-size:12px;color:rgba(148,163,184,0.7);margin-top:2px">${esc(AD_PLATFORM_LABEL[c.platform]||c.platform)} · ₹${c.budget_amount}/${esc(c.budget_type)}${c.metrics&&c.metrics.spend!=null?` · ₹${c.metrics.spend} spent`:''}</div>
+        </div>
+        <span style="font-size:11px;font-weight:600;color:${statusColor[c.status]||'var(--t3)'};text-transform:uppercase;flex-shrink:0">${esc(c.status)}</span>
+      </div>`).join('')}
+  `;
+}
+
+async function _selectZrOrg(urn,name){
+  try{
+    const token=await getToken();
+    const r=await fetch('/api/zernio/select-org',{
+      method:'POST',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify({organization_urn:urn,organization_name:name})
+    });
+    if(!r.ok){
+      const d=await r.json().catch(()=>({}));
+      toast(d.detail||'Failed to select company page.','err');
+      return;
+    }
+    _zrConnected=true;_zrOrgName=name;_zrPendingOrgs=null;_zrPostingAs='organization';_zrShowOrgPicker=false;
+    _refreshZrRow();
+    _renderWaLinkedInGate();
+    toast(`Company page set: ${name}`);
+  }catch(e){
+    toast('Failed to select company page: '+e.message,'err');
+  }
+}
+
+async function publishToLinkedInCompanyPage(){
+  if(!_zrConnected){toast('Connect a company page first.','err');return;}
+  const postText=_lastBlogSocialPost.text;
+  if(!postText){toast('Generate a LinkedIn post first.','err');return;}
+
+  const btn=$('zrPublishBtn');
+  if(btn&&btn.disabled)return;
+  if(_zrPublishing)return;
+  _zrPublishing=true;
+  if(btn){btn.disabled=true;btn.textContent='⏳ Publishing…';}
+
+  try{
+    await api('/api/zernio/publish',{post_text:postText});
+    toast('Published to LinkedIn company page!');
+    if(btn){btn.disabled=false;btn.textContent='✅ Published';}
+  }catch(e){
+    if(btn){btn.disabled=false;btn.textContent=`📢 Publish to Company Page${_zrOrgName?` (${_zrOrgName})`:''}`;}
+    toast(e.message||'Publish failed.','err');
+  }finally{
+    _zrPublishing=false;
   }
 }
 
@@ -3949,7 +4766,8 @@ async function saveToInternalCms(){
 let _waPollTimer = null;
 
 const WA_STATUS_MAP = {
-  submitted:        {label:'Submitted',                step:0},
+  submitted:          {label:'Submitted',                step:0},
+  researching_topics: {label:'Generating topic suggestions…', step:0},
   session_pending:  {label:'Consent sent — waiting for reply…', step:1},
   waiting_selection:{label:'Topics sent — waiting for selection (1-5)…', step:1},
   generating:       {label:'Generating your blog post…', step:2},
@@ -3990,21 +4808,22 @@ function _waPipeShowTopics(topics){
 
 async function startPipeline(btn){
   const url=($('waPipeUrl').value||'').trim();
-  const phone=($('waPipePhone').value||'').trim();
   const errEl=$('waPipeErr');
   errEl.textContent='';
   if(!url){errEl.textContent='Enter a page URL.';return}
-  if(!phone){errEl.textContent='Enter a WhatsApp number.';return}
+
+  const adminPhoneEl=$('waPipeAdminPhone');
+  const overridePhone=(adminPhoneEl&&adminPhoneEl.value||'').trim();
 
   if(btn){btn.disabled=true;btn.textContent='Starting…'}
   try{
-    const data=await api('/api/workflow/start',{url,user_phone:phone,website_name:S.site||''});
+    const data=await api('/api/workflow/start',{url,website_name:S.site||'',user_phone:overridePhone||undefined});
     const wfId=data.workflow_id;
     $('waPipeId').textContent=wfId;
     $('waPipeForm').style.display='none';
     $('waPipeStatus').style.display='block';
     _waPipeSetStep(0);
-    _waPipeSetLive('URL analysed — consent template sent to WhatsApp…');
+    _waPipeSetLive('Generating topic suggestions…');
     if(data.topics&&data.topics.length)_waPipeShowTopics(data.topics);
     pollWorkflow(wfId);
   }catch(e){
@@ -4012,6 +4831,31 @@ async function startPipeline(btn){
     if(btn){btn.disabled=false;btn.textContent='🚀 Analyse & Start Pipeline';}
   }
 }
+
+// ════════════════════════════════════════
+// ADMIN
+// ════════════════════════════════════════
+async function loadAdminClients(){
+  const list=$('adminClientList');
+  if(!list)return;
+  list.innerHTML='<div class="icms-empty">Loading…</div>';
+  try{
+    const token=await getToken();
+    const r=await fetch('/api/admin/clients',{headers:{Authorization:`Bearer ${token}`}});
+    if(!r.ok){list.innerHTML='<div class="icms-empty">Failed to load clients.</div>';return}
+    const{clients}=await r.json();
+    if(!clients.length){list.innerHTML='<div class="icms-empty">No clients yet.</div>';return}
+    list.innerHTML=clients.map(c=>`
+      <div style="padding:14px 16px;margin-bottom:8px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);border-radius:10px">
+        <div style="font-weight:600">${esc(c.business_name||'(unnamed)')}</div>
+        <div style="font-size:12px;color:rgba(148,163,184,0.7)">${esc(c.email||c.clerk_user_id)} · ${esc(c.website_url||'no website')}</div>
+        <div style="font-size:12px;color:rgba(148,163,184,0.5);margin-top:2px">Onboarding: ${c.onboarding_complete?'✅ complete':'⏳ pending'} · Cadence: ${esc(c.cadence||'—')}</div>
+      </div>`).join('');
+  }catch(e){
+    list.innerHTML=`<div class="icms-empty">Error loading clients: ${esc(e.message)}</div>`;
+  }
+}
+
 
 async function pollWorkflow(wfId){
   if(_waPollTimer)clearTimeout(_waPollTimer);
@@ -4036,14 +4880,13 @@ async function pollWorkflow(wfId){
 function resetPipeline(){
   if(_waPollTimer){clearTimeout(_waPollTimer);_waPollTimer=null;}
   $('waPipeUrl').value='';
-  $('waPipePhone').value='';
   $('waPipeErr').textContent='';
-  $('waPipeForm').style.display='block';
   $('waPipeStatus').style.display='none';
   $('waPipeTopics').style.display='none';
   $('waPipeTopicsList').innerHTML='';
   $('waPipeLive').textContent='Waiting for status…';
   _waPipeSetStep(-1);
+  loadZernioStatus();  // re-check + show form only if a company page is connected
 }
 
 </script>

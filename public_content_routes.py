@@ -1,0 +1,122 @@
+"""
+Public Content Routes — unauthenticated, multi-tenant read API serving each
+client's published blog posts and podcast episodes to their own website
+(direct fetch()) or the embed widget (static/embed.js).
+
+No verify_session usage — these are intentionally public, CORS-open routes
+(main.py's CORSMiddleware already allows all origins). verify_session is
+still accepted in create_router() to match every other route module's
+factory signature/convention.
+
+Routes:
+  GET /api/public/{slug}/posts               — paginated blog post list
+  GET /api/public/{slug}/posts/{post_slug}    — single blog post
+  GET /api/public/{slug}/podcasts             — paginated podcast episode list
+  GET /api/public/{slug}/podcasts/{podcast_slug} — single podcast episode
+
+Response shape deliberately mirrors a typical client site's existing
+BlogPost/Podcast TypeScript interfaces (title/description/fullContent/image/
+date/category/slug/readTime for posts; title/slug/date/duration/host/
+description/fullDescription/image/audioUrl/category for podcasts) so wiring
+a real frontend up to this is a mechanical fetch-swap.
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+from fastapi import APIRouter, HTTPException, Query
+
+from business_profiles_db import db_get_business_profile_by_public_slug
+import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
+from published_content_db import (
+    db_count_published_content,
+    db_get_published_content_by_slug,
+    db_list_published_content,
+)
+
+_DEFAULT_LIMIT = 12
+_MAX_LIMIT = 50
+
+
+def _resolve_owner(slug: str) -> dict:
+    profile = db_get_business_profile_by_public_slug(slug)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Unknown client slug.")
+    return profile
+
+
+def _blog_out(rec: dict) -> dict:
+    return {
+        "id":          rec["id"],
+        "title":       rec["title"],
+        "slug":        rec["slug"],
+        "description": rec["excerpt"],
+        "fullContent": rec["content_html"],
+        "image":       rec["cover_image_url"],
+        "date":        rec["published_at"],
+        "category":    rec["category"],
+        "readTime":    rec["read_time"],
+        "author":      rec["author"],
+    }
+
+
+def _podcast_out(rec: dict) -> dict:
+    return {
+        "id":              rec["id"],
+        "title":           rec["title"],
+        "slug":            rec["slug"],
+        "date":            rec["published_at"],
+        "duration":        rec["duration"],
+        "host":            rec["author"],
+        "description":     rec["excerpt"],
+        "fullDescription": rec["excerpt"],
+        "image":           rec["cover_image_url"],
+        "audioUrl":        rec["audio_url"],
+        "category":        rec["category"],
+    }
+
+
+def create_router(verify_session: Callable) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/public/{slug}/posts")
+    async def list_posts(
+        slug: str,
+        page: int = Query(1, ge=1),
+        limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
+    ):
+        owner = _resolve_owner(slug)
+        offset = (page - 1) * limit
+        recs = db_list_published_content(owner["clerk_user_id"], "blog", limit=limit, offset=offset)
+        total = db_count_published_content(owner["clerk_user_id"], "blog")
+        return {"posts": [_blog_out(r) for r in recs], "total": total, "page": page, "limit": limit}
+
+    @router.get("/api/public/{slug}/posts/{post_slug}")
+    async def get_post(slug: str, post_slug: str):
+        owner = _resolve_owner(slug)
+        rec = db_get_published_content_by_slug(owner["clerk_user_id"], "blog", post_slug)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Post not found.")
+        return _blog_out(rec)
+
+    @router.get("/api/public/{slug}/podcasts")
+    async def list_podcasts(
+        slug: str,
+        page: int = Query(1, ge=1),
+        limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
+    ):
+        owner = _resolve_owner(slug)
+        offset = (page - 1) * limit
+        recs = db_list_published_content(owner["clerk_user_id"], "podcast", limit=limit, offset=offset)
+        total = db_count_published_content(owner["clerk_user_id"], "podcast")
+        return {"podcasts": [_podcast_out(r) for r in recs], "total": total, "page": page, "limit": limit}
+
+    @router.get("/api/public/{slug}/podcasts/{podcast_slug}")
+    async def get_podcast(slug: str, podcast_slug: str):
+        owner = _resolve_owner(slug)
+        rec = db_get_published_content_by_slug(owner["clerk_user_id"], "podcast", podcast_slug)
+        if not rec:
+            raise HTTPException(status_code=404, detail="Podcast not found.")
+        return _podcast_out(rec)
+
+    return router

@@ -6,10 +6,14 @@ from pydantic import BaseModel
 from typing import Optional, List
 import google.generativeai as genai
 from dotenv import load_dotenv
-import os, json, secrets, io, base64, re
-from datetime import datetime, timezone
+import os, json, secrets, base64
+from datetime import datetime, timedelta, timezone
 
 load_dotenv()
+
+from podcast_generator import generate_podcast_script
+from podcast_generator import generate_audio as _generate_audio_service
+from ai_research_service import suggest_simple_topics
 
 try:
     import jwt as pyjwt
@@ -30,6 +34,55 @@ from database import (
 app = FastAPI(title="ContentAI")
 
 
+def _backfill_primary_client_business_profile() -> None:
+    """
+    One-time seed: the developer's own existing client (identified by the
+    PRIMARY_CLIENT_CLERK_USER_ID env var — the only client allowed to
+    auto-publish blog/podcast to a CMS today, see notify_publish_results())
+    predates the business_profiles table. Seed a row for them from their
+    existing session/workflow history so they aren't forced through the new
+    onboarding flow and their pipeline keeps working exactly as before.
+    No-op if already seeded, or if the env var isn't set.
+    """
+    primary_id = os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
+    if not primary_id:
+        return
+    from business_profiles_db import db_get_business_profile, db_upsert_business_profile
+    if db_get_business_profile(primary_id):
+        return
+
+    from whatsapp_workflow_db import wf_get_most_recent_by_clerk_user
+    from web_utils import _clean_brand_name
+    settings = db_get_user_settings(primary_id) or {}
+    recent_wf = wf_get_most_recent_by_clerk_user(primary_id) or {}
+    brand_name = _clean_brand_name(
+        settings.get("website_name", ""), recent_wf.get("page_title", ""), recent_wf.get("url", ""),
+    )
+
+    from zoneinfo import ZoneInfo
+    now = datetime.now(timezone.utc)
+    ist = now.astimezone(ZoneInfo("Asia/Kolkata"))
+    next_run_local = ist.replace(hour=8, minute=0, second=0, microsecond=0)
+    if next_run_local <= ist:
+        next_run_local += timedelta(days=1)
+
+    db_upsert_business_profile(
+        primary_id,
+        website_url         = recent_wf.get("url", ""),
+        business_name        = brand_name,
+        onboarding_mode      = "manual",
+        whatsapp_phone       = recent_wf.get("user_phone", ""),
+        plan                 = "pro",
+        cadence              = "daily",
+        timezone             = "Asia/Kolkata",
+        run_hour_local       = 8,
+        anchor_weekday       = now.weekday(),
+        onboarding_complete  = True,
+        next_run_at          = next_run_local.astimezone(timezone.utc),
+    )
+    print(f"[ContentAI] Backfilled business_profiles row for primary client {primary_id[:14]}...")
+
+
 @app.on_event("startup")
 async def startup_event():
     ok = init_db()
@@ -45,8 +98,21 @@ async def startup_event():
         init_cms_content_tables()
         from linkedin_db import init_linkedin_tables
         init_linkedin_tables()
+        from zernio_db import init_zernio_tables
+        init_zernio_tables()
         from whatsapp_workflow_db import init_workflow_tables
         init_workflow_tables()
+        from business_profiles_db import init_business_profile_tables
+        init_business_profile_tables()
+        from published_content_db import init_published_content_tables
+        init_published_content_tables()
+        from ad_accounts_db import init_ad_accounts_tables
+        init_ad_accounts_tables()
+        from ad_campaigns_db import init_ad_campaigns_tables
+        init_ad_campaigns_tables()
+        _backfill_primary_client_business_profile()
+        from scheduler_service import start_scheduler
+        start_scheduler()
     else:
         print("[ContentAI] WARNING: No DATABASE_URL — running in memory-only mode.")
     if CLERK_PUBLISHABLE_KEY:
@@ -394,32 +460,26 @@ async def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify
 
 @app.post("/api/suggest/topics")
 async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verify_session)):
-    model = get_model(req.api_key, session)
-
-    prompt = f"""You are an expert content strategist for {req.website_name}.
-
-Suggest exactly 10 high-value, SEO-driven blog topics that will attract organic traffic and engage the target audience for {req.website_name}.
-
-Mix of: evergreen how-tos, trending industry news, comparison posts, beginner guides, and strategy pieces.
-
-Return ONLY raw JSON (no markdown fences, no extra text):
-{{
-  "topics": [
-    {{
-      "title": "Specific, click-worthy blog post title (under 70 chars)",
-      "description": "One sentence explaining the value and who this helps",
-      "category": "One of: Tutorial, Trends, Guide, Case Study, Comparison, Tips, News, Strategy"
-    }}
-  ]
-}}
-
-Return exactly 10 topic objects."""
-
+    """
+    Delegates to ai_research_service.suggest_simple_topics() — the single
+    shared implementation also used by the WhatsApp pipeline's topic step,
+    so both flows produce matching-quality topics instead of two prompts
+    drifting apart.
+    """
+    key = req.api_key or session.get("api_key") or SERVER_KEY
+    if not key:
+        raise HTTPException(
+            status_code=400,
+            detail="Gemini API key required. Enter it in Setup or add GEMINI_API_KEY to .env"
+        )
     try:
-        response = model.generate_content(prompt)
-        return parse_json_response(response.text)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=500, detail="Failed to parse topic suggestions")
+        topics = suggest_simple_topics(
+            website_name = req.website_name,
+            api_key      = key,
+            gemini_model = GEMINI_MODEL,
+            count        = 10,
+        )
+        return {"topics": topics}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Suggestion error: {str(e)}")
 
@@ -524,88 +584,14 @@ Return ONLY raw JSON (no markdown fences, no extra text):
 async def generate_podcast(req: PodcastRequest, session: dict = Depends(verify_session)):
     model = get_model(req.api_key, session)
 
-    blog_ref = (
-        f"\n\nSOURCE CONTENT TO ADAPT INTO THIS EPISODE:\n{req.blog_content[:3000]}"
-        if req.blog_content else ""
-    )
-    target_words = req.duration_minutes * 140  # ~140 wpm average speaking pace
-
-    prompt = f"""You are a professional podcast scriptwriter for {req.website_name}.
-Create a production-ready podcast script that sounds completely natural and human when spoken aloud.
-{blog_ref}
-
-Requirements:
-- Topic: {req.topic}
-- Duration: {req.duration_minutes} minutes (~{target_words} spoken words)
-- Brand: {req.website_name}
-
-Return ONLY raw JSON (no markdown fences, no extra text):
-{{
-  "episode_title": "Compelling episode title under 70 chars",
-  "episode_description": "2-3 sentence show description for podcast directories",
-  "duration_estimate": "{req.duration_minutes} min",
-  "segments": [
-    {{
-      "name": "COLD OPEN",
-      "duration": "~30 sec",
-      "tone": "[Intriguing, mid-thought hook]",
-      "script": "A gripping cold open that drops the listener into a compelling moment..."
-    }},
-    {{
-      "name": "INTRO & OVERVIEW",
-      "duration": "~1 min",
-      "tone": "[Warm, energetic, welcoming]",
-      "script": "Welcome to [Show by {req.website_name}]! Today we're talking about {req.topic}..."
-    }},
-    {{
-      "name": "CONTEXT — WHY THIS MATTERS",
-      "duration": "~{max(1, req.duration_minutes // 6)} min",
-      "tone": "[Conversational, building curiosity]",
-      "script": "Before we jump in, some context on why this topic matters right now..."
-    }},
-    {{
-      "name": "DEEP DIVE — PART 1",
-      "duration": "~{req.duration_minutes // 3} min",
-      "tone": "[Focused, informative but conversational]",
-      "script": "Alright, let's start with the fundamentals here..."
-    }},
-    {{
-      "name": "DEEP DIVE — PART 2",
-      "duration": "~{req.duration_minutes // 3} min",
-      "tone": "[Enthusiastic, story-driven]",
-      "script": "Now here's where it gets really interesting..."
-    }},
-    {{
-      "name": "PRACTICAL TAKEAWAYS",
-      "duration": "~2 min",
-      "tone": "[Clear, actionable, energized]",
-      "script": "Alright, let's make this actionable. Here's what I want you to walk away with..."
-    }},
-    {{
-      "name": "OUTRO & CALL TO ACTION",
-      "duration": "~1 min",
-      "tone": "[Warm, grateful, inviting]",
-      "script": "That's a wrap on today's episode! If this was valuable, please [subscribe/share]..."
-    }}
-  ],
-  "show_notes": "## Show Notes\\n\\n**Episode:** [Title]\\n**Duration:** {req.duration_minutes} min\\n\\n### Key Points\\n- Point 1\\n- Point 2\\n- Point 3\\n\\n### Timestamps\\n[00:00] Cold Open\\n[00:30] Intro\\n[01:30] Context\\n...",
-  "social_media": {{
-    "twitter": "Punchy tweet under 280 chars with 2-3 hashtags",
-    "linkedin": "Professional LinkedIn post — 3 short paragraphs, one strong insight, no hashtag spam",
-    "instagram": "Casual instagram caption with line breaks, relatable tone, 5-8 hashtags"
-  }},
-  "seo_keywords": ["keyword1", "keyword2", "keyword3", "keyword4", "keyword5"]
-}}
-
-WRITING RULES:
-1. Use contractions everywhere: I'm, you're, we've, it's, don't — never stiff formal constructions
-2. Natural speech patterns: "And here's the thing...", "So basically...", "Right?", "You know what I mean?"
-3. Delivery cues: [pause], [laugh], [slow down here], [emphasize this]
-4. Every segment should sound like a different natural moment in real conversation"""
-
     try:
-        response = model.generate_content(prompt)
-        result = parse_json_response(response.text)
+        result = generate_podcast_script(
+            model,
+            topic            = req.topic,
+            website_name     = req.website_name,
+            duration_minutes = req.duration_minutes,
+            blog_content     = req.blog_content or "",
+        )
         content_id = db_save_content(
             session_token=session.get("_token", ""),
             username=session.get("username", ""),
@@ -625,25 +611,6 @@ WRITING RULES:
         db_log("generate", username=session.get("username", ""), channel="api",
                content_id=content_id,
                details={"type": "podcast", "topic": req.topic, "site": req.website_name})
-        return result
-    except json.JSONDecodeError:
-        result = {
-            "episode_title": req.topic,
-            "episode_description": f"Episode about {req.topic} from {req.website_name}",
-            "duration_estimate": f"{req.duration_minutes} min",
-            "segments": [{"name": "FULL SCRIPT", "duration": f"{req.duration_minutes} min", "tone": "", "script": response.text}],
-            "show_notes": "",
-            "social_media": {"twitter": "", "linkedin": "", "instagram": ""},
-            "seo_keywords": [],
-        }
-        db_save_content(
-            session_token=session.get("_token", ""),
-            username=session.get("username", ""),
-            website_name=req.website_name,
-            content_type="podcast",
-            topic=req.topic,
-            content_json=result,
-        )
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generation error: {str(e)}")
@@ -666,108 +633,13 @@ class PodcastPublishRequest(BaseModel):
     api_key:      Optional[str] = None
 
 
-def _clean_for_tts(text: str) -> str:
-    text = re.sub(r'\[[^\]]+\]', ', ', text)          # [pause] → natural comma pause
-    text = re.sub(r'#{1,6}\s+', '', text)              # strip markdown headers
-    text = re.sub(r'\*{1,2}([^*]+)\*{1,2}', r'\1', text)  # strip bold/italic
-    text = re.sub(r'={3,}.*?={3,}', ' ', text, flags=re.DOTALL)
-    text = re.sub(r'\s+', ' ', text).strip()
-    return text
-
-
-def _chunk_text(text: str, max_chars: int = 2800) -> list:
-    sentences = re.split(r'(?<=[.!?]) +', text)
-    chunks, cur = [], ""
-    for s in sentences:
-        if len(cur) + len(s) + 1 > max_chars and cur:
-            chunks.append(cur.strip())
-            cur = s
-        else:
-            cur = (cur + " " + s).strip()
-    if cur:
-        chunks.append(cur)
-    return chunks or [text[:max_chars]]
-
-
-def _pcm_to_wav(pcm: bytes, sample_rate: int = 24000) -> bytes:
-    import wave
-    buf = io.BytesIO()
-    with wave.open(buf, 'wb') as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm)
-    buf.seek(0)
-    return buf.read()
-
-
 @app.post("/api/generate/audio")
 async def generate_audio(req: AudioRequest, session: dict = Depends(verify_session)):
     api_key = session.get("api_key") or SERVER_KEY
-    text = _clean_for_tts(req.script_text)
-    if not text:
-        raise HTTPException(status_code=400, detail="No text to convert")
-
-    # ── Gemini TTS (natural human voice) ──────────────────────
-    if api_key:
-        try:
-            from google import genai as ng
-            from google.genai import types as gt
-
-            client = ng.Client(api_key=api_key)
-            chunks = _chunk_text(text)
-            all_pcm = b""
-
-            for chunk in chunks[:4]:   # max 4 chunks ≈ ~10 min podcast
-                resp = client.models.generate_content(
-                    model="gemini-2.5-flash-preview-tts",
-                    contents=chunk,
-                    config=gt.GenerateContentConfig(
-                        response_modalities=["AUDIO"],
-                        speech_config=gt.SpeechConfig(
-                            voice_config=gt.VoiceConfig(
-                                prebuilt_voice_config=gt.PrebuiltVoiceConfig(
-                                    voice_name=req.voice
-                                )
-                            )
-                        )
-                    )
-                )
-                pcm = resp.candidates[0].content.parts[0].inline_data.data
-                if isinstance(pcm, str):
-                    pcm = base64.b64decode(pcm)
-                all_pcm += pcm
-
-            wav = _pcm_to_wav(all_pcm)
-            return {
-                "audio": base64.b64encode(wav).decode(),
-                "format": "wav",
-                "size_kb": len(wav) // 1024,
-                "engine": "gemini-tts",
-                "voice": req.voice,
-            }
-
-        except Exception as e:
-            # Fall through to gTTS
-            print(f"[Gemini TTS] {e} — falling back to gTTS")
-
-    # ── gTTS fallback ──────────────────────────────────────────
-    try:
-        from gtts import gTTS
-        tts = gTTS(text=text[:5000], lang='en', slow=False)
-        buf = io.BytesIO()
-        tts.write_to_fp(buf)
-        buf.seek(0)
-        mp3 = buf.read()
-        return {
-            "audio": base64.b64encode(mp3).decode(),
-            "format": "mp3",
-            "size_kb": len(mp3) // 1024,
-            "engine": "gtts",
-            "voice": "standard",
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Audio generation failed: {e}")
+    result = _generate_audio_service(req.script_text, api_key, req.voice)
+    if not result:
+        raise HTTPException(status_code=500, detail="Audio generation failed (both Gemini TTS and gTTS).")
+    return result
 
 
 @app.post("/api/publish/podcast")
@@ -783,7 +655,7 @@ async def publish_podcast(req: PodcastPublishRequest, session: dict = Depends(ve
 
     if not (req.audio_b64 or "").strip():
         raise HTTPException(status_code=400, detail="audio_b64 is required.")
-    title = (req.title or "").strip()
+    title = (req.title or "").strip() 
     if not title:
         raise HTTPException(status_code=400, detail="title is required.")
 
@@ -993,6 +865,76 @@ async def whatsapp_webhook(
 
     _TWIML_OK = PlainTextResponse('<?xml version="1.0"?><Response></Response>', media_type="application/xml")
 
+    # ── Ad campaign approval routing ──────────────────────────────────────────
+    # Checked before the pipeline workflow block below: APPROVE AD / REJECT AD /
+    # SET BUDGET are distinct, unambiguous phrases that never collide with the
+    # blog flow's bare APPROVE/REJECT (blog approval is always plain "APPROVE").
+    # This is the only place zernio_service.create_ad() gets called — real
+    # money never moves without this explicit human reply, and the budget is
+    # re-validated against max_ad_budget_daily here regardless of what the
+    # agent proposed (see ads_agent_service.propose_ad_campaign's docstring).
+    if upper.startswith("APPROVE AD") or upper.startswith("REJECT AD") or upper.startswith("SET BUDGET"):
+        from ad_accounts_db import db_get_ad_account
+        from ad_campaigns_db import db_find_pending_by_phone, db_update_ad_campaign
+        from business_profiles_db import db_get_business_profile
+        from whatsapp_workflow_routes import _wa_send_free_form
+        from zernio_service import create_ad
+
+        campaign = db_find_pending_by_phone(sender_plain)
+        if not campaign:
+            _wa_send_free_form(sender_plain, "No pending ad campaign found for this number.")
+            return _TWIML_OK
+
+        if upper.startswith("APPROVE AD"):
+            profile = db_get_business_profile(campaign["clerk_user_id"]) or {}
+            max_budget = profile.get("max_ad_budget_daily", 0) or 0
+            if not max_budget:
+                _wa_send_free_form(sender_plain, "❌ No ad budget ceiling set on this account — contact support before approving.")
+                return _TWIML_OK
+            budget_amount = min(campaign["budget_amount"], max_budget)
+
+            ad_account = db_get_ad_account(campaign["clerk_user_id"], campaign["platform"])
+            zernio_api_key = os.getenv("ZERNIO_API_KEY", "")
+            if not ad_account or not ad_account.get("ad_account_id") or not zernio_api_key:
+                db_update_ad_campaign(campaign["id"], status="error")
+                _wa_send_free_form(sender_plain, "❌ Ad account not properly connected — couldn't launch. Contact support.")
+                return _TWIML_OK
+
+            result = create_ad(
+                zernio_api_key, campaign["platform"],
+                ad_account["account_id"], ad_account["ad_account_id"],
+                campaign["name"], campaign["goal"],
+                {"amount": budget_amount, "type": campaign["budget_type"]},
+                {"startDate": campaign["schedule_start"], "endDate": campaign["schedule_end"]},
+                campaign["creative"], campaign["targeting"],
+            )
+            if result.get("success"):
+                db_update_ad_campaign(
+                    campaign["id"], status="live",
+                    zernio_ad_id=result.get("ad_id", ""), approved_at=datetime.now(timezone.utc),
+                )
+                _wa_send_free_form(sender_plain, f"✅ Ad campaign launched on {campaign['platform']}! Budget: ₹{budget_amount}/day.")
+            else:
+                db_update_ad_campaign(campaign["id"], status="error")
+                _wa_send_free_form(sender_plain, f"❌ Failed to launch ad: {result.get('error', 'unknown error')}")
+
+        elif upper.startswith("REJECT AD"):
+            db_update_ad_campaign(campaign["id"], status="rejected")
+            _wa_send_free_form(sender_plain, "❌ Ad campaign skipped.")
+
+        elif upper.startswith("SET BUDGET"):
+            try:
+                amount = float(text[len("SET BUDGET"):].strip().replace(",", "").replace("₹", ""))
+                profile = db_get_business_profile(campaign["clerk_user_id"]) or {}
+                max_budget = profile.get("max_ad_budget_daily", 0) or 0
+                amount = min(amount, max_budget) if max_budget else amount
+                db_update_ad_campaign(campaign["id"], budget_amount=amount)
+                _wa_send_free_form(sender_plain, f"Budget updated to ₹{amount}/day. Reply APPROVE AD to launch.")
+            except ValueError:
+                _wa_send_free_form(sender_plain, "Couldn't read that amount — reply like: SET BUDGET 500")
+
+        return _TWIML_OK
+
     # ── Pipeline state-machine routing (new) ──────────────────────────────────
     # Check the workflows table first. If this sender has an active pipeline
     # workflow, handle it and return early without touching the approvals dict.
@@ -1001,6 +943,7 @@ async def whatsapp_webhook(
         _wa_send_free_form,
         _wa_send_template,
         generate_and_send_blog,
+        notify_publish_results,
         _TMPL_TOPICS_LIST,
     )
 
@@ -1046,7 +989,8 @@ async def whatsapp_webhook(
             # User sent APPROVE or REJECT for the pipeline-generated blog.
             if upper.startswith("APPROVE"):
                 wf_update(wf_id, status="approved")
-                _wa_send_free_form(sender_plain, "✅ Blog approved! Queued for publishing.")
+                _wa_send_free_form(sender_plain, "✅ Blog approved! Publishing to LinkedIn, blog, and podcast…")
+                background_tasks.add_task(notify_publish_results, wf_id, sender_plain)
             elif upper.startswith("REJECT"):
                 reason = text[6:].strip()
                 wf_update(wf_id, status="rejected")
@@ -1208,7 +1152,10 @@ async def get_approval(approval_id: str, _session: dict = Depends(verify_session
 
 @app.get("/")
 async def root():
-    return FileResponse("static/index.html")
+    return FileResponse(
+        "static/index.html",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -1236,12 +1183,33 @@ app.include_router(_create_social_image_router(verify_session))
 from linkedin_routes import create_router as _create_linkedin_router
 app.include_router(_create_linkedin_router(verify_session))
 
+# ── Zernio (LinkedIn company-page publishing) Router ─────────────────────────
+from zernio_routes import create_router as _create_zernio_router
+app.include_router(_create_zernio_router(verify_session))
+
 # ── WhatsApp Automation Pipeline Router ──────────────────────────────────────
 from whatsapp_workflow_routes import create_router as _create_wa_pipeline_router
 app.include_router(_create_wa_pipeline_router(verify_session))
+
+# ── Business Profile / Plan / Onboarding Router ──────────────────────────────
+from business_routes import create_router as _create_business_router
+app.include_router(_create_business_router(verify_session))
+
+# ── Admin Router ──────────────────────────────────────────────────────────────
+from admin_routes import create_router as _create_admin_router
+app.include_router(_create_admin_router(verify_session))
+
+# ── Public Content API (shared multi-tenant blog/podcast feed) ──────────────
+from public_content_routes import create_router as _create_public_content_router
+app.include_router(_create_public_content_router(verify_session))
+
+# ── Ads (connect ad accounts, budget ceiling, campaign list — see ads_routes.py) ──
+from ads_routes import create_router as _create_ads_router
+app.include_router(_create_ads_router(verify_session))
 
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     print(f"\n[ContentAI] Running at http://localhost:{port}\n")
     uvicorn.run(app, host="localhost", port=port, reload=False)
+

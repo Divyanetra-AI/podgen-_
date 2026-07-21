@@ -6,12 +6,12 @@ New endpoints (registered in main.py via create_router):
   GET  /api/workflow/{workflow_id} — poll workflow status
 
 Module-level helpers (also imported by main.py for webhook handling in Phase 4):
-  _normalize_phone      — strip whatsapp: prefix, ensure + prefix (+NNNNNNNNNN)
   _wa_send_free_form    — non-blocking Twilio REST POST (free-form message)
   _wa_send_template     — non-blocking Twilio REST POST (pre-approved template)
   _wa_poll_delivery     — background thread: check delivery SID after delay
-  _scrape_url           — BeautifulSoup page title / headings / body extraction
-  _generate_topics      — Gemini: produce 5 blog topics from page content
+  research_and_send_topics — background task: multi-agent Topic Research
+                             (niche/audience profiling + live trend search),
+                             then sends the WhatsApp consent-ping template
   generate_and_send_blog — background task: full blog + WhatsApp preview
 
 Auth: routes use the verify_session Callable injected via create_router().
@@ -29,20 +29,41 @@ import threading
 from typing import Callable, Optional
 
 import google.generativeai as genai
+import markdown as _markdown
 import requests as _req
-from bs4 import BeautifulSoup
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from requests.auth import HTTPBasicAuth
 
+import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
+from ad_accounts_db import db_get_ad_accounts
+import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
+from ad_campaigns_db import db_create_ad_campaign, db_find_pending_by_phone
+from ads_agent_service import propose_ad_campaign
 from ai_content_service import run_content_generation
+from ai_research_service import generate_domain_insight, suggest_simple_topics
+from carousel_generator import generate_slide_content, render_carousel_pdf
+from database import DB_AVAILABLE
+from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
+import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
+from published_content_db import db_upsert_published_content
+from social_generator import generate_social_post
+from social_image_generator import generate_social_image
+from strapi_service import list_recent_blog_posts, publish_blog_to_strapi, publish_podcast_to_strapi
+from strapi_service import upload_media as strapi_upload_media
 from twilio_utils import _normalize_wa
+from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 from whatsapp_workflow_db import (
     wf_create,
     wf_find_active_by_phone,
     wf_get,
+    wf_get_recent_by_phone,
+    wf_get_recent_topic_titles,
     wf_update,
 )
+from zernio_db import db_get_zernio_profile
+from zernio_service import publish_to_linkedin as _zernio_publish
+from zernio_service import upload_media
 
 logger = logging.getLogger("contentai.wa_pipeline")
 
@@ -51,8 +72,13 @@ _TWILIO_SID   = os.getenv("TWILIO_ACCOUNT_SID", "")
 _TWILIO_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
 _TWILIO_FROM  = os.getenv("TWILIO_WHATSAPP_FROM", "")        # whatsapp:+NNNN
 
-_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")       # consent ping
-_TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")  # 5-topic list
+# ── Zernio config (LinkedIn company-page publishing) ──────────────────────────
+_ZERNIO_API_KEY = os.getenv("ZERNIO_API_KEY", "")
+
+
+_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # consent ping (unused — see research_and_send_topics)
+_TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
+_TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # good-morning + domain insight, sent before the topic list
 
 _TWILIO_MESSAGES_URL = (
     f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}/Messages.json"
@@ -67,41 +93,34 @@ _GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
 # ── Request models ────────────────────────────────────────────────────────────
 class WorkflowStartRequest(BaseModel):
     url:          str
-    user_phone:   str
+    user_phone:   str = ""  # optional — falls back to the client's onboarded business_profiles phone
     website_name: str = ""
 
 
-# ── Phone normalisation ───────────────────────────────────────────────────────
-def _normalize_phone(raw: str) -> str:
-    """
-    Return phone in +NNNNNNNNNN format for DB storage and webhook lookup.
-    Strips whatsapp: prefix; adds + if absent.
-    _normalize_wa() (for sending) is the complement — it adds the whatsapp: prefix.
-    """
-    n = raw.strip().replace(" ", "").replace("-", "").replace("whatsapp:", "")
-    if not n.startswith("+"):
-        n = "+" + n
-    return n
-
-
 # ── Twilio helpers ────────────────────────────────────────────────────────────
-def _wa_send_free_form(to_plain: str, body: str) -> Optional[str]:
+def _wa_send_free_form(to_plain: str, body: str, media_url: str = "") -> Optional[str]:
     """
     Send a free-form WhatsApp message via direct Twilio REST POST.
     Returns the message SID on success, or None on failure.
     Non-blocking — does not wait for delivery confirmation.
     Requires an active 24h user session (user must have messaged first).
+
+    media_url: optional public URL (e.g. the Zernio-hosted carousel PDF) to
+    attach — Twilio fetches it and delivers it as a WhatsApp media message.
     """
     if not all([_TWILIO_SID, _TWILIO_TOKEN, _TWILIO_FROM, _TWILIO_MESSAGES_URL]):
         logger.error("_wa_send_free_form: Twilio not configured")
         return None
     to_wa = _normalize_wa(to_plain)
+    payload = {"From": _TWILIO_FROM, "To": to_wa, "Body": body}
+    if media_url:
+        payload["MediaUrl"] = media_url
     try:
         resp = _req.post(
             _TWILIO_MESSAGES_URL,
             auth=HTTPBasicAuth(_TWILIO_SID, _TWILIO_TOKEN),
-            data={"From": _TWILIO_FROM, "To": to_wa, "Body": body},
-            timeout=15,
+            data=payload,
+            timeout=30,
         )
         data = resp.json()
         if resp.status_code in (200, 201):
@@ -136,7 +155,7 @@ def _wa_send_template(
             _TWILIO_MESSAGES_URL,
             auth=HTTPBasicAuth(_TWILIO_SID, _TWILIO_TOKEN),
             data=payload,
-            timeout=15,
+            timeout=30,
         )
         data = resp.json()
         if resp.status_code in (200, 201):
@@ -188,94 +207,87 @@ def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> Non
     threading.Thread(target=_poll, daemon=True).start()
 
 
-# ── URL scraping ──────────────────────────────────────────────────────────────
-def _scrape_url(url: str) -> dict:
-    """
-    Fetch and parse a URL. Returns {title, headings, body_text, summary}.
-    Raises HTTPException(422) if the URL cannot be fetched or parsed.
-    """
-    try:
-        resp = _req.get(
-            url, timeout=15,
-            headers={"User-Agent": "ContentAI-Bot/1.0"},
-        )
-        resp.raise_for_status()
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=f"Could not fetch URL: {exc}")
-
-    soup = BeautifulSoup(resp.text, "html.parser")
-
-    title = ""
-    if soup.title and soup.title.string:
-        title = soup.title.string.strip()
-    if not title:
-        h1 = soup.find("h1")
-        title = h1.get_text(strip=True) if h1 else ""
-
-    headings = [h.get_text(strip=True) for h in soup.find_all(["h1", "h2", "h3"])[:10]]
-
-    for tag in soup(["script", "style", "nav", "footer", "header"]):
-        tag.decompose()
-    body_text = " ".join(soup.get_text(separator=" ").split())[:2000]
-
-    return {
-        "title":     title,
-        "headings":  headings,
-        "body_text": body_text,
-        "summary":   body_text[:1000],
-    }
-
-
-# ── Gemini topic generation ───────────────────────────────────────────────────
-def _generate_topics(
-    page_title:   str,
-    page_summary: str,
-    headings:     list,
+# ── Topic Research Agent (background task) ───────────────────────────────────
+def research_and_send_topics(
+    workflow_id:  str,
     website_name: str,
+    phone:        str,
     api_key:      str = "",
     gemini_model: str = "",
-) -> list:
+    page_summary: str = "",
+) -> None:
     """
-    Call Gemini to produce exactly 5 blog topic dicts [{title, description}].
-    Returns a list of 5 dicts. Raises ValueError on unparseable Gemini output.
-    Uses run_content_generation() for blog generation later; this prompt is
-    distinct (topic ideation from URL content, not article writing).
+    Background task: generate 5 topics using the exact same prompt as the
+    Blog tab's /api/suggest/topics (suggest_simple_topics — one shared
+    implementation so both flows produce matching-quality topics), then send
+    the topic list straight away and move the workflow to 'waiting_selection'.
+    Runs after workflow_start() returns so the HTTP request isn't held open.
+
+    The topics list is itself sent as a pre-approved Twilio Content Template
+    (_TMPL_TOPICS_LIST), which — like the old separate "are you ready to
+    receive messages?" consent-ping template — bypasses WhatsApp's 24h
+    session window on its own. That made the consent ping a redundant extra
+    round-trip rather than a real requirement, so it's skipped now; the
+    topics list itself is normally the first message the client receives.
+
+    If TWILIO_TEMPLATE_GREETING_SID is configured, a short "good morning +
+    what's trending in your domain" greeting (also an approved template —
+    required, since it can be the very first message of a conversation) is
+    sent immediately before the topic list. Optional: if unset, behavior is
+    unchanged from before.
+
+    page_summary is the already-scraped page content from workflow_start()'s
+    URL analysis — passed through as grounding context so topics are about
+    the client's actual business, not a guess from a bare brand name (a short
+    or ambiguous name like "FICS" alone gives Gemini nothing to go on).
     """
     eff_key   = api_key or _GEMINI_KEY
     eff_model = gemini_model or _GEMINI_MODEL
+    brand     = website_name or "the website"
 
-    genai.configure(api_key=eff_key)
-    model = genai.GenerativeModel(eff_model)
+    try:
+        avoid_titles = wf_get_recent_topic_titles(phone, limit=5)
+        topics = suggest_simple_topics(
+            website_name = brand,
+            api_key      = eff_key,
+            gemini_model = eff_model,
+            count        = 5,
+            avoid_titles = avoid_titles,
+            context      = page_summary,
+        )
+        if not topics:
+            raise ValueError("Topic suggestion returned no topics")
 
-    brand        = website_name or "the website"
-    headings_str = "\n".join(f"  - {h}" for h in headings[:8]) if headings else "  (none)"
+        wf_update(workflow_id, topics=topics)
 
-    prompt = (
-        f"You are a content strategist for {brand}.\n\n"
-        f"Analyse the following web page and suggest exactly 5 compelling blog post "
-        f"topics that would be relevant to this page's theme, appeal to the target "
-        f"audience, and drive organic traffic.\n\n"
-        f"Page title: {page_title}\n"
-        f"Key headings:\n{headings_str}\n\n"
-        f"Page summary: {page_summary}\n\n"
-        f"Return ONLY a valid JSON array with exactly 5 objects. Each object must have:\n"
-        f'  "title": (string) — the blog post title\n'
-        f'  "description": (string) — 1-2 sentences explaining the angle\n\n'
-        f"No markdown, no extra text. Start with [ and end with ]."
-    )
+        if _TMPL_GREETING:
+            insight = generate_domain_insight(brand, topics, eff_key, eff_model, context=page_summary)
+            if insight:
+                _wa_send_template(phone, _TMPL_GREETING, {"1": brand, "2": insight})
 
-    response = model.generate_content(prompt)
-    raw = response.text.strip()
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    raw = raw.strip()
+        sid = None
+        if _TMPL_TOPICS_LIST:
+            variables = {str(i + 1): topics[i]["title"] for i in range(min(5, len(topics)))}
+            sid = _wa_send_template(phone, _TMPL_TOPICS_LIST, variables)
+        if not sid:
+            lines = [f"{i + 1}. {t['title']}" for i, t in enumerate(topics)]
+            sid = _wa_send_free_form(
+                phone,
+                "Here are 5 blog topics for your website:\n\n"
+                + "\n".join(lines)
+                + "\n\nReply with a number (1-5) to select your topic.",
+            )
+        if not sid:
+            wf_update(workflow_id, status="error")
+            logger.error("research_and_send_topics: topics-list send failed — WF %s", workflow_id)
+            return
 
-    topics = json.loads(raw)
-    if not isinstance(topics, list) or len(topics) != 5:
-        raise ValueError(f"Unexpected topics format from Gemini: {raw[:200]}")
-    return topics
+        wf_update(workflow_id, status="waiting_selection")
+        _wa_poll_delivery(sid, workflow_id)
+        logger.info("research_and_send_topics: WF %s ready — %d topics", workflow_id, len(topics))
+    except Exception as exc:
+        logger.error("research_and_send_topics failed — WF %s: %s", workflow_id, exc)
+        wf_update(workflow_id, status="error")
 
 
 # ── Blog generation + WhatsApp preview ───────────────────────────────────────
@@ -306,36 +318,262 @@ def generate_and_send_blog(
     eff_key    = api_key or _GEMINI_KEY
     eff_model  = gemini_model or _GEMINI_MODEL
 
+    # Plan-based feature gating is disabled for now — every client gets full
+    # access (podcast + carousel) regardless of plan value.
+    features = {"podcast": True, "carousel": True}
+
+    # The Topic Research Agent's rich card (primary_keyword, secondary_keywords,
+    # content_angle) for the selected topic — looked up by index rather than
+    # threaded through extra DB columns, since `topics` already stores the
+    # full cards and `selected_index` already tracks which one was picked.
+    topic_card: dict = {}
+    topics_list = wf.get("topics") or []
+    sel_idx     = wf.get("selected_index", -1)
+    if isinstance(topics_list, list) and 0 <= sel_idx < len(topics_list):
+        card = topics_list[sel_idx]
+        if isinstance(card, dict):
+            topic_card = card
+
+    seo_keywords = []
+    if topic_card.get("primary_keyword"):
+        seo_keywords.append(topic_card["primary_keyword"])
+    seo_keywords.extend(topic_card.get("secondary_keywords") or [])
+    content_angle = topic_card.get("content_angle", "")
+
+    try:
+        internal_links = list_recent_blog_posts(limit=8)
+    except Exception as exc:
+        logger.warning("generate_and_send_blog: internal-link lookup failed: %s", exc)
+        internal_links = []
+
     try:
         wf_update(workflow_id, status="generating")
 
         blog = run_content_generation(
-            topic        = topic,
-            keywords     = [],
-            website_name = website,
-            tone         = "professional",
-            api_key      = eff_key,
-            target_words = 800,
-            gemini_model = eff_model,
+            topic          = topic,
+            keywords       = seo_keywords,
+            website_name   = website,
+            tone           = "professional",
+            api_key        = eff_key,
+            target_words   = 800,
+            gemini_model   = eff_model,
+            content_angle  = content_angle,
+            internal_links = internal_links,
         )
 
-        wf_update(workflow_id, blog_json=blog, status="preview_sent")
+        # Cover image for the blog post — generated once here, uploaded to
+        # Zernio's temp media host for both the WhatsApp preview and the
+        # later Strapi publish (same reuse pattern as the carousel/podcast).
+        blog_cover_url = ""
+        try:
+            img_result = generate_social_image(
+                eff_key, "blog", topic,
+                post_text=blog.get("meta_description", ""), website_name=website,
+            )
+            if img_result and _ZERNIO_API_KEY:
+                b64, mime = img_result
+                import base64 as _b64
+                blog_cover_url = upload_media(
+                    _ZERNIO_API_KEY, _b64.b64decode(b64), f"{workflow_id}-cover.png", mime,
+                ) or ""
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: cover image generation failed: %s", exc)
+
+        # Adapt the blog into a LinkedIn post + carousel now, while Gemini is
+        # already configured — published later on WhatsApp approval (see
+        # main.py webhook). Both are best-effort: a failure here falls back
+        # to a caption-only publish rather than blocking the approval flow.
+        linkedin_post          = ""
+        linkedin_carousel_url  = ""
+        linkedin_carousel_title = ""
+        twitter_post           = ""
+        instagram_post         = ""
+        try:
+            genai.configure(api_key=eff_key)
+            li_model = genai.GenerativeModel(eff_model)
+            linkedin_post = generate_social_post(
+                li_model, "linkedin", topic,
+                blog.get("article_content", ""), website,
+            )
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: LinkedIn post generation failed: %s", exc)
+
+        # Twitter/Instagram — same generation call already used for LinkedIn,
+        # just unused platforms until now. Best-effort: a failure here just
+        # means that platform gets skipped at publish time, same as LinkedIn.
+        try:
+            twitter_post = generate_social_post(
+                li_model, "twitter_auto", topic, blog.get("article_content", ""), website,
+            )
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: Twitter post generation failed: %s", exc)
+        try:
+            instagram_post = generate_social_post(
+                li_model, "instagram", topic, blog.get("article_content", ""), website,
+            )
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: Instagram post generation failed: %s", exc)
+
+        # A dedicated square Instagram graphic — NOT the blog cover image.
+        # blog_cover_url is deliberately text-free (it's a background the
+        # website overlays its own title onto); reusing it for Instagram
+        # produced vague, generic-looking posts since Instagram needs the
+        # hook baked directly into the image itself.
+        instagram_image_url = ""
+        if instagram_post:
+            try:
+                ig_result = generate_social_image(
+                    eff_key, "instagram", topic,
+                    post_text=instagram_post, website_name=website,
+                )
+                if ig_result and _ZERNIO_API_KEY:
+                    ib64, imime = ig_result
+                    import base64 as _b64
+                    instagram_image_url = upload_media(
+                        _ZERNIO_API_KEY, _b64.b64decode(ib64), f"{workflow_id}-instagram.png", imime,
+                    ) or ""
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: Instagram image generation failed: %s", exc)
+
+        if features["carousel"]:
+            try:
+                slides = generate_slide_content(li_model, topic, blog.get("article_content", ""), website)
+                pdf_bytes = render_carousel_pdf(slides)
+                if pdf_bytes and _ZERNIO_API_KEY:
+                    linkedin_carousel_url = upload_media(
+                        _ZERNIO_API_KEY, pdf_bytes, f"{workflow_id}.pdf", "application/pdf",
+                    ) or ""
+                    linkedin_carousel_title = (blog.get("seo_title") or topic)[:200]
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: carousel generation failed: %s", exc)
+
+        # Generate a companion podcast episode from the same blog — script,
+        # then TTS audio. The audio is uploaded to Strapi's media library now
+        # (not waiting for approval) — Strapi accepts audio uploads (Zernio
+        # doesn't), and reusing the same uploaded file at publish time avoids
+        # a second upload. Its URL doubles as the WhatsApp preview media_url.
+        podcast_script_json     = ""
+        podcast_audio_url       = ""
+        podcast_audio_mime      = ""
+        podcast_audio_strapi_id = None
+        podcast_cover_strapi_id = None
+        podcast_status          = "skipped"
+        if features["podcast"]:
+            try:
+                script = generate_podcast_script(
+                    li_model, topic, website, duration_minutes=10,  # matches the Podcast tab's "Standard" default
+                    blog_content=blog.get("article_content", ""),
+                )
+                audio_result = generate_audio(script_to_speech_text(script), eff_key)
+                if audio_result:
+                    import base64 as _b64
+                    audio_bytes = _b64.b64decode(audio_result["audio"])
+                    mime = "audio/wav" if audio_result["format"] == "wav" else "audio/mpeg"
+                    ext  = "wav" if audio_result["format"] == "wav" else "mp3"
+                    media = strapi_upload_media(audio_bytes, f"{workflow_id}.{ext}", mime)
+                    if media:
+                        podcast_script_json     = json.dumps(script)
+                        podcast_audio_url       = media["url"]
+                        podcast_audio_mime      = mime
+                        podcast_audio_strapi_id = media["id"]
+                        podcast_status          = "ready"
+
+                        try:
+                            cover_result = generate_social_image(
+                                eff_key, "podcast", topic,
+                                post_text=script.get("episode_description", ""), website_name=website,
+                            )
+                            if cover_result:
+                                cb64, cmime = cover_result
+                                cover_media = strapi_upload_media(
+                                    _b64.b64decode(cb64), f"{workflow_id}-podcast-cover.png", cmime,
+                                )
+                                if cover_media:
+                                    podcast_cover_strapi_id = cover_media["id"]
+                        except Exception as cover_exc:
+                            logger.warning("generate_and_send_blog: podcast cover generation failed: %s", cover_exc)
+                    else:
+                        podcast_status = "error"
+                else:
+                    podcast_status = "error"
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: podcast generation failed: %s", exc)
+                podcast_status = "error"
+
+        wf_update(
+            workflow_id,
+            blog_json                 = blog,
+            blog_cover_url             = blog_cover_url,
+            linkedin_post              = linkedin_post,
+            linkedin_carousel_url      = linkedin_carousel_url,
+            linkedin_carousel_title    = linkedin_carousel_title,
+            twitter_post               = twitter_post,
+            instagram_post             = instagram_post,
+            instagram_image_url        = instagram_image_url,
+            podcast_script             = podcast_script_json,
+            podcast_audio_path         = podcast_audio_url,
+            podcast_audio_mime         = podcast_audio_mime,
+            podcast_audio_strapi_id    = podcast_audio_strapi_id,
+            podcast_cover_strapi_id    = podcast_cover_strapi_id,
+            podcast_generation_status  = podcast_status,
+            status                     = "preview_sent",
+        )
 
         seo_title = blog.get("seo_title", topic)
         meta_desc = blog.get("meta_description", "")
         excerpt   = (blog.get("article_content") or "")[:400]
+
+        if blog_cover_url:
+            _wa_send_free_form(phone, "🖼️ Blog cover image", media_url=blog_cover_url)
 
         preview = (
             f"✦ *Blog Preview*\n\n"
             f"*{seo_title}*\n\n"
             f"_{meta_desc}_\n\n"
             f"{excerpt}...\n\n"
+            f"Ref: #{workflow_id}"
+        )
+        _wa_send_free_form(phone, preview)
+
+        # LinkedIn caption preview — so the reviewer sees exactly what will
+        # be published, not just the blog article itself.
+        if linkedin_post:
+            _wa_send_free_form(phone, f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}")
+
+        if twitter_post:
+            _wa_send_free_form(phone, f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}")
+
+        if instagram_post:
+            _wa_send_free_form(
+                phone, f"📸 *Instagram Post Preview*\n\n{instagram_post}",
+                media_url=instagram_image_url,
+            )
+
+        # Carousel preview — sent as an actual WhatsApp media message using
+        # the same public Zernio-hosted PDF URL that will be published later.
+        if linkedin_carousel_url:
+            _wa_send_free_form(
+                phone,
+                "📎 Carousel preview attached — open to swipe through the slides.",
+                media_url=linkedin_carousel_url,
+            )
+
+        # Podcast preview — the generated episode audio, sent as a WhatsApp
+        # voice/audio message using the same URL that will be republished to
+        # the website's CMS at approval time.
+        if podcast_audio_url:
+            _wa_send_free_form(
+                phone,
+                "🎙️ Podcast preview attached — companion episode generated from this blog.",
+                media_url=podcast_audio_url,
+            )
+
+        decision_prompt = (
             f"Reply *APPROVE* to publish\n"
             f"Reply *REJECT <reason>* to decline\n\n"
             f"Ref: #{workflow_id}"
         )
-
-        sid = _wa_send_free_form(phone, preview)
+        sid = _wa_send_free_form(phone, decision_prompt)
         if sid:
             _wa_poll_delivery(sid, workflow_id)
             wf_update(workflow_id, status="waiting_approval")
@@ -346,6 +584,401 @@ def generate_and_send_blog(
     except Exception as exc:
         logger.error("generate_and_send_blog WF %s: %s", workflow_id, exc)
         wf_update(workflow_id, status="error")
+
+
+def publish_workflow_to_linkedin(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's LinkedIn post — to the connected company
+    page if one is selected, otherwise directly to the connected personal
+    LinkedIn profile (organization_urn is optional for Zernio's publish API;
+    a company page is a nice-to-have, not a hard requirement, since not every
+    business has one set up).
+    Called from the webhook handler in main.py right after a WhatsApp APPROVE.
+    Never raises — returns {"success": bool, "error": str} for the caller to
+    relay back to the user over WhatsApp.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    post_text = wf.get("linkedin_post", "")
+    if not post_text:
+        return {"success": False, "error": "no LinkedIn post was generated for this blog"}
+
+    clerk_user_id = wf.get("clerk_user_id", "")
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    if not zr_profile or not zr_profile.get("account_id"):
+        return {"success": False, "error": "LinkedIn account not connected"}
+
+    if not _ZERNIO_API_KEY:
+        return {"success": False, "error": "Zernio not configured"}
+
+    result = _zernio_publish(
+        _ZERNIO_API_KEY, zr_profile["account_id"], zr_profile["organization_urn"], post_text,
+        document_url   = wf.get("linkedin_carousel_url", ""),
+        document_title = wf.get("linkedin_carousel_title", ""),
+    )
+    if result.get("success"):
+        wf_update(workflow_id, linkedin_urn=result.get("post_id", ""))
+    return result
+
+
+def publish_workflow_to_twitter(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's tweet, if a Twitter account is connected.
+    Never raises — returns {"success": bool, "error": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    post_text = wf.get("twitter_post", "")
+    if not post_text:
+        return {"success": False, "error": "no Twitter post was generated for this blog"}
+
+    clerk_user_id = wf.get("clerk_user_id", "")
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    if not zr_profile or not zr_profile.get("twitter_account_id"):
+        return {"success": False, "error": "Twitter not connected"}
+    if not _ZERNIO_API_KEY:
+        return {"success": False, "error": "Zernio not configured"}
+
+    from zernio_service import publish_post as _zernio_publish_post
+    return _zernio_publish_post(_ZERNIO_API_KEY, "twitter", zr_profile["twitter_account_id"], post_text)
+
+
+def publish_workflow_to_instagram(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's Instagram caption, if an Instagram account
+    is connected. Instagram requires media on every post — uses the dedicated
+    square Instagram graphic (bold headline baked in, designed as a
+    standalone post) generated alongside the caption, falling back to the
+    blog cover image only if that generation failed for some reason.
+    Never raises — returns {"success": bool, "error": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    post_text = wf.get("instagram_post", "")
+    if not post_text:
+        return {"success": False, "error": "no Instagram caption was generated for this blog"}
+    image_url = wf.get("instagram_image_url") or wf.get("blog_cover_url", "")
+    if not image_url:
+        return {"success": False, "error": "no cover image available — Instagram requires media"}
+
+    clerk_user_id = wf.get("clerk_user_id", "")
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    if not zr_profile or not zr_profile.get("instagram_account_id"):
+        return {"success": False, "error": "Instagram not connected"}
+    if not _ZERNIO_API_KEY:
+        return {"success": False, "error": "Zernio not configured"}
+
+    from zernio_service import publish_post as _zernio_publish_post
+    return _zernio_publish_post(
+        _ZERNIO_API_KEY, "instagram", zr_profile["instagram_account_id"], post_text,
+        image_url=image_url,
+    )
+
+
+def publish_workflow_blog_to_strapi(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's blog to the client website's Strapi CMS.
+    Never raises — returns {"success": bool, "error"/"id": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    blog = wf.get("blog_json") or {}
+    article_content = blog.get("article_content", "")
+    if not article_content:
+        return {"success": False, "error": "no blog content generated for this workflow"}
+
+    cover_bytes = None
+    if wf.get("blog_cover_url"):
+        try:
+            cover_resp = _req.get(wf["blog_cover_url"], timeout=30)
+            cover_resp.raise_for_status()
+            cover_bytes = cover_resp.content
+        except Exception as exc:
+            logger.warning("publish_workflow_blog_to_strapi: cover fetch failed: %s", exc)
+
+    result = publish_blog_to_strapi(
+        title              = blog.get("seo_title") or wf.get("selected_topic", ""),
+        article_content_md = article_content,
+        excerpt            = blog.get("meta_description", ""),
+        website_name       = wf.get("website_name", ""),
+        cover_bytes        = cover_bytes,
+    )
+    if result.get("ok"):
+        wf_update(workflow_id, strapi_blog_id=result.get("strapi_document_id", ""))
+        return {"success": True, "id": result.get("strapi_document_id", "")}
+    return {"success": False, "error": result.get("error", "unknown error")}
+
+
+def publish_workflow_podcast_to_strapi(workflow_id: str) -> dict:
+    """
+    Publish the approved workflow's podcast to the client website's Strapi
+    CMS, reusing the audio file already uploaded to Strapi at generation
+    time (see generate_and_send_blog) instead of uploading it again.
+    Never raises — returns {"success": bool, "error"/"id": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+    if wf.get("podcast_generation_status") != "ready" or not wf.get("podcast_audio_strapi_id"):
+        return {"success": False, "error": "no podcast was generated for this workflow"}
+
+    script = {}
+    try:
+        script = json.loads(wf.get("podcast_script") or "{}")
+    except Exception:
+        pass
+
+    result = publish_podcast_to_strapi(
+        title          = script.get("episode_title") or wf.get("selected_topic", ""),
+        description    = script.get("episode_description", ""),
+        duration       = script.get("duration_estimate", ""),
+        audio_media_id = wf.get("podcast_audio_strapi_id"),
+        cover_media_id = wf.get("podcast_cover_strapi_id"),
+        website_name   = wf.get("website_name", ""),
+    )
+    if result.get("ok"):
+        wf_update(workflow_id, strapi_podcast_id=result.get("strapi_document_id", ""))
+        return {"success": True, "id": result.get("strapi_document_id", "")}
+    return {"success": False, "error": result.get("error", "unknown error")}
+
+
+def _estimate_read_time(text: str) -> str:
+    words = len((text or "").split())
+    minutes = max(1, round(words / 200))
+    return f"{minutes} min read"
+
+
+def publish_workflow_to_public_api(workflow_id: str) -> dict:
+    """
+    Write the approved workflow's blog (and podcast, if generated) into the
+    shared published_content table — this is what every client's own website
+    fetch() and the embed widget (static/embed.js) read from. Unconditional
+    for ALL clients (unlike the Strapi path below, which stays gated to the
+    one primary client's own CMS) — this is the multi-tenant replacement for
+    "connect your own website — coming soon".
+    Never raises — returns {"success": bool, "blog": ..., "podcast": ...}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+    clerk_user_id = wf.get("clerk_user_id", "")
+    if not clerk_user_id:
+        return {"success": False, "error": "workflow has no owning client"}
+
+    blog = wf.get("blog_json") or {}
+    results: dict = {"blog": None, "podcast": None}
+
+    article_md = blog.get("article_content", "")
+    if article_md:
+        try:
+            content_html = _markdown.markdown(article_md, extensions=["extra"])
+            rec = db_upsert_published_content(
+                clerk_user_id, "blog",
+                blog.get("seo_title") or wf.get("selected_topic", ""),
+                workflow_id=workflow_id,
+                excerpt=blog.get("meta_description", ""),
+                content_html=content_html,
+                cover_image_url=wf.get("blog_cover_url", ""),
+                read_time=_estimate_read_time(article_md),
+                author=wf.get("website_name", ""),
+            )
+            results["blog"] = {"success": bool(rec)}
+        except Exception as exc:
+            logger.warning("publish_workflow_to_public_api: blog failed — WF %s: %s", workflow_id, exc)
+            results["blog"] = {"success": False, "error": str(exc)}
+
+    if wf.get("podcast_generation_status") == "ready":
+        script = {}
+        try:
+            script = json.loads(wf.get("podcast_script") or "{}")
+        except Exception:
+            pass
+        try:
+            rec = db_upsert_published_content(
+                clerk_user_id, "podcast",
+                script.get("episode_title") or wf.get("selected_topic", ""),
+                workflow_id=workflow_id,
+                excerpt=script.get("episode_description", ""),
+                cover_image_url=wf.get("blog_cover_url", ""),
+                audio_url=wf.get("podcast_audio_path", ""),
+                duration=script.get("duration_estimate", ""),
+                author=wf.get("website_name", ""),
+            )
+            results["podcast"] = {"success": bool(rec)}
+        except Exception as exc:
+            logger.warning("publish_workflow_to_public_api: podcast failed — WF %s: %s", workflow_id, exc)
+            results["podcast"] = {"success": False, "error": str(exc)}
+
+    return {"success": True, **results}
+
+
+def notify_publish_results(workflow_id: str, phone: str) -> None:
+    """
+    Background task: publish the approved workflow everywhere it's configured
+    to go — LinkedIn company page (Zernio), the shared multi-tenant public
+    content API (every client), and additionally the primary client's own
+    Strapi CMS — then send one consolidated WhatsApp summary. Runs after the
+    immediate "Blog approved!" reply so the webhook itself stays fast.
+    """
+    wf = wf_get(workflow_id) or {}
+    clerk_user_id = wf.get("clerk_user_id", "")
+
+    # The primary client also gets a direct Strapi publish to their own
+    # existing website (strapi_service.py points at ONE hardcoded CMS) — this
+    # stays exactly as before, additive. Every client (including primary) now
+    # also gets written into the shared published_content table, which is
+    # what their own site's fetch()/the embed widget reads from — this is
+    # the multi-tenant replacement for the old "coming soon" placeholder.
+    is_primary = bool(clerk_user_id) and clerk_user_id == os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
+
+    li_result = publish_workflow_to_linkedin(workflow_id)
+    public_api_result = publish_workflow_to_public_api(workflow_id)
+    strapi_blog_result = publish_workflow_blog_to_strapi(workflow_id) if is_primary else None
+    blog_result = strapi_blog_result if is_primary else (public_api_result.get("blog") or {"success": False, "error": "not generated"})
+
+    podcast_result = None
+    if wf.get("podcast_generation_status") == "ready":
+        strapi_podcast_result = publish_workflow_podcast_to_strapi(workflow_id) if is_primary else None
+        podcast_result = strapi_podcast_result if is_primary else (public_api_result.get("podcast") or {"success": False, "error": "not generated"})
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    twitter_result   = publish_workflow_to_twitter(workflow_id)   if zr_profile and zr_profile.get("twitter_account_id")   else None
+    instagram_result = publish_workflow_to_instagram(workflow_id) if zr_profile and zr_profile.get("instagram_account_id") else None
+
+    def _line(label: str, result: dict) -> str:
+        return f"{label}: " + ("✅ Published" if result.get("success") else f"❌ {result.get('error', 'failed')}")
+
+    lines = [
+        "📣 *Publish results*",
+        _line("🔗 LinkedIn", li_result),
+        _line("🌐 Blog (website)", blog_result),
+    ]
+    if podcast_result is not None:
+        lines.append(_line("🎙️ Podcast (website)", podcast_result))
+    if twitter_result is not None:
+        lines.append(_line("🐦 Twitter/X", twitter_result))
+    if instagram_result is not None:
+        lines.append(_line("📸 Instagram", instagram_result))
+
+    _wa_send_free_form(phone, "\n".join(lines))
+
+    # ── Ad campaign proposal ──────────────────────────────────────────────────
+    # Best-effort and strictly propose-only: nothing here ever calls
+    # zernio_service.create_ad() — that only happens after an explicit
+    # APPROVE AD reply (main.py's webhook), which re-validates budget against
+    # max_ad_budget_daily independently of what's proposed here. Skipped
+    # entirely if the client has no connected ad accounts, no budget ceiling
+    # set, or already has a pending proposal on this number (same "one
+    # pending item per phone" invariant as the workflow-approval fix).
+    try:
+        ad_accounts = db_get_ad_accounts(clerk_user_id) if clerk_user_id else []
+        if ad_accounts and not db_find_pending_by_phone(phone):
+            from business_profiles_db import db_get_business_profile
+            profile = db_get_business_profile(clerk_user_id) or {}
+            max_budget = profile.get("max_ad_budget_daily", 0)
+            if max_budget and max_budget > 0:
+                proposal = propose_ad_campaign(
+                    workflow=wf,
+                    niche_json=profile.get("niche_json", {}),
+                    audience_json=profile.get("audience_json", {}),
+                    business_name=profile.get("business_name") or wf.get("website_name", ""),
+                    max_daily_budget=max_budget,
+                    connected_platforms=[a["platform"] for a in ad_accounts],
+                    api_key=_GEMINI_KEY,
+                )
+                if proposal:
+                    campaign = db_create_ad_campaign(
+                        clerk_user_id=clerk_user_id,
+                        workflow_id=workflow_id,
+                        phone=phone,
+                        platform=proposal["platform"],
+                        name=proposal["name"],
+                        goal=proposal["goal"],
+                        budget_amount=proposal["budget"]["amount"],
+                        budget_type=proposal["budget"]["type"],
+                        schedule_start=proposal["schedule"]["startDate"],
+                        schedule_end=proposal["schedule"]["endDate"],
+                        creative=proposal["creative"],
+                        targeting=proposal["targeting"],
+                        summary=proposal["summary"],
+                    )
+                    if campaign:
+                        ad_msg = (
+                            f"📈 *Want to boost this as an ad?*\n\n"
+                            f"{proposal['summary']}\n\n"
+                            f"Platform: {proposal['platform']}\n"
+                            f"Budget: ₹{proposal['budget']['amount']}/day, "
+                            f"{proposal['schedule']['startDate']} to {proposal['schedule']['endDate']}\n\n"
+                            f"Reply *APPROVE AD* to launch, *SET BUDGET <amount>* to adjust, "
+                            f"or *REJECT AD* to skip.\n\nRef: #{campaign['id']}"
+                        )
+                        _wa_send_free_form(phone, ad_msg)
+    except Exception as exc:
+        logger.warning("ad campaign proposal failed — WF %s: %s", workflow_id, exc)
+
+
+# ── Analytics/Results Agent (publish-history digest) ─────────────────────────
+def send_performance_digest(phone: str, days: int = 7) -> bool:
+    """
+    Summarise what actually got produced/published for this client recently
+    and send it over WhatsApp.
+
+    Honesty note: this reports what we can actually see today — pipeline runs,
+    what was published where, and which topics/angles were used. It does NOT
+    report engagement numbers (views, likes, shares) — that requires two
+    integrations this repo doesn't have yet: (1) Zernio's post-insights API
+    (their OAuth scopes already request instagram_business_manage_insights,
+    but no client method exists yet to call it — see zernio_service.py),
+    and (2) page-view tracking on the client's own website (none exists in
+    divyaNetraAi_website today). Wiring either in is straightforward once
+    API access/credentials for them are available — this digest is built so
+    real engagement lines can be added next to the counts below without
+    restructuring it.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    recs = wf_get_recent_by_phone(phone, limit=20)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    recent = []
+    for r in recs:
+        try:
+            created = datetime.fromisoformat(r["created_at"])
+        except Exception:
+            continue
+        if created >= cutoff:
+            recent.append(r)
+
+    if not recent:
+        return False
+
+    approved = [r for r in recent if r["status"] == "approved"]
+    published_blogs    = [r for r in approved if r.get("strapi_blog_id")]
+    published_podcasts = [r for r in approved if r.get("strapi_podcast_id")]
+    published_linkedin = [r for r in approved if r.get("linkedin_urn")]
+
+    lines = [
+        f"📊 *Your last {days} days on Podgen*",
+        f"",
+        f"Pipeline runs: {len(recent)}  |  Approved & published: {len(approved)}",
+        f"🌐 Blog posts live: {len(published_blogs)}",
+        f"🎙️ Podcast episodes live: {len(published_podcasts)}",
+        f"🔗 LinkedIn posts: {len(published_linkedin)}",
+    ]
+    if approved:
+        lines.append("")
+        lines.append("Recent topics:")
+        for r in approved[:5]:
+            lines.append(f"  • {r.get('selected_topic') or '(untitled)'}")
+
+    _wa_send_free_form(phone, "\n".join(lines))
+    return True
 
 
 # ── Router factory ────────────────────────────────────────────────────────────
@@ -387,7 +1020,46 @@ def create_router(verify_session: Callable) -> APIRouter:
                 detail="TWILIO_TEMPLATE_TOPIC_SID not configured. Add the consent-ping template SID to .env"
             )
 
-        phone        = _normalize_phone(req.user_phone)
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+        if not zr_profile or not zr_profile.get("account_id"):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Connect a LinkedIn account first — "
+                    "use the LinkedIn card above. A company page is optional; "
+                    "posts publish to your personal profile if none is selected."
+                ),
+            )
+
+        raw_phone = req.user_phone.strip()
+        if not raw_phone:
+            from business_profiles_db import db_get_business_profile
+            profile   = db_get_business_profile(clerk_user_id) or {}
+            raw_phone = profile.get("whatsapp_phone", "")
+        if not raw_phone:
+            raise HTTPException(
+                status_code=400,
+                detail="No WhatsApp number on file — finish onboarding or pass user_phone explicitly.",
+            )
+        phone        = _normalize_phone(raw_phone)
+
+        # Only one active (non-terminal) workflow per phone number can exist
+        # at a time — incoming WhatsApp replies are matched to a workflow by
+        # phone number alone (wf_find_active_by_phone), so starting a second
+        # pipeline on the same number before the first finishes causes every
+        # subsequent reply to silently resolve to the wrong conversation.
+        existing = wf_find_active_by_phone(phone)
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"This WhatsApp number already has an active pipeline in progress "
+                    f"(#{existing['id']}, status: {existing['status']}). "
+                    f"Finish or reject it on WhatsApp before starting a new one."
+                ),
+            )
+
         url          = req.url.strip()
         website_name = (req.website_name or session.get("website_name", "")).strip()
         api_key      = session.get("api_key", "") or _GEMINI_KEY
@@ -402,24 +1074,18 @@ def create_router(verify_session: Callable) -> APIRouter:
         # Scrape the URL
         page = _scrape_url(url)
 
-        # Generate 5 topics from page content
-        try:
-            topics = _generate_topics(
-                page_title   = page["title"],
-                page_summary = page["summary"],
-                headings     = page["headings"],
-                website_name = website_name,
-                api_key      = api_key,
-                gemini_model = gemini_model,
-            )
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Topic generation failed: {exc}")
+        # Prefer a real brand name (scraped page title) over whatever's
+        # configured in Setup if that looks like a raw URL — otherwise it
+        # leaks verbatim into Gemini's output as "...for https://...".
+        website_name = _clean_brand_name(website_name, page.get("title", ""), url)
 
-        # Create workflow record
+        # Create workflow record immediately, generate topics as a background
+        # task so the HTTP request returns right away.
         workflow_id = wf_create(
-            user_phone   = phone,
-            url          = url,
-            website_name = website_name,
+            user_phone    = phone,
+            url           = url,
+            website_name  = website_name,
+            clerk_user_id = clerk_user_id,
         )
         if not workflow_id:
             raise HTTPException(status_code=500, detail="Failed to create workflow record.")
@@ -428,26 +1094,20 @@ def create_router(verify_session: Callable) -> APIRouter:
             workflow_id,
             page_title   = page["title"],
             page_summary = page["summary"],
-            topics       = topics,
-            status       = "session_pending",
+            status       = "researching_topics",
         )
 
-        # Send consent-ping template (bypasses 24h session restriction)
-        sid = _wa_send_template(phone, _TMPL_TOPIC_SID)
-        if not sid:
-            wf_update(workflow_id, status="error")
-            raise HTTPException(
-                status_code=502,
-                detail="Failed to send WhatsApp consent template. Check Twilio config and template SID."
-            )
-        _wa_poll_delivery(sid, workflow_id)
+        background_tasks.add_task(
+            research_and_send_topics,
+            workflow_id, website_name, phone, api_key, gemini_model, page["summary"],
+        )
 
         logger.info("WA pipeline started — WF %s phone %s url %s", workflow_id, phone, url)
         return {
             "success":     True,
             "workflow_id": workflow_id,
-            "status":      "session_pending",
-            "topics":      topics,
+            "status":      "researching_topics",
+            "topics":      [],
             "page_title":  page["title"],
         }
 
@@ -461,5 +1121,24 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not wf:
             raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found.")
         return wf
+
+    @router.post("/api/workflow/digest")
+    async def send_digest(
+        user_phone: str,
+        days: int = 7,
+        session: dict = Depends(verify_session),
+    ):
+        """
+        Manually trigger the Analytics/Results Agent's performance digest over
+        WhatsApp for a given phone number. No automatic scheduler exists yet —
+        call this from an external cron, or wire one up (e.g. APScheduler) once
+        real engagement-metric sources (Zernio insights, website page views)
+        are also available to make the digest richer than publish counts.
+        """
+        phone = _normalize_phone(user_phone)
+        sent = send_performance_digest(phone, days=days)
+        if not sent:
+            raise HTTPException(status_code=404, detail=f"No pipeline activity for {phone} in the last {days} days.")
+        return {"success": True}
 
     return router

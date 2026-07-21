@@ -1,0 +1,226 @@
+"""
+Business Profiles DB — ORM model and CRUD helpers for the business_profiles
+table: one row per Clerk user, holding their onboarded business profile,
+chosen plan/cadence, and the scheduler's next-run bookkeeping.
+
+Follows the established pattern of zernio_db.py: importing Base from
+database.py registers BusinessProfile with the shared metadata so
+Base.metadata.create_all() in init_db() creates the table automatically
+when business_routes.py is imported by main.py.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Optional
+
+from database import DB_AVAILABLE, get_db
+
+logger = logging.getLogger("contentai.business_profiles_db")
+
+PLAN_CADENCE = {"starter": "weekly", "growth": "daily", "pro": "daily"}
+
+# ── ORM model ─────────────────────────────────────────────────────────────────
+
+if DB_AVAILABLE:
+    from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text
+    from sqlalchemy.dialects.postgresql import JSONB
+    from database import Base  # type: ignore[attr-defined]
+
+    class BusinessProfile(Base):
+        """Onboarded business profile + plan/cadence, keyed by Clerk user ID."""
+        __tablename__ = "business_profiles"
+
+        clerk_user_id       = Column(String(128), primary_key=True)
+        website_url         = Column(Text, default="")
+        business_name       = Column(String(255), default="")
+        public_slug         = Column(String(80), unique=True, index=True, nullable=True)  # public content-API path segment, immutable once assigned
+        niche_summary       = Column(Text, default="")        # synthesized, used as prompt context
+        niche_json          = Column(JSONB, default=dict)      # raw NicheAnalyzerAgent output
+        audience_json       = Column(JSONB, default=dict)      # raw AudienceProfilerAgent output
+        onboarding_mode     = Column(String(20), default="")   # "scraped" | "manual"
+        whatsapp_phone      = Column(String(30), default="")   # +NNNNNNNNNN
+        plan                = Column(String(20), default="")   # "starter" | "growth" | "pro"
+        cadence             = Column(String(10), default="")   # "weekly" | "daily"
+        timezone            = Column(String(50), default="Asia/Kolkata")
+        run_hour_local      = Column(Integer, default=8)
+        anchor_weekday      = Column(Integer, default=0)       # 0=Monday, keeps weekly cadence on the same day
+        onboarding_complete = Column(Boolean, default=False)
+        last_run_at         = Column(DateTime(timezone=True), nullable=True)
+        next_run_at         = Column(DateTime(timezone=True), nullable=True)
+        max_ad_budget_daily = Column(Numeric(10, 2), nullable=True)  # hard ceiling enforced in code, not just prompted — see ads_agent_service.py
+        created_at          = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+        updated_at          = Column(
+            DateTime(timezone=True),
+            default=lambda: datetime.now(timezone.utc),
+        )
+
+
+# ── Internal helper ───────────────────────────────────────────────────────────
+
+def _bp_to_dict(rec) -> dict:
+    return {
+        "clerk_user_id":       rec.clerk_user_id,
+        "website_url":         rec.website_url or "",
+        "business_name":       rec.business_name or "",
+        "public_slug":         rec.public_slug or "",
+        "niche_summary":       rec.niche_summary or "",
+        "niche_json":          rec.niche_json or {},
+        "audience_json":       rec.audience_json or {},
+        "onboarding_mode":     rec.onboarding_mode or "",
+        "whatsapp_phone":      rec.whatsapp_phone or "",
+        "plan":                rec.plan or "",
+        "cadence":             rec.cadence or "",
+        "timezone":            rec.timezone or "Asia/Kolkata",
+        "run_hour_local":      rec.run_hour_local if rec.run_hour_local is not None else 8,
+        "anchor_weekday":      rec.anchor_weekday if rec.anchor_weekday is not None else 0,
+        "onboarding_complete": bool(rec.onboarding_complete),
+        "last_run_at":         rec.last_run_at.isoformat() if rec.last_run_at else "",
+        "next_run_at":         rec.next_run_at.isoformat() if rec.next_run_at else "",
+        "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
+        "created_at":          rec.created_at.isoformat() if rec.created_at else "",
+        "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
+    }
+
+
+# ── CRUD helpers ──────────────────────────────────────────────────────────────
+
+def db_get_business_profile(clerk_user_id: str) -> Optional[dict]:
+    if not DB_AVAILABLE or not clerk_user_id:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id).first()
+            return _bp_to_dict(rec) if rec else None
+    except Exception as exc:
+        logger.error("db_get_business_profile(%s): %s", clerk_user_id, exc)
+        return None
+
+
+def db_upsert_business_profile(clerk_user_id: str, **fields) -> bool:
+    if not DB_AVAILABLE or not clerk_user_id:
+        return False
+    try:
+        with get_db() as db:
+            if db is None:
+                return False
+            rec = db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id).first()
+            if rec is None:
+                rec = BusinessProfile(clerk_user_id=clerk_user_id)
+                db.add(rec)
+            for field, value in fields.items():
+                if hasattr(rec, field):
+                    setattr(rec, field, value)
+            rec.updated_at = datetime.now(timezone.utc)
+        return True
+    except Exception as exc:
+        logger.error("db_upsert_business_profile(%s): %s", clerk_user_id, exc)
+        return False
+
+
+def db_find_due_profiles(now_utc: datetime) -> list:
+    """Return onboarded profiles whose next_run_at has arrived — the scheduler's core query."""
+    if not DB_AVAILABLE:
+        return []
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(BusinessProfile)
+                .filter(
+                    BusinessProfile.onboarding_complete.is_(True),
+                    BusinessProfile.next_run_at.isnot(None),
+                    BusinessProfile.next_run_at <= now_utc,
+                )
+                .all()
+            )
+            return [_bp_to_dict(r) for r in recs]
+    except Exception as exc:
+        logger.error("db_find_due_profiles: %s", exc)
+        return []
+
+
+def _slugify_business_name(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return slug[:60] or "client"
+
+
+def db_generate_unique_public_slug(clerk_user_id: str, business_name: str) -> str:
+    """
+    Derive a URL-safe, globally-unique public_slug from business_name —
+    appends -2, -3, ... on collision with a DIFFERENT client's slug.
+    Idempotent: if this client already has one, returns it unchanged (slugs
+    are immutable once assigned — they get baked into a client's live site
+    code or embed snippet, so silently changing one would break it).
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return _slugify_business_name(business_name)
+    existing = db_get_business_profile(clerk_user_id)
+    if existing and existing.get("public_slug"):
+        return existing["public_slug"]
+    base = _slugify_business_name(business_name)
+    try:
+        with get_db() as db:
+            if db is None:
+                return base
+            candidate, n = base, 1
+            while db.query(BusinessProfile).filter(
+                BusinessProfile.public_slug == candidate,
+                BusinessProfile.clerk_user_id != clerk_user_id,
+            ).first():
+                n += 1
+                candidate = f"{base}-{n}"
+            return candidate
+    except Exception as exc:
+        logger.error("db_generate_unique_public_slug(%s): %s", clerk_user_id, exc)
+        return base
+
+
+def db_get_business_profile_by_public_slug(public_slug: str) -> Optional[dict]:
+    """Reverse lookup used by public_content_routes.py to resolve a client from its public URL slug."""
+    if not DB_AVAILABLE or not public_slug:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.query(BusinessProfile).filter_by(public_slug=public_slug).first()
+            return _bp_to_dict(rec) if rec else None
+    except Exception as exc:
+        logger.error("db_get_business_profile_by_public_slug(%s): %s", public_slug, exc)
+        return None
+
+
+def db_list_all_business_profiles() -> list:
+    """Admin-only listing of every client's business profile, newest first."""
+    if not DB_AVAILABLE:
+        return []
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = db.query(BusinessProfile).order_by(BusinessProfile.created_at.desc()).all()
+            return [_bp_to_dict(r) for r in recs]
+    except Exception as exc:
+        logger.error("db_list_all_business_profiles: %s", exc)
+        return []
+
+
+# ── Table initialisation (safety net) ────────────────────────────────────────
+
+def init_business_profile_tables() -> None:
+    if not DB_AVAILABLE:
+        return
+    try:
+        from database import engine  # type: ignore[attr-defined]
+        BusinessProfile.__table__.create(bind=engine, checkfirst=True)
+        logger.info("business_profiles table verified / created.")
+    except Exception as exc:
+        logger.error("init_business_profile_tables: %s", exc)

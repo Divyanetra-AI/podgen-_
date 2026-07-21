@@ -27,8 +27,24 @@ def _strip_fences(text: str) -> str:
 
 
 def _safe_parse(text: str, fallback: Union[dict, list]) -> Union[dict, list]:
+    cleaned = _strip_fences(text)
     try:
-        return json.loads(_strip_fences(text))
+        return json.loads(cleaned)
+    except Exception:
+        pass
+    # Bracket-salvage fallback — grounded/search-tool responses are more prone
+    # to wrapping the JSON in extra prose despite "ONLY raw JSON" instructions.
+    for open_ch, close_ch in (("{", "}"), ("[", "]")):
+        start = cleaned.find(open_ch)
+        end   = cleaned.rfind(close_ch)
+        if start != -1 and end != -1 and end > start:
+            try:
+                return json.loads(cleaned[start:end + 1])
+            except Exception:
+                continue
+    try:
+        from json_repair import repair_json
+        return json.loads(repair_json(cleaned))
     except Exception as exc:
         logger.warning("JSON parse failed (%s) | raw snippet: %.200s", exc, text)
         return fallback

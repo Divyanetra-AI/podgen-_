@@ -1,0 +1,201 @@
+"""
+Scheduler Service — automated per-client pipeline runs on their plan's
+cadence (weekly/daily), triggered at their onboarded local time (default
+8am Asia/Kolkata).
+
+Started from main.py's startup_event() via a thread-based APScheduler
+BackgroundScheduler (matches the existing sync-SQLAlchemy / plain-daemon-
+thread style already used elsewhere in this codebase, e.g.
+whatsapp_workflow_routes.py's _wa_poll_delivery() — no asyncio).
+
+The scheduler triggers content GENERATION and the WhatsApp preview only —
+it reuses research_and_send_topics() exactly as the manual "Analyse & Start
+Pipeline" button does, so the existing APPROVE/REJECT gate in the webhook
+state machine (main.py) still applies before anything publishes. No blind
+auto-publish.
+
+No imports from main.py — main.py imports this module, not the reverse.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from ad_campaigns_db import db_list_all_live_campaigns, db_update_ad_campaign
+from ads_agent_service import summarize_campaign_performance
+from business_profiles_db import db_find_due_profiles, db_upsert_business_profile
+from web_utils import _clean_brand_name, _scrape_url
+from whatsapp_workflow_db import wf_create, wf_find_active_by_phone, wf_update
+from whatsapp_workflow_routes import _wa_send_free_form, research_and_send_topics
+from zernio_db import db_get_zernio_profile
+from zernio_service import list_ads
+
+logger = logging.getLogger("contentai.scheduler_service")
+
+
+def compute_next_run(profile: dict, after: datetime) -> datetime:
+    """
+    Timezone-aware cadence math: next run is `run_hour_local` on the client's
+    timezone, advanced to tomorrow if today's slot has passed, and for
+    "weekly" cadence advanced further to the client's anchor_weekday so the
+    day-of-week stays stable rather than drifting.
+    """
+    tz = ZoneInfo(profile.get("timezone") or "Asia/Kolkata")
+    after_local = after.astimezone(tz)
+    target = after_local.replace(
+        hour=profile.get("run_hour_local", 8), minute=0, second=0, microsecond=0,
+    )
+    if target <= after_local:
+        target += timedelta(days=1)
+    if profile.get("cadence") == "weekly":
+        anchor = profile.get("anchor_weekday", target.weekday())
+        while target.weekday() != anchor:
+            target += timedelta(days=1)
+    return target.astimezone(timezone.utc)
+
+
+def _trigger_pipeline_for_profile(profile: dict) -> None:
+    """
+    Reuses the exact same building blocks the manual "Analyse & Start
+    Pipeline" button uses (wf_create/wf_update/research_and_send_topics) —
+    both already take plain arguments, no FastAPI Request/Depends coupling,
+    so no adaptation is needed beyond supplying the onboarded profile's data
+    instead of a request body.
+    """
+    # Skip if this number already has an active conversation — incoming
+    # WhatsApp replies resolve to a workflow by phone number alone, so
+    # starting a second one mid-conversation would hijack the user's replies
+    # away from whatever they're already talking to the bot about. Retried
+    # automatically next cycle (next_run_at still advances as normal).
+    existing = wf_find_active_by_phone(profile["whatsapp_phone"])
+    if existing:
+        logger.info(
+            "scheduled run skipped — %s already has an active workflow (#%s, %s)",
+            profile["clerk_user_id"][:14], existing["id"], existing["status"],
+        )
+        return
+
+    import os
+    api_key      = os.getenv("GEMINI_API_KEY", "")
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+    url = profile.get("website_url", "")
+    page = _scrape_url(url) if url else {"title": "", "summary": "", "headings": [], "body_text": ""}
+    website_name = profile.get("business_name") or _clean_brand_name("", page.get("title", ""), url)
+
+    workflow_id = wf_create(
+        user_phone    = profile["whatsapp_phone"],
+        url           = url,
+        website_name  = website_name,
+        clerk_user_id = profile["clerk_user_id"],
+    )
+    if not workflow_id:
+        logger.error("scheduled run: wf_create failed for %s", profile["clerk_user_id"])
+        return
+
+    wf_update(
+        workflow_id,
+        page_title   = page.get("title", ""),
+        page_summary = page.get("summary", ""),
+        status       = "researching_topics",
+    )
+    research_and_send_topics(
+        workflow_id, website_name, profile["whatsapp_phone"], api_key, gemini_model, page.get("summary", ""),
+    )
+    db_upsert_business_profile(profile["clerk_user_id"], last_run_at=datetime.now(timezone.utc))
+    logger.info("Scheduled pipeline run started — WF %s, client %s", workflow_id, profile["clerk_user_id"][:14])
+
+
+def run_due_pipelines() -> None:
+    """
+    Poll job (every 15 min, see main.py's scheduler.add_job): find every
+    onboarded business profile whose next_run_at has passed, trigger their
+    pipeline, and always advance next_run_at afterward — even on failure, to
+    avoid retry storms. One tenant's failure must not block the others.
+    """
+    now = datetime.now(timezone.utc)
+    due = db_find_due_profiles(now)
+    if not due:
+        return
+    logger.info("run_due_pipelines: %d profile(s) due", len(due))
+    for profile in due:
+        try:
+            _trigger_pipeline_for_profile(profile)
+        except Exception:
+            logger.exception("scheduled pipeline failed for %s", profile.get("clerk_user_id", "?"))
+        finally:
+            db_upsert_business_profile(
+                profile["clerk_user_id"],
+                next_run_at=compute_next_run(profile, datetime.now(timezone.utc)),
+            )
+
+
+def refresh_ad_metrics() -> None:
+    """
+    Poll job (every 6 hours): refresh cached performance metrics for every
+    live ad campaign. Read-only — never changes budget, targeting, or status
+    (v1 has no autonomous optimization, see the ads-agent plan). One
+    client's Zernio lookup failing must not block the others.
+    """
+    import os
+    campaigns = db_list_all_live_campaigns()
+    if not campaigns:
+        return
+    api_key = os.getenv("ZERNIO_API_KEY", "")
+    if not api_key:
+        return
+
+    by_client: dict = {}
+    for c in campaigns:
+        by_client.setdefault(c["clerk_user_id"], []).append(c)
+
+    for clerk_user_id, client_campaigns in by_client.items():
+        try:
+            zr_profile = db_get_zernio_profile(clerk_user_id) or {}
+            ads = list_ads(api_key, profile_id=zr_profile.get("zernio_profile_id", ""))
+            ads_by_id = {a.get("_id"): a for a in ads if a.get("_id")}
+            ads_by_platform_id = {a.get("platformAdId"): a for a in ads if a.get("platformAdId")}
+            for c in client_campaigns:
+                ad = ads_by_id.get(c["zernio_ad_id"]) or ads_by_platform_id.get(c["zernio_ad_id"])
+                if ad and ad.get("metrics"):
+                    db_update_ad_campaign(c["id"], metrics=ad["metrics"])
+        except Exception:
+            logger.exception("refresh_ad_metrics failed for %s", clerk_user_id[:14])
+
+
+def send_ad_performance_digests() -> None:
+    """
+    Poll job (once daily): for every client with at least one live campaign,
+    send a plain performance summary over WhatsApp. Report-only — this is
+    what closes the loop for the client ("here's what your ad spend is
+    actually doing"), not an optimization step.
+    """
+    campaigns = db_list_all_live_campaigns()
+    if not campaigns:
+        return
+    by_client: dict = {}
+    for c in campaigns:
+        by_client.setdefault(c["clerk_user_id"], []).append(c)
+
+    for clerk_user_id, client_campaigns in by_client.items():
+        try:
+            digest = summarize_campaign_performance(client_campaigns)
+            if not digest:
+                continue
+            phone = client_campaigns[0].get("phone", "")
+            if phone:
+                _wa_send_free_form(phone, digest)
+        except Exception:
+            logger.exception("send_ad_performance_digests failed for %s", clerk_user_id[:14])
+
+
+def start_scheduler() -> None:
+    """Call once from main.py's startup_event()."""
+    from apscheduler.schedulers.background import BackgroundScheduler
+    scheduler = BackgroundScheduler(timezone="UTC")
+    scheduler.add_job(run_due_pipelines, "interval", minutes=15, id="pipeline_scheduler", max_instances=1)
+    scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1)
+    scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1)
+    scheduler.start()
+    logger.info("Pipeline scheduler started — polling every 15 minutes; ad metrics every 6h; ad digest daily.")

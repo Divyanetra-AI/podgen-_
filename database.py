@@ -232,6 +232,83 @@ def _run_migrations() -> None:
             # with the same username (e.g. "John") can both exist.
             "DROP INDEX IF EXISTS ix_users_username",
         ),
+        (
+            "add linkedin_carousel_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS linkedin_carousel_url TEXT DEFAULT ''",
+        ),
+        (
+            "add linkedin_carousel_title",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS linkedin_carousel_title TEXT DEFAULT ''",
+        ),
+        (
+            "add podcast_script",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_script TEXT DEFAULT ''",
+        ),
+        (
+            "add podcast_audio_path",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_audio_path TEXT DEFAULT ''",
+        ),
+        (
+            "add podcast_audio_mime",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_audio_mime TEXT DEFAULT ''",
+        ),
+        (
+            "add podcast_generation_status",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_generation_status VARCHAR(20) DEFAULT 'pending'",
+        ),
+        (
+            "add strapi_blog_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS strapi_blog_id TEXT DEFAULT ''",
+        ),
+        (
+            "add strapi_podcast_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS strapi_podcast_id TEXT DEFAULT ''",
+        ),
+        (
+            "add blog_cover_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS blog_cover_url TEXT DEFAULT ''",
+        ),
+        (
+            "add podcast_audio_strapi_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_audio_strapi_id INTEGER",
+        ),
+        (
+            "add podcast_cover_strapi_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS podcast_cover_strapi_id INTEGER",
+        ),
+        (
+            "add twitter_post",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS twitter_post TEXT DEFAULT ''",
+        ),
+        (
+            "add instagram_post",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS instagram_post TEXT DEFAULT ''",
+        ),
+        (
+            "add zernio twitter_account_id",
+            "ALTER TABLE zernio_profiles ADD COLUMN IF NOT EXISTS twitter_account_id VARCHAR(64) DEFAULT ''",
+        ),
+        (
+            "add zernio instagram_account_id",
+            "ALTER TABLE zernio_profiles ADD COLUMN IF NOT EXISTS instagram_account_id VARCHAR(64) DEFAULT ''",
+        ),
+        (
+            "add instagram_image_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS instagram_image_url TEXT DEFAULT ''",
+        ),
+        (
+            "add business_profiles.public_slug",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS public_slug VARCHAR(80)",
+        ),
+        (
+            "add business_profiles.public_slug unique index",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_business_profiles_public_slug "
+            "ON business_profiles (public_slug) WHERE public_slug IS NOT NULL",
+        ),
+        (
+            "add business_profiles.max_ad_budget_daily",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS max_ad_budget_daily NUMERIC(10,2)",
+        ),
     ]
 
     for label, sql in migrations:
@@ -551,6 +628,21 @@ def db_get_user_settings(clerk_user_id: str) -> Optional[dict]:
     except Exception as exc:
         logger.error("db_get_user_settings: %s", exc)
     return None
+
+
+def db_get_user_email(clerk_user_id: str) -> str:
+    """Fetch a Clerk user's email by their clerk_user_id, or '' if unknown."""
+    if not DB_AVAILABLE or not clerk_user_id:
+        return ""
+    try:
+        with get_db() as db:
+            if db is None:
+                return ""
+            rec = db.query(User).filter_by(clerk_user_id=clerk_user_id).first()
+            return (rec.email or "") if rec else ""
+    except Exception as exc:
+        logger.error("db_get_user_email(%s): %s", clerk_user_id, exc)
+        return ""
 
 
 def db_upsert_clerk_user(

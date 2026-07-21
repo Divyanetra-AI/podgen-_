@@ -27,6 +27,79 @@ _IMAGE_MODEL_FALLBACK = [
 ]
 
 _PLATFORM_SPECS: dict[str, dict] = {
+    "blog": {
+        "label":      "Blog Cover",
+        "dimensions": "1200 × 630 px landscape (OG image)",
+        "style_prompt": (
+            "Design an eye-catching blog article cover/hero background image.\n"
+            "This image is used as a background behind text that the WEBSITE renders on\n"
+            "top separately (the article title, author, date) — so it must contain\n"
+            "ZERO text, words, letters, or numbers of any kind. Any text you render will\n"
+            "visually collide with the real title overlaid on top by the site.\n"
+            "Specifications:\n"
+            "  • Landscape 1200×630 format (standard blog/OG cover)\n"
+            "  • Bold, high-contrast background — a rich gradient or abstract tech pattern\n"
+            "  • One strong focal visual motif relevant to the topic (abstract icon, chart shape,\n"
+            "    network/circuit pattern, or similar) — no human faces, no stock photography\n"
+            "  • Leave the lower-third visually calmer/darker — that's where the site overlays\n"
+            "    its own title text, so avoid busy detail or bright elements there\n"
+            "  • Feel: premium tech publication cover — the kind of image that stops a scroll\n"
+            "    and clearly signals what the article is about at thumbnail size\n"
+            "  • Absolutely no text, letters, words, numbers, or watermarks anywhere in the image"
+        ),
+    },
+    "podcast": {
+        "label":      "Podcast Cover",
+        "dimensions": "1200 × 630 px landscape (hero background)",
+        "style_prompt": (
+            "Design an eye-catching podcast episode cover/hero background image.\n"
+            "This image is used as a background behind text that the WEBSITE renders on\n"
+            "top separately (the episode title, label, date) — so it must contain\n"
+            "ZERO text, words, letters, or numbers of any kind. Any text you render will\n"
+            "visually collide with the real title overlaid on top by the site.\n"
+            "Specifications:\n"
+            "  • Landscape 1200×630 format\n"
+            "  • Rich, moody gradient background evoking audio/sound — deep tones with a\n"
+            "    single vibrant accent glow\n"
+            "  • One strong focal visual motif relevant to the topic AND to audio (abstract\n"
+            "    soundwave, waveform bars, radial pulse rings, or a subtle microphone silhouette\n"
+            "    combined with a tech/data motif) — no human faces, no stock photography\n"
+            "  • Leave the lower-third visually calmer/darker — that's where the site overlays\n"
+            "    its own title text, so avoid busy detail or bright elements there\n"
+            "  • Feel: premium podcast network cover art — polished, atmospheric, professional\n"
+            "  • Absolutely no text, letters, words, numbers, or watermarks anywhere in the image"
+        ),
+    },
+    "instagram": {
+        "label":      "Instagram Post",
+        "dimensions": "1080 × 1080 px square",
+        "style_prompt": (
+            "Design a bold, scroll-stopping Instagram feed post graphic. Unlike a website\n"
+            "header, this image IS the final post — there is no separate text overlay\n"
+            "rendered on top later, so the image itself must carry the hook.\n"
+            "Specifications:\n"
+            "  • Square 1080×1080 format\n"
+            "  • Vibrant, high-contrast gradient background (bold color pairing — e.g. deep\n"
+            "    purple-to-hot-pink, electric blue-to-teal, or similar energetic combination)\n"
+            "    — never a dull or generic dark-tech gradient\n"
+            "  • A SHORT, punchy headline (max ~8 words) baked directly into the image in\n"
+            "    huge, bold, ultra-readable sans-serif type — this is the single most\n"
+            "    important element, it must be legible at thumbnail size in a feed\n"
+            "  • The headline must distill the ACTUAL hook/insight from the content below —\n"
+            "    not a generic restatement of the topic. Pull out the single most surprising\n"
+            "    or concrete claim, question, or stat and feature that.\n"
+            "  • One striking abstract graphic element that reinforces the message (a bold\n"
+            "    icon, a dramatic shape, a stylized chart/number) — no vague stock-photo-style\n"
+            "    circuit boards, generic AI brain icons, or literal illustrations\n"
+            "  • Small brand watermark, bottom corner\n"
+            "  • Feel: like a real high-performing marketing/growth Instagram post — bold,\n"
+            "    opinionated, impossible to scroll past — not a corporate stock graphic\n"
+            "  • Do NOT include human faces or realistic photography\n"
+            "  • CRITICAL: every word you render must be spelled correctly — re-check each\n"
+            "    word before finalizing. A misspelled word ruins an otherwise great post,\n"
+            "    so prefer a shorter, simpler headline over a longer one if it reduces risk"
+        ),
+    },
     "linkedin": {
         "label":      "LinkedIn",
         "dimensions": "1200 × 628 px landscape",

@@ -27,6 +27,8 @@ def run_content_generation(
     api_key: str = "",
     target_words: int = 1500,
     gemini_model: str = _GEMINI_MODEL_DEFAULT,
+    content_angle: str = "",
+    internal_links: list | None = None,
 ) -> dict:
     """
     Generate a full SEO article and return the structured result dict.
@@ -43,12 +45,14 @@ def run_content_generation(
     model = genai.GenerativeModel(gemini_model)
 
     result = generate_article(
-        model        = model,
-        topic        = topic,
-        keywords     = keywords,
-        website_name = website_name,
-        tone         = tone,
-        target_words = target_words,
+        model          = model,
+        topic          = topic,
+        keywords       = keywords,
+        website_name   = website_name,
+        tone           = tone,
+        target_words   = target_words,
+        content_angle  = content_angle,
+        internal_links = internal_links,
     )
 
     article_len = len(result.get("article_content", ""))

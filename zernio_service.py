@@ -1,0 +1,320 @@
+"""
+Zernio Service — thin wrapper around Zernio's Social Media API.
+
+Used as a cheap stand-in for LinkedIn's direct Community Management API while
+that app-level access is pending LinkedIn review: Zernio already holds a
+shared, pre-approved LinkedIn app, so each client connects their own LinkedIn
+company page instantly (no per-client LinkedIn review). First 2 connected
+accounts are free; scales per-account beyond that.
+
+No imports from main.py, routes, or DB helpers — the API key is passed in as
+a plain argument.
+"""
+from __future__ import annotations
+
+import logging
+from typing import List, Optional
+
+import requests
+
+logger = logging.getLogger("contentai.zernio_service")
+
+_BASE_URL = "https://zernio.com/api/v1"
+_TIMEOUT  = 20
+_MAX_POST_CHARS = 3000
+
+
+def _headers(api_key: str) -> dict:
+    return {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type":  "application/json",
+    }
+
+
+# ── Profile management ────────────────────────────────────────────────────────
+
+def create_profile(api_key: str, name: str) -> Optional[str]:
+    """Create a new Zernio profile for a client. Returns the profile id, or None."""
+    try:
+        resp = requests.post(
+            f"{_BASE_URL}/profiles",
+            json    = {"name": name},
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code in (200, 201):
+            return resp.json().get("profile", {}).get("_id", "") or None
+        logger.error("create_profile failed: %d — %s", resp.status_code, resp.text[:400])
+    except Exception as exc:
+        logger.error("create_profile: %s", exc)
+    return None
+
+
+def get_connect_url(api_key: str, platform: str, profile_id: str, redirect_url: str) -> Optional[str]:
+    """
+    Return an OAuth connect URL scoped to this profile for the given platform
+    (e.g. "linkedin", "twitter", "instagram"). The client opens this URL,
+    logs into the platform directly, and authorizes access. Zernio redirects
+    back to redirect_url when done.
+    """
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/connect/{platform}",
+            params  = {"profileId": profile_id, "redirectUrl": redirect_url},
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return resp.json().get("authUrl", "") or None
+        logger.error("get_connect_url(%s) failed: %d — %s", platform, resp.status_code, resp.text[:400])
+    except Exception as exc:
+        logger.error("get_connect_url(%s): %s", platform, exc)
+    return None
+
+
+def list_accounts(api_key: str, profile_id: str, platform: str) -> List[dict]:
+    """Return connected+active accounts of the given platform under this profile."""
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/accounts",
+            params  = {"profileId": profile_id, "platform": platform, "status": "connected"},
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return [
+                {"account_id": a.get("_id", ""), "username": a.get("username", "")}
+                for a in resp.json().get("accounts", [])
+                if a.get("isActive")
+            ]
+        logger.warning("list_accounts(%s): HTTP %d — %s", platform, resp.status_code, resp.text[:300])
+    except Exception as exc:
+        logger.error("list_accounts(%s): %s", platform, exc)
+    return []
+
+
+def list_organizations(api_key: str, account_id: str) -> List[dict]:
+    """Return the LinkedIn company pages this connected account administers."""
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/accounts/{account_id}/linkedin-organizations",
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            orgs = data.get("organizations", data if isinstance(data, list) else [])
+            return [
+                {"urn": o.get("organizationUrn", o.get("urn", "")), "name": o.get("name", "")}
+                for o in orgs
+            ]
+        logger.warning("list_organizations: HTTP %d — %s", resp.status_code, resp.text[:300])
+    except Exception as exc:
+        logger.error("list_organizations: %s", exc)
+    return []
+
+
+# ── Media upload (presigned-URL flow) ─────────────────────────────────────────
+
+def upload_media(api_key: str, file_bytes: bytes, filename: str, content_type: str) -> Optional[str]:
+    """
+    Upload a file (e.g. a rendered carousel PDF) via Zernio's presigned-URL
+    flow: request a presigned PUT URL, upload the bytes there, then return the
+    stable public URL to reference in a post's mediaItems.
+
+    Returns the public URL, or None on failure.
+    """
+    try:
+        presign = requests.post(
+            f"{_BASE_URL}/media/presign",
+            json    = {"filename": filename, "contentType": content_type},
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if presign.status_code != 200:
+            logger.error("upload_media: presign failed %d — %s", presign.status_code, presign.text[:300])
+            return None
+        data = presign.json()
+        upload_url = data.get("uploadUrl", "")
+        public_url = data.get("publicUrl", "")
+        if not upload_url or not public_url:
+            logger.error("upload_media: presign response missing uploadUrl/publicUrl: %s", data)
+            return None
+
+        put_resp = requests.put(
+            upload_url,
+            data    = file_bytes,
+            headers = {"Content-Type": content_type},
+            timeout = 60,
+        )
+        if put_resp.status_code not in (200, 201):
+            logger.error("upload_media: PUT failed %d — %s", put_resp.status_code, put_resp.text[:300])
+            return None
+        return public_url
+    except Exception as exc:
+        logger.error("upload_media: %s", exc)
+        return None
+
+
+# ── Publishing ────────────────────────────────────────────────────────────────
+
+def publish_post(
+    api_key:            str,
+    platform:           str,
+    account_id:         str,
+    post_text:          str,
+    organization_urn:   str = "",
+    document_url:       str = "",
+    document_title:     str = "",
+    image_url:          str = "",
+) -> dict:
+    """
+    Publish post_text to a connected account on the given platform.
+
+    organization_urn/document_url/document_title are LinkedIn-specific (company
+    page + swipeable carousel attachment). image_url attaches a single image —
+    required for Instagram (text-only posts aren't allowed there), optional
+    elsewhere.
+
+    Returns {"success": True, "post_id": ...} or {"success": False, "error": ...}.
+    """
+    post_text = (post_text or "").strip()
+    if not post_text:
+        return {"success": False, "error": "post_text is empty."}
+
+    platform_entry: dict = {"platform": platform, "accountId": account_id}
+    platform_data: dict = {}
+    if organization_urn:
+        platform_data["organizationUrn"] = organization_urn
+    if document_url:
+        platform_data["documentTitle"] = document_title or "Read more"
+    if platform_data:
+        platform_entry["platformSpecificData"] = platform_data
+
+    body: dict = {
+        "content":    post_text[:_MAX_POST_CHARS],
+        "publishNow": True,   # without this, Zernio silently saves a draft instead
+        "platforms":  [platform_entry],
+    }
+    if document_url:
+        body["mediaItems"] = [{"type": "document", "url": document_url}]
+    elif image_url:
+        body["mediaItems"] = [{"type": "image", "url": image_url}]
+
+    try:
+        resp = requests.post(
+            f"{_BASE_URL}/posts",
+            json    = body,
+            headers = _headers(api_key),
+            timeout = 30,
+        )
+        if resp.status_code in (200, 201):
+            data = resp.json()
+            post = data.get("post", data)  # response nests the post under "post"
+            return {"success": True, "post_id": post.get("_id", "")}
+        logger.error("publish_post(%s) failed: %d — %s", platform, resp.status_code, resp.text[:400])
+        return {"success": False, "error": resp.text[:400] or f"HTTP {resp.status_code}"}
+    except Exception as exc:
+        logger.error("publish_post(%s): %s", platform, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def publish_to_linkedin(
+    api_key:            str,
+    account_id:         str,
+    organization_urn:   str,
+    post_text:          str,
+    document_url:       str = "",
+    document_title:     str = "",
+) -> dict:
+    """Backward-compatible LinkedIn-only wrapper around publish_post()."""
+    return publish_post(
+        api_key, "linkedin", account_id, post_text,
+        organization_urn=organization_urn, document_url=document_url, document_title=document_title,
+    )
+
+
+# ── Ads API (docs.zernio.com/ads) ───────────────────────────────────────────
+# Unified across platform values: metaads, linkedinads, googleads, tiktokads,
+# pinterestads, xads — same JSON shape for all. v1 only exercises metaads and
+# linkedinads (see ads_agent_service.py / ad_campaigns_db.py).
+
+def create_ad(
+    api_key:      str,
+    platform:     str,
+    account_id:   str,
+    ad_account_id: str,
+    name:         str,
+    goal:         str,
+    budget:       dict,      # {"amount": number, "type": "daily"}
+    schedule:     dict,      # {"startDate": "YYYY-MM-DD", "endDate": "YYYY-MM-DD"}
+    creative:     dict,      # {"headline", "body", "imageUrl", "callToAction"?, "landingPageUrl"}
+    targeting:    dict,
+) -> dict:
+    """
+    Launch a paid ad campaign — real money, unlike publish_post(). Callers
+    must have already gotten explicit human approval (see main.py's webhook
+    APPROVE AD handling) and re-validated budget against the client's
+    max_ad_budget_daily ceiling before calling this.
+
+    Returns {"success": True, "ad_id": ...} or {"success": False, "error": ...}.
+    """
+    body: dict = {
+        "platform":    platform,
+        "accountId":   account_id,
+        "adAccountId": ad_account_id,
+        "name":        name,
+        "goal":        goal,
+        "budget":      budget,
+        "schedule":    schedule,
+        "creative":    creative,
+        "targeting":   targeting,
+    }
+    try:
+        resp = requests.post(
+            f"{_BASE_URL}/ads/create",
+            json    = body,
+            headers = _headers(api_key),
+            timeout = 30,
+        )
+        if resp.status_code in (200, 201):
+            data = resp.json()
+            ad = data.get("ad", data)  # defensively unwrap in case it's nested like publish_post()'s "post"
+            ad_id = ad.get("_id") or ad.get("id") or ad.get("adId") or ""
+            return {"success": True, "ad_id": ad_id}
+        logger.error("create_ad(%s) failed: %d — %s", platform, resp.status_code, resp.text[:400])
+        return {"success": False, "error": resp.text[:400] or f"HTTP {resp.status_code}"}
+    except Exception as exc:
+        logger.error("create_ad(%s): %s", platform, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def list_ads(
+    api_key:      str,
+    profile_id:   str = "",
+    platform:     str = "",
+    status:       str = "",
+    from_date:    str = "",
+    to_date:      str = "",
+    limit:        int = 50,
+) -> List[dict]:
+    """Fetch ads with cached performance metrics (spend, impressions, clicks, ROAS, ...)."""
+    params: dict = {"limit": limit}
+    if profile_id: params["profileId"] = profile_id
+    if platform:   params["platform"] = platform
+    if status:     params["status"] = status
+    if from_date:  params["fromDate"] = from_date
+    if to_date:    params["toDate"] = to_date
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/ads",
+            params  = params,
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return resp.json().get("ads", [])
+        logger.warning("list_ads: HTTP %d — %s", resp.status_code, resp.text[:300])
+    except Exception as exc:
+        logger.error("list_ads: %s", exc)
+    return []

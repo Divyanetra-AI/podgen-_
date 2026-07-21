@@ -6,6 +6,7 @@ No imports from main.py, database.py, or any route file.
 from __future__ import annotations
 
 import logging
+import re
 
 logger = logging.getLogger("contentai.social_generator")
 
@@ -13,13 +14,26 @@ _PLATFORM_CONFIG = {
     "linkedin": {
         "name": "LinkedIn",
         "instructions": (
-            "Write a professional LinkedIn post.\n"
+            "Write a high-engagement LinkedIn post. LinkedIn does NOT render Markdown —\n"
+            "never use **, __, *, or # for emphasis or headers anywhere in the post;\n"
+            "asterisks and underscores show up as literal characters, not bold/italic.\n"
+            "Use plain text only; let word choice and line breaks carry emphasis.\n\n"
             "Structure:\n"
-            "1. A strong hook sentence — bold claim or surprising stat, NO filler like 'Excited to share'\n"
-            "2. 3-5 short paragraphs, one key insight each, max 2 sentences per paragraph\n"
-            "3. A clear, specific call-to-action (e.g. 'What's your take? Drop a comment.')\n"
-            "4. 5-8 relevant hashtags on a new line\n\n"
-            "Rules: professional but conversational tone, generous line breaks, 150-250 words total."
+            "1. Hook (1-2 lines, must work standalone before LinkedIn's 'see more' cutoff):\n"
+            "   a specific stat, a sharp concrete claim, or a first-person 'I saw X happen'\n"
+            "   opener. Never a vague corporate platitude, never a 'Stop doing X' command.\n"
+            "2. Blank line, then 3-5 short paragraphs (1-2 sentences each, generous line\n"
+            "   breaks). Each paragraph makes ONE concrete point — a number, a named\n"
+            "   example, a specific mechanism — not a restatement of the hook.\n"
+            "3. One specific, debate-inviting closing question — not generic\n"
+            "   'What do you think?', something a reader can actually answer from experience.\n"
+            "4. A CTA asking for a comment or share. If a link is genuinely needed, say\n"
+            "   'Link in the comments' rather than naming a URL inline (inline links\n"
+            "   suppress reach).\n"
+            "5. Exactly 3-5 hashtags on their own line at the very end — one broad\n"
+            "   (e.g. #AI), the rest specific to the topic. Never more than 5.\n\n"
+            "Rules: authentic practitioner voice, not marketing-brochure tone. 900-1300\n"
+            "characters total (this range measurably outperforms shorter posts)."
         ),
     },
     "twitter": {
@@ -49,7 +63,34 @@ _PLATFORM_CONFIG = {
             "Rules: warm, energetic, human. Total 80-150 words before hashtags."
         ),
     },
+    "twitter_auto": {
+        "name": "Twitter/X Post",
+        "instructions": (
+            "Write ONE single, self-contained tweet (NOT a thread — a single post).\n"
+            "No Markdown formatting (**, __, *, # ) — plain text only.\n"
+            "Rules:\n"
+            "• A sharp, specific hook — a stat, a concrete claim, or a punchy insight\n"
+            "• No filler like 'Excited to share' or generic corporate language\n"
+            "• 2-3 relevant hashtags at the end\n"
+            "• The ENTIRE post (including hashtags) must be under 280 characters — this is a\n"
+            "  hard limit, not a suggestion. Prioritise punch over completeness."
+        ),
+    },
 }
+
+
+def _strip_markdown_emphasis(text: str) -> str:
+    """
+    Strip Markdown bold/italic markers. LinkedIn, Twitter, and Instagram
+    render none of them — a response that slips them in anyway just shows
+    literal asterisks/underscores in the feed instead of actual emphasis.
+    Defense-in-depth: the prompt already forbids this, this is the backstop.
+    """
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)              # **bold**
+    text = re.sub(r"__(.+?)__", r"\1", text)                   # __bold__
+    text = re.sub(r"(?<!\w)\*(?!\s)(.+?)(?<!\s)\*(?!\w)", r"\1", text)  # *italic*
+    text = re.sub(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)", r"\1", text)    # _italic_
+    return text
 
 
 def generate_social_post(
@@ -84,6 +125,7 @@ def generate_social_post(
 
     try:
         raw = model.generate_content(prompt).text.strip()
+        raw = _strip_markdown_emphasis(raw)
         print(f"[Social AI] success — {platform_name}, {len(raw)} chars")
         logger.info("Social generation complete — %s (%d chars)", platform_name, len(raw))
         return raw

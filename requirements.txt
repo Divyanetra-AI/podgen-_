@@ -23,3 +23,14 @@ beautifulsoup4==4.12.3
 # ── Clerk JWT verification ────────────────────────────────────────────────────
 PyJWT>=2.8.0
 cryptography>=42.0.0
+
+# ── LinkedIn carousel rendering (WhatsApp pipeline) ───────────────────────────
+# playwright requires a one-time `playwright install chromium` after pip install
+playwright>=1.40.0
+pillow>=10.0.0
+
+# ── JSON repair (tolerates near-valid JSON from Gemini, e.g. unescaped quotes) ─
+json_repair>=0.30.0
+
+# ── Scheduler (automated per-client pipeline runs, business_profiles cadence) ─
+apscheduler>=3.10.0

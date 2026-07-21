@@ -17,11 +17,111 @@ from research_agent import (
     NicheAnalyzerAgent,
     TrendDetectorAgent,
     TopicGeneratorAgent,
+    _safe_parse,
 )
 
 logger = logging.getLogger("contentai.ai_research_service")
 
 _GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+
+def suggest_simple_topics(
+    website_name: str,
+    api_key: str,
+    gemini_model: str = _GEMINI_MODEL_DEFAULT,
+    count: int = 10,
+    avoid_titles: Optional[list] = None,
+    context: str = "",
+) -> list:
+    """
+    The single shared topic-suggestion prompt — originally only in main.py's
+    /api/suggest/topics (the Blog tab), now the one implementation both the
+    Blog tab and the WhatsApp pipeline call, so they always produce the same
+    style/quality of topics instead of two prompts drifting apart.
+
+    `context` is optional real-world grounding for the brand — e.g. the
+    scraped page title/summary from the WhatsApp pipeline's URL-analysis
+    step. Without it, the model has only a bare brand name to go on, which
+    for short/ambiguous names (an acronym like "FICS") produces generic,
+    off-domain topics instead of ones actually about the client's business.
+
+    Returns a list of {title, description, category} dicts.
+    """
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel(gemini_model)
+
+    avoid = "\n".join(f"  - {t}" for t in (avoid_titles or [])[:15])
+    avoid_block = (
+        f"\n\nTopics already suggested recently — do NOT repeat these or close variants of them:\n{avoid}"
+        if avoid else ""
+    )
+
+    context = (context or "").strip()
+    context_block = (
+        f"\n\nHere is what {website_name}'s website actually says about the business — "
+        f"ground every topic in this specific industry/niche, not a generic guess "
+        f"from the name alone:\n{context[:1500]}\n"
+        if context else ""
+    )
+
+    prompt = f"""You are an expert content strategist for {website_name}.
+{context_block}
+Suggest exactly {count} high-value, SEO-driven blog topics that will attract organic traffic and engage the target audience for {website_name}.
+
+Mix of: evergreen how-tos, trending industry news, comparison posts, beginner guides, and strategy pieces — all specific to {website_name}'s actual industry/niche, never generic or off-topic.{avoid_block}
+
+Return ONLY raw JSON (no markdown fences, no extra text):
+{{
+  "topics": [
+    {{
+      "title": "Specific, click-worthy blog post title (under 70 chars)",
+      "description": "One sentence explaining the value and who this helps",
+      "category": "One of: Tutorial, Trends, Guide, Case Study, Comparison, Tips, News, Strategy"
+    }}
+  ]
+}}
+
+Return exactly {count} topic objects."""
+
+    response = model.generate_content(prompt)
+    result = _safe_parse(response.text, {"topics": []})
+    topics = result.get("topics", []) if isinstance(result, dict) else []
+    print(f"[Topics] suggest_simple_topics — {len(topics)} topics generated for {website_name!r}")
+    return topics
+
+
+def generate_domain_insight(
+    website_name: str,
+    topics: list,
+    api_key: str,
+    gemini_model: str = _GEMINI_MODEL_DEFAULT,
+    context: str = "",
+) -> str:
+    """
+    One short sentence summarizing why the just-generated topics matter right
+    now for this client's domain — used as the {{2}} variable in the WhatsApp
+    pipeline's opening greeting template (research_and_send_topics), sent
+    just before the topic list itself. Never raises; returns "" on failure so
+    a broken greeting never blocks the actual pipeline.
+    """
+    titles = ", ".join(t.get("title", "") for t in (topics or [])[:5])
+    if not titles:
+        return ""
+    try:
+        genai.configure(api_key=api_key)
+        model = genai.GenerativeModel(gemini_model)
+        context_line = f"\nWhat their website says about their business: {context[:500]}" if context else ""
+        prompt = f"""You are briefing {website_name} on why today's blog topic picks matter.
+{context_line}
+Topics picked for today: {titles}
+
+Write ONE short sentence (under 25 words) summarizing what's currently important or trending in {website_name}'s specific domain that these topics address. Plain text only — no quotes, no markdown, no preamble."""
+        response = model.generate_content(prompt)
+        insight = (response.text or "").strip().strip('"')
+        return insight[:300]
+    except Exception as exc:
+        logger.warning("generate_domain_insight failed for %r: %s", website_name, exc)
+        return ""
 
 
 def run_topic_research(
