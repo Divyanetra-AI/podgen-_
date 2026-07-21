@@ -4930,7 +4930,7 @@ function _waPipeShowTopics(topics){
 async function startPipeline(btn){
   const url=($('waPipeUrl').value||'').trim();
   const errEl=$('waPipeErr');
-  errEl.textContent='';
+  errEl.textContent='';errEl.innerHTML='';
   if(!url){errEl.textContent='Enter a page URL.';return}
 
   const adminPhoneEl=$('waPipeAdminPhone');
@@ -4948,8 +4948,27 @@ async function startPipeline(btn){
     if(data.topics&&data.topics.length)_waPipeShowTopics(data.topics);
     pollWorkflow(wfId);
   }catch(e){
-    errEl.textContent=e.message||'Failed to start pipeline.';
+    const msg=e.message||'Failed to start pipeline.';
+    const stuck=msg.match(/#(WF-[A-Z0-9]+)/);
+    if(stuck){
+      errEl.innerHTML=`${esc(msg)}<button class="btn btn-g btn-sm" style="margin-top:8px" onclick="cancelStuckWorkflow('${stuck[1]}',this)">Cancel stuck pipeline &amp; retry</button>`;
+    }else{
+      errEl.textContent=msg;
+    }
     if(btn){btn.disabled=false;btn.textContent='🚀 Analyse & Start Pipeline';}
+  }
+}
+
+async function cancelStuckWorkflow(wfId,btn){
+  if(btn)btn.disabled=true;
+  try{
+    await api(`/api/workflow/${wfId}/cancel`,{});
+    toast('Stuck pipeline cancelled — starting your new one…');
+    $('waPipeErr').innerHTML='';$('waPipeErr').textContent='';
+    startPipeline();
+  }catch(e){
+    toast(e.message||'Failed to cancel workflow.','err');
+    if(btn)btn.disabled=false;
   }
 }
 

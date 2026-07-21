@@ -54,6 +54,7 @@ from strapi_service import upload_media as strapi_upload_media
 from twilio_utils import _normalize_wa
 from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 from whatsapp_workflow_db import (
+    TERMINAL_STATUSES,
     wf_create,
     wf_find_active_by_phone,
     wf_get,
@@ -1129,6 +1130,31 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not wf:
             raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found.")
         return wf
+
+    @router.post("/api/workflow/{workflow_id}/cancel")
+    async def workflow_cancel(
+        workflow_id: str,
+        session: dict = Depends(verify_session),
+    ):
+        """
+        Manually mark a stuck (non-terminal) workflow as rejected, freeing up
+        its phone number for a new /api/workflow/start call. Needed because a
+        workflow only ever moves to a terminal status via a WhatsApp reply —
+        if someone never replies (abandoned test, wrong number, changed their
+        mind), wf_find_active_by_phone() would otherwise block that number
+        forever with no way to clear it short of a direct DB edit.
+        """
+        wf = wf_get(workflow_id)
+        if not wf:
+            raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found.")
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        if wf.get("clerk_user_id") and wf["clerk_user_id"] != clerk_user_id:
+            raise HTTPException(status_code=403, detail="Not your workflow.")
+        if wf["status"] in TERMINAL_STATUSES:
+            return {"success": True, "status": wf["status"]}
+        wf_update(workflow_id, status="rejected")
+        logger.info("Workflow %s manually cancelled by %s", workflow_id, clerk_user_id[:14])
+        return {"success": True, "status": "rejected"}
 
     @router.post("/api/workflow/digest")
     async def send_digest(
