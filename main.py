@@ -48,7 +48,15 @@ def _backfill_primary_client_business_profile() -> None:
     if not primary_id:
         return
     from business_profiles_db import db_get_business_profile, db_upsert_business_profile
-    if db_get_business_profile(primary_id):
+    existing = db_get_business_profile(primary_id)
+    if existing:
+        # Row predates approval_status (or predates this var being set to a
+        # different client) — self-heal rather than silently leaving the
+        # primary client stuck at the column's 'pending' default forever,
+        # same class of bug as the admin auto-approve self-heal in
+        # business_routes.py's get_me().
+        if existing.get("approval_status") != "approved":
+            db_upsert_business_profile(primary_id, approval_status="approved")
         return
 
     from whatsapp_workflow_db import wf_get_most_recent_by_clerk_user

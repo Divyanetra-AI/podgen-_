@@ -174,6 +174,15 @@ def create_router(verify_session: Callable) -> APIRouter:
         profile = db_get_business_profile(clerk_user_id)
         if not profile:
             return {"onboarding_complete": False, "plan": ""}
+        # Self-heal: admins auto-approve on set_plan(), but a profile row
+        # created before approval_status existed (or before this admin was
+        # added to SUPER_ADMIN_EMAILS) would otherwise be stuck at the
+        # column's 'pending' default forever, since nothing re-calls
+        # set_plan() on an existing account. Every /me fetch (i.e. every
+        # login) corrects it here instead.
+        if is_super_admin(clerk_user_id) and profile.get("approval_status") != "approved":
+            db_upsert_business_profile(clerk_user_id, approval_status="approved")
+            profile["approval_status"] = "approved"
         return profile
 
     return router
