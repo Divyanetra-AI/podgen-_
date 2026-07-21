@@ -58,17 +58,23 @@ def suggest_simple_topics(
 
     context = (context or "").strip()
     context_block = (
-        f"\n\nHere is what {website_name}'s website actually says about the business — "
-        f"ground every topic in this specific industry/niche, not a generic guess "
-        f"from the name alone:\n{context[:1500]}\n"
+        f"\n\nRaw scraped text from {website_name}'s website (this is often messy — "
+        f"nav labels, feature-name fragments, or run-together phrases from page "
+        f"formatting, not clean prose). Use it ONLY to understand what this business "
+        f"actually does and who it serves. Do NOT quote, rephrase, or lightly reword "
+        f"any nav item, product/feature name, or tagline from it as a topic title — "
+        f"that produces topics that just parrot the site's own marketing copy back at "
+        f"it, which is not useful to the client:\n{context[:1500]}\n"
         if context else ""
     )
 
-    prompt = f"""You are an expert content strategist for {website_name}.
+    prompt = f"""You are an expert content strategist and blog editor for {website_name}, writing for readers who are NOT already familiar with {website_name}'s internal product names or vocabulary.
 {context_block}
-Suggest exactly {count} high-value, SEO-driven blog topics that will attract organic traffic and engage the target audience for {website_name}.
+Suggest exactly {count} high-value, SEO-driven blog topics that will attract organic traffic and genuinely interest {website_name}'s target audience — pitched the way a smart, accessible trade publication would pitch reader-facing stories a curious prospect would click on, never the way a company describes its own product internally.
 
-Mix of: evergreen how-tos, trending industry news, comparison posts, beginner guides, and strategy pieces — all specific to {website_name}'s actual industry/niche, never generic or off-topic.{avoid_block}
+Write every title and description in plain, everyday language a first-time visitor would understand and search for — think "What is X and why does it matter", "How to do Y", "X vs Y, explained" — NOT the specialised terminology, coined product names, or internal jargon from the site itself. If the scraped text uses a term like "Decision Intelligence Platform" or "Agentic AI", translate it into the plain-English problem or question a reader actually has, rather than using that term as-is in a title.
+
+Mix of: evergreen how-tos, trending industry news, comparison posts, beginner guides, and strategy pieces — all specific to {website_name}'s actual industry/niche, never generic or off-topic, and never a copy or light rewrite of the website's own feature names, product names, or navigation labels.{avoid_block}
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
