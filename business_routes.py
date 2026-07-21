@@ -7,12 +7,16 @@ Routes:
                                  submitted website (reusing the Topic Research
                                  Agent's niche/audience agents) or accept
                                  manually-typed details, plus the WhatsApp
-                                 number the scheduler will message.
+                                 number the scheduler will message. Gated on
+                                 approval_status == "approved" — see below.
   GET  /api/business/me       — current profile + plan, for frontend routing
 
 No payment integration — picking a plan just sets posting cadence/features
 (see business_profiles_db.PLAN_CADENCE and the PLAN_FEATURES gate in
-whatsapp_workflow_routes.py).
+whatsapp_workflow_routes.py). Instead, a super admin (admin_routes.py's
+/api/admin/clients/{id}/review) manually reviews each plan selection before
+the client can reach the onboarding form — this is the real security
+boundary, the frontend's pendingScreen is UX only.
 """
 from __future__ import annotations
 
@@ -33,6 +37,7 @@ from business_profiles_db import (
     db_upsert_business_profile,
 )
 import business_profiles_db  # noqa: F401 — registers BusinessProfile with Base.metadata
+from admin_utils import is_super_admin
 from research_agent import AudienceProfilerAgent, NicheAnalyzerAgent
 from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 
@@ -82,13 +87,20 @@ def create_router(verify_session: Callable) -> APIRouter:
         if plan not in PLAN_CADENCE:
             raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', or 'pro'.")
         clerk_user_id = _clerk_id(session)
-        db_upsert_business_profile(clerk_user_id, plan=plan, cadence=PLAN_CADENCE[plan])
+        fields = {"plan": plan, "cadence": PLAN_CADENCE[plan]}
+        # Admins skip the review queue entirely — there's no one else to approve them.
+        if is_super_admin(clerk_user_id):
+            fields["approval_status"] = "approved"
+        db_upsert_business_profile(clerk_user_id, **fields)
         logger.info("Plan set — user %s: %s", clerk_user_id[:14], plan)
         return {"success": True, "plan": plan, "cadence": PLAN_CADENCE[plan]}
 
     @router.post("/api/business/onboard")
     async def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
+        current = db_get_business_profile(clerk_user_id) or {}
+        if current.get("approval_status") != "approved":
+            raise HTTPException(status_code=403, detail="Your plan is pending admin approval.")
         mode = (req.mode or "").strip().lower()
         if mode not in ("scraped", "manual"):
             raise HTTPException(status_code=400, detail="mode must be 'scraped' or 'manual'.")
@@ -138,9 +150,8 @@ def create_router(verify_session: Callable) -> APIRouter:
                 audience_json = {},
             )
 
-        existing = db_get_business_profile(clerk_user_id) or {}
-        run_hour_local = existing.get("run_hour_local", 8)
-        tz_name        = existing.get("timezone", "Asia/Kolkata")
+        run_hour_local = current.get("run_hour_local", 8)
+        tz_name        = current.get("timezone", "Asia/Kolkata")
         fields.update(
             onboarding_complete = True,
             timezone            = tz_name,

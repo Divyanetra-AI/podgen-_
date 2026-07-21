@@ -42,6 +42,7 @@ if DB_AVAILABLE:
         onboarding_mode     = Column(String(20), default="")   # "scraped" | "manual"
         whatsapp_phone      = Column(String(30), default="")   # +NNNNNNNNNN
         plan                = Column(String(20), default="")   # "starter" | "growth" | "pro"
+        approval_status     = Column(String(20), default="pending")  # "pending" | "approved" | "rejected" — admin-reviewed before onboarding unlocks
         cadence             = Column(String(10), default="")   # "weekly" | "daily"
         timezone            = Column(String(50), default="Asia/Kolkata")
         run_hour_local      = Column(Integer, default=8)
@@ -74,6 +75,7 @@ def _bp_to_dict(rec) -> dict:
         "onboarding_mode":     rec.onboarding_mode or "",
         "whatsapp_phone":      rec.whatsapp_phone or "",
         "plan":                rec.plan or "",
+        "approval_status":     rec.approval_status or "pending",
         "cadence":             rec.cadence or "",
         "timezone":            rec.timezone or "Asia/Kolkata",
         "run_hour_local":      rec.run_hour_local if rec.run_hour_local is not None else 8,
@@ -136,6 +138,7 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                 db.query(BusinessProfile)
                 .filter(
                     BusinessProfile.onboarding_complete.is_(True),
+                    BusinessProfile.approval_status == "approved",
                     BusinessProfile.next_run_at.isnot(None),
                     BusinessProfile.next_run_at <= now_utc,
                 )

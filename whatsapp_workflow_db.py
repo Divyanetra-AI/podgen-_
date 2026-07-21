@@ -262,13 +262,21 @@ def wf_get_recent_by_phone(phone: str, limit: int = 10) -> list:
         return []
 
 
-def wf_get_recent_topic_titles(phone: str, limit: int = 5) -> list:
+def wf_get_recent_topic_titles(clerk_user_id: str, limit: int = 5) -> list:
     """
-    Return flattened topic titles suggested across this phone's last `limit`
+    Return flattened topic titles suggested across this CLIENT's last `limit`
     workflow runs (most recent first) — used by the Topic Research Agent to
     avoid repeating the same angles run over run.
+
+    Scoped by clerk_user_id, not phone number: a phone number is not a
+    reliable proxy for "which client" — the WA Pipeline's optional "send to a
+    different WhatsApp number" override means one real phone can legitimately
+    receive workflows for multiple different clients. Scoping this by phone
+    previously let one client's recent topics leak into another entirely
+    unrelated client's "avoid repeating" list, which measurably biased Gemini
+    toward blending both businesses' topics together in its output.
     """
-    if not DB_AVAILABLE:
+    if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
         with get_db() as db:
@@ -276,7 +284,7 @@ def wf_get_recent_topic_titles(phone: str, limit: int = 5) -> list:
                 return []
             recs = (
                 db.query(WorkflowModel)
-                .filter(WorkflowModel.user_phone == phone)
+                .filter(WorkflowModel.clerk_user_id == clerk_user_id)
                 .order_by(WorkflowModel.created_at.desc())
                 .limit(limit)
                 .all()
@@ -288,7 +296,7 @@ def wf_get_recent_topic_titles(phone: str, limit: int = 5) -> list:
                         titles.append(t["title"])
             return titles
     except Exception as exc:
-        logger.error("wf_get_recent_topic_titles(%s): %s", phone, exc)
+        logger.error("wf_get_recent_topic_titles(%s): %s", clerk_user_id, exc)
         return []
 
 

@@ -209,12 +209,13 @@ def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> Non
 
 # ── Topic Research Agent (background task) ───────────────────────────────────
 def research_and_send_topics(
-    workflow_id:  str,
-    website_name: str,
-    phone:        str,
-    api_key:      str = "",
-    gemini_model: str = "",
-    page_summary: str = "",
+    workflow_id:   str,
+    website_name:  str,
+    phone:         str,
+    api_key:       str = "",
+    gemini_model:  str = "",
+    page_summary:  str = "",
+    clerk_user_id: str = "",
 ) -> None:
     """
     Background task: generate 5 topics using the exact same prompt as the
@@ -240,13 +241,20 @@ def research_and_send_topics(
     URL analysis — passed through as grounding context so topics are about
     the client's actual business, not a guess from a bare brand name (a short
     or ambiguous name like "FICS" alone gives Gemini nothing to go on).
+
+    clerk_user_id scopes the anti-repetition "avoid these" lookup to this
+    specific client rather than the phone number — a phone number isn't a
+    reliable proxy for "which client" once the "send to a different WhatsApp
+    number" override is used, and scoping by phone previously let one
+    client's recent topics leak into a completely different client's avoid
+    list, measurably biasing Gemini into blending both businesses' topics.
     """
     eff_key   = api_key or _GEMINI_KEY
     eff_model = gemini_model or _GEMINI_MODEL
     brand     = website_name or "the website"
 
     try:
-        avoid_titles = wf_get_recent_topic_titles(phone, limit=5)
+        avoid_titles = wf_get_recent_topic_titles(clerk_user_id, limit=5)
         topics = suggest_simple_topics(
             website_name = brand,
             api_key      = eff_key,
@@ -1099,7 +1107,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
         background_tasks.add_task(
             research_and_send_topics,
-            workflow_id, website_name, phone, api_key, gemini_model, page["summary"],
+            workflow_id, website_name, phone, api_key, gemini_model, page["summary"], clerk_user_id,
         )
 
         logger.info("WA pipeline started — WF %s phone %s url %s", workflow_id, phone, url)

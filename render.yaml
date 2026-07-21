@@ -1,0 +1,84 @@
+# Render Blueprint — see https://render.com/docs/blueprint-spec
+#
+# Deploy: connect this repo in the Render dashboard ("New +" -> "Blueprint"),
+# Render reads this file automatically. All secrets below are `sync: false`
+# — Render will prompt for the real values in its dashboard on first deploy;
+# nothing sensitive is committed here. Copy values from your local .env.
+#
+# IMPORTANT — must stay a single instance, `numInstances: 1` (the default,
+# left unset intentionally). The pipeline scheduler (scheduler_service.py)
+# is an in-process APScheduler, and session/approval state lives in
+# in-memory dicts in main.py — running more than one instance/worker would
+# silently duplicate-send scheduled WhatsApp messages and ad-campaign
+# proposals, and fragment session state across processes. Do not add a
+# `--workers` flag or scale this service horizontally without first moving
+# the scheduler and session caches to shared/external state.
+#
+# IMPORTANT — do not use the free plan. Free instances spin down after 15
+# minutes idle and cold-start on the next request, which would silently
+# delay or skip scheduled pipeline runs (e.g. an 8am client message might
+# not fire until whenever the next inbound request happens to wake the
+# instance). Use `starter` or higher.
+
+services:
+  - type: web
+    name: contentai
+    runtime: python
+    plan: starter
+    region: oregon
+    branch: main
+    buildCommand: "pip install -r requirements.txt && playwright install --with-deps chromium"
+    startCommand: "python main.py"
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: DATABASE_URL
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_WHATSAPP_FROM
+        sync: false
+      - key: TWILIO_SMS_FROM
+        sync: false
+      - key: TWILIO_TEMPLATE_SID
+        sync: false
+      - key: TWILIO_TEMPLATE_TOPIC_SID
+        sync: false
+      - key: TWILIO_TEMPLATE_TOPICS_LIST_SID
+        sync: false
+      - key: TWILIO_TEMPLATE_APPROVAL_SID
+        sync: false
+      - key: TWILIO_TEMPLATE_GREETING_SID
+        sync: false
+      - key: META_WA_TOKEN
+        sync: false
+      - key: META_WA_PHONE_ID
+        sync: false
+      - key: META_WA_TEMPLATE
+        sync: false
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: LINKEDIN_CLIENT_ID
+        sync: false
+      - key: LINKEDIN_CLIENT_SECRET
+        sync: false
+      - key: LINKEDIN_REDIRECT_URI
+        sync: false
+      - key: ZERNIO_API_KEY
+        sync: false
+      - key: ZERNIO_REDIRECT_URI
+        sync: false
+      - key: STRAPI_URL
+        sync: false
+      - key: STRAPI_API_TOKEN
+        sync: false
+      - key: PRIMARY_CLIENT_CLERK_USER_ID
+        sync: false
+      - key: SUPER_ADMIN_EMAILS
+        sync: false

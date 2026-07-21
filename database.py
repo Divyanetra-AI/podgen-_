@@ -309,6 +309,10 @@ def _run_migrations() -> None:
             "add business_profiles.max_ad_budget_daily",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS max_ad_budget_daily NUMERIC(10,2)",
         ),
+        (
+            "add business_profiles.approval_status",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) DEFAULT 'pending'",
+        ),
     ]
 
     for label, sql in migrations:

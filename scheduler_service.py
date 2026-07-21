@@ -101,7 +101,8 @@ def _trigger_pipeline_for_profile(profile: dict) -> None:
         status       = "researching_topics",
     )
     research_and_send_topics(
-        workflow_id, website_name, profile["whatsapp_phone"], api_key, gemini_model, page.get("summary", ""),
+        workflow_id, website_name, profile["whatsapp_phone"], api_key, gemini_model,
+        page.get("summary", ""), profile["clerk_user_id"],
     )
     db_upsert_business_profile(profile["clerk_user_id"], last_run_at=datetime.now(timezone.utc))
     logger.info("Scheduled pipeline run started — WF %s, client %s", workflow_id, profile["clerk_user_id"][:14])
@@ -193,9 +194,16 @@ def send_ad_performance_digests() -> None:
 def start_scheduler() -> None:
     """Call once from main.py's startup_event()."""
     from apscheduler.schedulers.background import BackgroundScheduler
+    now = datetime.now(timezone.utc)
     scheduler = BackgroundScheduler(timezone="UTC")
-    scheduler.add_job(run_due_pipelines, "interval", minutes=15, id="pipeline_scheduler", max_instances=1)
-    scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1)
-    scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1)
+    # next_run_time=now makes each job check immediately on startup instead of
+    # waiting a full interval for its first tick — otherwise every server
+    # restart adds up to a full interval of extra delay on top of however
+    # long the process was down, compounding drift on any due job (e.g. a
+    # daily 8am run restarted at 8:05 would otherwise not even check until
+    # 8:20, then still have to wait out the remaining schedule).
+    scheduler.add_job(run_due_pipelines, "interval", minutes=15, id="pipeline_scheduler", max_instances=1, next_run_time=now)
+    scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1, next_run_time=now)
+    scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1, next_run_time=now)
     scheduler.start()
     logger.info("Pipeline scheduler started — polling every 15 minutes; ad metrics every 6h; ad digest daily.")

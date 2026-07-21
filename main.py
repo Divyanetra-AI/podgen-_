@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Header, Depends, Form, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Header, Depends, Form, BackgroundTasks, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -73,6 +73,7 @@ def _backfill_primary_client_business_profile() -> None:
         onboarding_mode      = "manual",
         whatsapp_phone       = recent_wf.get("user_phone", ""),
         plan                 = "pro",
+        approval_status      = "approved",
         cadence              = "daily",
         timezone             = "Asia/Kolkata",
         run_hour_local       = 8,
@@ -853,11 +854,33 @@ async def notify_sms(req: WhatsAppRequest, _session: dict = Depends(verify_sessi
 
 @app.post("/api/webhook/whatsapp", response_class=PlainTextResponse)
 async def whatsapp_webhook(
+    request: Request,
     From: str = Form(...),
     Body: str = Form(...),
     background_tasks: BackgroundTasks = BackgroundTasks(),
 ):
     """Twilio calls this when someone messages +918796289594 on WhatsApp."""
+    # Verify this really came from Twilio before acting on it — without this,
+    # anyone who finds this URL could spoof "APPROVE AD" (spends real ad
+    # budget) or blog approve/reject replies for any phone number. Skipped
+    # (with a warning) only when TWILIO_AUTH_TOKEN isn't set, e.g. local dev
+    # without a configured Twilio account.
+    if TWILIO_TOKEN:
+        from twilio.request_validator import RequestValidator
+        form = await request.form()
+        params = {k: str(v) for k, v in form.items()}
+        signature = request.headers.get("X-Twilio-Signature", "")
+        # Render (and most PaaS reverse proxies) terminate TLS and forward
+        # over plain HTTP internally — request.url.scheme would read "http"
+        # here and every signature check would fail behind such a proxy, so
+        # trust X-Forwarded-Proto for the URL Twilio actually signed against.
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        signed_url = str(request.url.replace(scheme=proto))
+        if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
+            raise HTTPException(status_code=403, detail="Invalid Twilio signature")
+    else:
+        print("[ContentAI] WARNING: TWILIO_AUTH_TOKEN not set — webhook signature NOT verified.")
+
     sender       = _normalize_wa(From)               # whatsapp:+NNNN  (for sending)
     sender_plain = From.replace("whatsapp:", "").strip()  # +NNNN  (for DB lookup)
     text  = Body.strip()
@@ -1211,5 +1234,8 @@ if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     print(f"\n[ContentAI] Running at http://localhost:{port}\n")
-    uvicorn.run(app, host="localhost", port=port, reload=False)
+    # 0.0.0.0, not "localhost" — a hosting platform's reverse proxy (Render,
+    # Railway, etc.) connects from outside the loopback interface, and
+    # "localhost" would make the app completely unreachable in production.
+    uvicorn.run(app, host="0.0.0.0", port=port, reload=False)
 
