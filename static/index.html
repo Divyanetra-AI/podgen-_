@@ -987,542 +987,410 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 }
 
 /* ══════════════════════════════════════════════════
-   LANDING PAGE
-   Display type is Sora (loaded, previously unused because the shared
-   --font-display token resolves to Inter across this whole light scope) —
-   applied directly/hardcoded on landing headline classes only, so this
-   doesn't touch auth/dashboard, which stay on the shared token.
+   LANDING PAGE — warm cream / collage aesthetic
+   All landing-specific tokens live on #landingScreen itself (--lp-*), not
+   the shared :root/light-scope tokens, so the dashboard/auth screens are
+   completely untouched by this palette. Sora stays the display face
+   (hardcoded per class, not via the shared --font-display token, same
+   isolation principle as before).
 ══════════════════════════════════════════════════ */
 #landingScreen{
+  --lp-bg:#FCEEE3;--lp-bg2:#F7E3D3;
+  --lp-white:#FFFFFF;
+  --lp-ink:#17140F;--lp-ink2:#6E6A66;--lp-ink3:#A39D97;
+  --lp-border:rgba(23,20,15,.09);--lp-border2:rgba(23,20,15,.16);
+  --lp-violet:#8B5CF6;--lp-pink:#EC6BAA;--lp-orange:#FB923C;
+  --lp-grad:linear-gradient(90deg,var(--lp-violet) 0%,var(--lp-pink) 52%,var(--lp-orange) 100%);
+  --lp-shadow-sm:0 2px 10px rgba(23,20,15,.06);
+  --lp-shadow-md:0 14px 34px rgba(23,20,15,.10);
+  --lp-shadow-lg:0 30px 70px rgba(23,20,15,.14);
   flex-direction:column;min-height:100vh;
-  background:var(--bg);overflow:hidden;position:relative;
+  background:var(--lp-bg);overflow:hidden;position:relative;
+  font-family:'Inter',sans-serif;
 }
 
-/* Background radial glows — bold enough to actually read as a hero
-   backdrop, not a barely-visible tint (the earlier .05–.08 opacity values
-   were nearly invisible against white, which is a big part of why the hero
-   felt flat/vague — it was just black text on plain white). */
-.land-glow{position:absolute;pointer-events:none;border-radius:50%}
-.land-glow-1{
-  top:-320px;left:50%;transform:translateX(-50%);
-  width:1100px;height:760px;
-  background:radial-gradient(ellipse,rgba(79,70,229,.22) 0%,rgba(99,102,241,.08) 45%,transparent 72%);
-}
-.land-glow-2{
-  top:8%;right:-280px;
-  width:760px;height:760px;
-  background:radial-gradient(ellipse,rgba(219,39,119,.14) 0%,transparent 65%);
-}
-.land-glow-3{
-  bottom:-220px;left:-220px;
-  width:680px;height:680px;
-  background:radial-gradient(ellipse,rgba(13,148,136,.12) 0%,transparent 65%);
-}
-.land-glow-4{
-  top:-60px;left:50%;transform:translateX(-50%);
-  width:640px;height:640px;
-  background:radial-gradient(ellipse,rgba(99,102,241,.16) 0%,transparent 70%);
-}
-
-/* ── LAND NAVBAR — floating rounded pill, Taplio-style ─────────── */
+/* ── NAV — flat, no floating pill ──────────────────────────────── */
 .land-nav{
   display:flex;align-items:center;justify-content:space-between;
-  padding:14px 24px;position:relative;z-index:10;
-  margin:16px 24px 0;border-radius:100px;
-  background:rgba(255,255,255,.85);
-  border:1px solid var(--border);
-  box-shadow:var(--shadow-card);
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  padding:26px 48px;position:relative;z-index:10;
 }
-.land-logo{display:flex;align-items:center;gap:12px;text-decoration:none;cursor:pointer}
+.land-logo{display:flex;align-items:center;gap:10px;cursor:pointer}
 .land-logo-icon{
-  width:36px;height:36px;border-radius:9px;flex-shrink:0;
-  background:linear-gradient(135deg,#10b981,#06b6d4);
-  display:flex;align-items:center;justify-content:center;font-size:16px;
-  box-shadow:0 0 22px rgba(16,185,129,.4);
+  width:40px;height:40px;border-radius:12px;flex-shrink:0;
+  background:var(--lp-ink);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:17px;
 }
-.land-logo-name{
-  font-family:'Sora',sans-serif;font-size:17px;font-weight:800;color:var(--t1);letter-spacing:-.03em;
+.land-logo-name{font-family:'Sora',sans-serif;font-size:16px;font-weight:800;color:var(--lp-ink);letter-spacing:-.02em}
+.land-logo-by{display:none}
+.land-nav-links{display:flex;align-items:center;gap:38px}
+.land-nav-link{
+  font-size:14.5px;font-weight:500;color:var(--lp-ink);cursor:pointer;
+  background:none;border:none;font-family:'Inter',sans-serif;transition:opacity .2s;
 }
-.land-logo-by{
-  display:block;font-size:9px;font-weight:600;color:var(--t3);
-  text-transform:uppercase;letter-spacing:.1em;margin-top:-1px;
+.land-nav-link:hover{opacity:.55}
+.land-nav-r{display:flex;align-items:center;gap:10px}
+.nav-icon-btn{
+  width:44px;height:44px;border-radius:50%;background:#fff;border:none;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:var(--lp-shadow-sm);transition:transform .2s,box-shadow .2s;color:var(--lp-ink);
+  font-size:16px;
 }
-.land-nav-r{display:flex;align-items:center;gap:12px}
-.btn-nav-login{
-  background:transparent;border:1px solid var(--border);border-radius:100px;
-  padding:9px 22px;font-size:13px;font-weight:600;color:var(--t2);
-  cursor:pointer;font-family:'Inter',sans-serif;transition:all .2s;letter-spacing:.01em;
-}
-.btn-nav-login:hover{
-  border-color:var(--p);color:var(--p);
-  background:rgba(79,70,229,.06);
-}
+.nav-icon-btn:hover{transform:translateY(-2px);box-shadow:var(--lp-shadow-md)}
 
-/* ── HERO ────────────────────────────────────────── */
-.land-hero{
-  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  padding:76px 24px 56px;position:relative;z-index:1;
-}
+/* ── HERO ───────────────────────────────────────────────────────── */
+.land-hero{padding:56px 48px 96px;position:relative;z-index:1}
 .hero-grid{
-  display:grid;grid-template-columns:1fr 340px;gap:56px;align-items:center;
-  max-width:1180px;width:100%;margin:0 auto;text-align:left;
+  display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;
+  max-width:1360px;width:100%;margin:0 auto;text-align:left;
 }
 .hero-left{display:flex;flex-direction:column;align-items:flex-start}
-
-/* Quiet systems-status readout instead of a marketing pill badge. */
-.hero-status-line{
-  display:flex;align-items:center;gap:8px;margin-bottom:22px;
-  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
-  font-size:11.5px;font-weight:600;color:var(--t3);letter-spacing:.04em;
-}
-.hero-status-dot{
-  width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0;
-  box-shadow:0 0 8px rgba(22,163,74,.5);
-  animation:badge-pulse 2.2s ease-in-out infinite;
-}
-@keyframes badge-pulse{0%,100%{opacity:1}50%{opacity:.4}}
-
 .hero-h1{
-  font-family:'Sora',sans-serif;
-  font-size:clamp(38px,5.6vw,68px);
-  font-weight:800;line-height:1.1;letter-spacing:-.03em;
-  color:var(--t1);margin:0 0 20px;
+  font-family:'Sora',sans-serif;font-weight:800;
+  font-size:clamp(38px,4.4vw,60px);line-height:1.04;letter-spacing:-.03em;
+  color:var(--lp-ink);margin:0 0 22px;
 }
-/* Hand-marked highlighter stroke behind one word, instead of gradient-clip
-   text — a considered accent, not the same trick every AI tool uses. */
-.hl-mark{position:relative;white-space:nowrap;color:var(--t1)}
-.hl-mark::before{
-  content:'';position:absolute;left:-3%;right:-3%;bottom:4%;top:38%;
-  background:var(--p);opacity:.24;border-radius:3px;
-  transform:rotate(-1deg);z-index:0;
+.hero-h1 .grad{
+  background:var(--lp-grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
 }
-.hl-mark span{position:relative;z-index:1}
-
-.hero-sub{
-  font-size:clamp(15px,1.6vw,17px);color:var(--t2);
-  max-width:520px;line-height:1.7;margin:0 0 28px;font-weight:400;
-}
-
-.hero-channels{
-  display:flex;flex-wrap:wrap;justify-content:flex-start;gap:9px;margin:0 0 32px;
-}
-.hero-channel-chip{
-  display:inline-flex;align-items:center;gap:6px;
-  background:#fff;border:1px solid var(--border);border-radius:100px;
-  padding:6px 14px;font-size:12px;font-weight:600;color:var(--t2);
-  box-shadow:var(--shadow-soft);
-}
-
-.hero-ctas{display:flex;gap:14px;flex-wrap:wrap;justify-content:flex-start;align-items:center}
+.hero-sub{font-size:16.5px;color:var(--lp-ink2);max-width:460px;line-height:1.65;margin:0 0 32px}
+.hero-ctas{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
 .btn-hero-cta{
-  display:inline-flex;align-items:center;gap:9px;
-  border:none;border-radius:100px;
-  padding:16px 34px;font-size:15px;font-weight:700;
-  font-family:'Inter',sans-serif;cursor:pointer;transition:all .22s;
+  border:none;border-radius:100px;font-size:15px;font-weight:700;
+  font-family:'Inter',sans-serif;cursor:pointer;transition:transform .2s,box-shadow .2s;
 }
 .btn-hero-cta.primary{
-  background:var(--p);color:#fff;
-  box-shadow:0 8px 24px rgba(79,70,229,.3);
+  background:var(--lp-grad);color:#fff;
+  padding:8px 8px 8px 24px;display:inline-flex;align-items:center;gap:14px;
+  box-shadow:0 12px 28px rgba(139,92,246,.3);
 }
-.btn-hero-cta.primary:hover{
-  background:var(--p2);transform:translateY(-2px);
-  box-shadow:0 10px 32px rgba(79,70,229,.4);
+.btn-hero-cta.primary .cta-arrow{
+  width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.24);
+  display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;
 }
+.btn-hero-cta.primary:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(139,92,246,.4)}
 .btn-hero-cta.secondary{
-  background:#fff;border:1px solid var(--border);
-  color:var(--t1);
+  background:#fff;border:1.5px solid var(--lp-border2);color:var(--lp-ink);
+  padding:15px 28px;
 }
-.btn-hero-cta.secondary:hover{
-  background:var(--bg3);border-color:var(--border2);
-  transform:translateY(-2px);
+.btn-hero-cta.secondary:hover{transform:translateY(-2px);box-shadow:var(--lp-shadow-sm)}
+.hero-trust{display:flex;gap:20px;flex-wrap:wrap;font-size:13px;color:var(--lp-ink3);font-weight:500}
+.hero-trust span{display:inline-flex;align-items:center;gap:6px}
+.hero-trust span::before{content:'○';font-size:8px}
+
+/* ── HERO COLLAGE — 4 preview tiles + a central "analysis" card + a
+   floating WhatsApp-exchange card + a floating proof badge + a small
+   connector accent, absolutely positioned within a fixed-ratio stage.
+   Mirrors the reference's layered product-collage language, using our
+   own real content (blog/LinkedIn/podcast/Instagram previews, an SEO
+   score readout, and the actual WhatsApp approval exchange) rather than
+   stock photography. ─────────────────────────────────────────────── */
+.hero-stage{position:relative;width:100%;max-width:600px;height:600px;margin:0 auto}
+.collage-tile{
+  position:absolute;width:132px;border-radius:18px;overflow:hidden;
+  background:#fff;box-shadow:var(--lp-shadow-md);padding:14px;
+}
+.collage-tile.tl{top:6px;left:0}
+.collage-tile.tr{top:36px;right:6px}
+.collage-tile.bl{bottom:118px;left:2px}
+.collage-tile.br{bottom:64px;right:0}
+.ct-label{font-size:9.5px;font-weight:700;color:var(--lp-ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.ct-line{height:7px;border-radius:4px;background:var(--lp-bg2);margin-bottom:6px;width:100%}
+.ct-line.short{width:60%}
+.ct-badge{display:inline-block;font-size:9.5px;font-weight:700;padding:3px 8px;border-radius:6px;margin-bottom:8px}
+.ct-badge.li{background:rgba(10,102,194,.12);color:#0a66c2}
+.ct-wave{display:flex;align-items:flex-end;gap:2.5px;height:34px;margin-bottom:6px}
+.ct-wave span{flex:1;background:var(--lp-violet);border-radius:2px;opacity:.55}
+.ct-ig{
+  aspect-ratio:1;border-radius:12px;
+  background:linear-gradient(135deg,#8B5CF6,#EC6BAA,#FB923C);
+  display:flex;align-items:center;justify-content:center;font-size:22px;
 }
 
-.hero-trust{
-  margin-top:26px;display:flex;flex-wrap:wrap;justify-content:flex-start;
-  gap:8px 22px;font-size:12.5px;color:var(--t3);font-weight:500;
+.hero-center{
+  position:absolute;top:96px;left:50%;transform:translateX(-50%);
+  width:280px;background:var(--lp-ink);border-radius:22px;padding:22px;
+  box-shadow:var(--lp-shadow-lg);z-index:2;
 }
-.hero-trust span{display:inline-flex;align-items:center;gap:7px}
-.hero-trust span::before{content:'✓';color:var(--ok);font-weight:800}
+.hc-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.hc-title{font-family:'Sora',sans-serif;font-size:14.5px;font-weight:700;color:#fff;line-height:1.35;max-width:200px}
+.hc-dots{color:rgba(255,255,255,.4);font-size:16px;letter-spacing:1px}
+.hc-score-row{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.hc-score-ring{position:relative;width:56px;height:56px;flex-shrink:0}
+.hc-score-num{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-family:'Sora',sans-serif;font-size:14px;font-weight:800;color:#fff;
+}
+.hc-score-label{font-size:11px;color:rgba(255,255,255,.5)}
+.hc-score-val{font-size:12.5px;color:#fff;font-weight:700;margin-top:2px}
+.hc-status{
+  display:flex;align-items:center;gap:8px;font-size:11.5px;color:rgba(255,255,255,.55);
+  padding-top:14px;border-top:1px solid rgba(255,255,255,.1);
+}
+.hc-status-dot{width:6px;height:6px;border-radius:50%;background:var(--lp-orange);animation:hcPulse 1.8s ease-in-out infinite}
+@keyframes hcPulse{0%,100%{opacity:1}50%{opacity:.3}}
 
-/* ── LIVE OPERATIONS PANEL — animated systems-log, not a phone mockup ──
-   A small JS timeline (_heroOpsLoop(), see script) reveals .ops-row lines
-   in sequence via .show, then fans out the four channel names, holds,
-   and loops. Deliberately monospace + dark + log-style — this is meant
-   to read as real operations tooling, not a consumer chat-app screenshot,
-   while the actual proof point (a real WhatsApp exchange) still shows up
-   as literal log lines ("sent via WhatsApp" / "Reply received"). */
-.ops-panel-wrap{display:flex;justify-content:center;width:100%}
-.ops-panel{
-  width:100%;max-width:380px;background:#0b0b16;border-radius:20px;
-  border:1px solid rgba(255,255,255,.08);
-  box-shadow:0 30px 60px -20px rgba(11,11,26,.45),inset 0 1px 0 rgba(255,255,255,.05);
-  overflow:hidden;
+.hero-badge-float{
+  position:absolute;top:70px;right:-6px;z-index:3;
+  background:#fff;border-radius:100px;padding:9px 16px 9px 10px;
+  display:flex;align-items:center;gap:9px;box-shadow:var(--lp-shadow-md);
 }
-.ops-panel-head{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.08);
+.hbf-icon{
+  width:26px;height:26px;border-radius:50%;background:var(--lp-grad);
+  display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;
 }
-.ops-panel-title{
-  display:flex;align-items:center;gap:8px;
-  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
-  font-size:11.5px;font-weight:700;color:rgba(255,255,255,.75);letter-spacing:.04em;
+.hbf-num{font-family:'Sora',sans-serif;font-size:13px;font-weight:800;color:var(--lp-ink);line-height:1.1}
+.hbf-label{font-size:9.5px;color:var(--lp-ink3);font-weight:600}
+
+.hero-msg-float{
+  position:absolute;bottom:0;left:50%;transform:translateX(-42%);
+  width:280px;background:#fff;border-radius:18px;padding:16px 18px;
+  box-shadow:var(--lp-shadow-lg);z-index:3;
 }
-.ops-panel-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px rgba(22,163,74,.6)}
-.ops-panel-live{
-  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
-  font-size:10px;color:rgba(255,255,255,.35);letter-spacing:.06em;
+.hmf-row{display:flex;align-items:flex-start;gap:10px}
+.hmf-row + .hmf-row{margin-top:12px;padding-top:12px;border-top:1px solid var(--lp-border)}
+.hmf-ava{
+  width:26px;height:26px;border-radius:50%;flex-shrink:0;
+  background:var(--lp-grad);display:flex;align-items:center;justify-content:center;
+  font-size:11px;color:#fff;font-weight:700;
 }
-.ops-panel-body{padding:18px;display:flex;flex-direction:column;min-height:260px}
-.ops-row{
-  display:flex;align-items:flex-start;gap:10px;
-  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
-  font-size:12px;line-height:1.5;
-  opacity:0;transform:translateY(6px);max-height:0;overflow:hidden;
-  transition:opacity .4s ease,transform .4s ease,max-height .4s ease,margin-bottom .4s ease;
+.hmf-name{font-size:11.5px;font-weight:700;color:var(--lp-ink);display:inline}
+.hmf-time{font-size:10px;color:var(--lp-ink3);margin-left:6px}
+.hmf-text{font-size:12.5px;color:var(--lp-ink2);line-height:1.5;margin-top:2px}
+.hmf-text.ok{color:#16a34a;font-weight:600}
+
+.hero-connector{
+  position:absolute;top:132px;left:150px;width:16px;height:16px;border-radius:50%;
+  background:#fff;box-shadow:var(--lp-shadow-sm);z-index:2;
+  display:flex;align-items:center;justify-content:center;font-size:8px;
 }
-.ops-row.show{opacity:1;transform:translateY(0);max-height:44px;margin-bottom:13px}
-.ops-row-time{color:rgba(255,255,255,.32);flex-shrink:0}
-.ops-row-text{color:rgba(255,255,255,.82);flex:1}
-.ops-row-check{color:var(--ok);flex-shrink:0;font-weight:700}
-.ops-channels{
-  display:flex;flex-wrap:wrap;gap:7px;margin-top:2px;padding-left:60px;
-}
-.ops-channel-tag{
-  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
-  font-size:10.5px;font-weight:600;color:var(--p2);
-  background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.3);
-  border-radius:5px;padding:3px 8px;
-  opacity:0;transform:scale(.7);
-  transition:opacity .3s cubic-bezier(.34,1.56,.64,1),transform .35s cubic-bezier(.34,1.56,.64,1);
-}
-.ops-channel-tag.show{opacity:1;transform:scale(1)}
+
 @media(max-width:900px){
   .hero-grid{grid-template-columns:1fr;gap:44px;text-align:center}
   .hero-left{align-items:center}
-  .hero-channels,.hero-ctas,.hero-trust{justify-content:center}
+  .hero-ctas,.hero-trust{justify-content:center}
   .hero-h1{max-width:640px}
-  .ops-channels{padding-left:0;justify-content:center}
+  .land-nav-links{display:none}
+  .hero-stage{max-width:380px;height:420px}
+  .collage-tile,.hero-connector{display:none}
+  .hero-center{width:240px;top:0;padding:18px}
+  .hero-badge-float{top:-14px}
+  .hero-msg-float{width:240px}
 }
-
-/* ── HERO PRODUCT PREVIEW ──────────────────────────
-   A real screenshot-style anchor beneath the hero copy — without this the
-   hero is just floating text on empty space, which reads as a template
-   rather than a real product. */
-.hero-shot{
-  width:100%;max-width:920px;margin:56px auto 0;
-  background:#fff;border:1px solid var(--border);border-radius:18px;
-  overflow:hidden;box-shadow:var(--shadow-lg);
-  text-align:left;
-}
-.hero-shot-chrome{
-  display:flex;align-items:center;gap:14px;
-  padding:13px 18px;border-bottom:1px solid var(--border);background:var(--bg2);
-}
-.hero-shot-body{display:grid;grid-template-columns:260px 1fr;min-height:340px}
-.hs-side{padding:22px 18px;border-right:1px solid var(--border);background:var(--bg2)}
-.hs-side-label{
-  font-size:10.5px;font-weight:700;color:var(--t3);text-transform:uppercase;
-  letter-spacing:.08em;margin-bottom:16px;
-}
-.hs-topic{
-  font-size:12.5px;color:var(--t2);line-height:1.5;
-  padding:11px 12px;border-radius:10px;margin-bottom:8px;background:#fff;
-  border:1px solid var(--border);
-}
-.hs-topic.active{border-color:var(--p);box-shadow:0 0 0 3px var(--pglow)}
-.hs-topic-cat{
-  display:block;font-size:9.5px;font-weight:700;color:var(--p);
-  text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;
-}
-.hs-main{padding:26px 30px}
-.hs-main-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
-.hs-seo-badge{
-  background:rgba(22,163,74,.1);color:var(--ok);font-size:11px;font-weight:700;
-  padding:4px 12px;border-radius:100px;
-}
-.hs-main-meta{font-size:11.5px;color:var(--t3)}
-.hs-main-title{
-  font-family:'Sora',sans-serif;font-size:19px;font-weight:800;
-  color:var(--t1);line-height:1.35;margin-bottom:18px;letter-spacing:-.01em;
-}
-.hs-main-line{height:9px;border-radius:5px;background:var(--bg3);margin-bottom:10px;width:100%}
-.hs-main-line.short{width:70%}
-.hs-main-pubs{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}
-.hs-pub-chip{
-  font-size:11.5px;font-weight:600;color:var(--t2);
-  background:var(--bg2);border:1px solid var(--border);
-  padding:6px 12px;border-radius:100px;
-}
-@media(max-width:760px){
-  .hero-shot-body{grid-template-columns:1fr}
-  .hs-side{border-right:none;border-bottom:1px solid var(--border)}
-}
-
-@keyframes heroIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
-.hero-status-line{animation:heroIn .7s ease both}
-.hero-h1{animation:heroIn .7s .07s ease both}
-.hero-sub{animation:heroIn .7s .14s ease both}
-.hero-channels{animation:heroIn .7s .19s ease both}
-.hero-ctas{animation:heroIn .7s .24s ease both}
-.hero-trust{animation:heroIn .7s .29s ease both}
-.ops-panel-wrap{animation:heroIn .8s .3s ease both}
-@media(prefers-reduced-motion:reduce){
-  .hero-status-line,.hero-h1,.hero-sub,.hero-channels,.hero-ctas,.hero-trust,.ops-panel-wrap{animation:none}
-  .ops-row,.ops-channel-tag{transition:none}
-}
-
 @media(max-width:640px){
-  .land-nav{padding:16px 20px}
-  .land-logo-name{font-size:15px}
-  .land-hero{padding:60px 20px 50px}
-  .hero-shot{margin-top:40px;border-radius:14px}
-  .hero-ctas{flex-direction:column;align-items:stretch;max-width:300px;margin:0 auto}
+  .land-nav{padding:20px 20px}
+  .land-hero{padding:40px 20px 60px}
+  .hero-ctas{flex-direction:column;align-items:stretch;max-width:300px;margin:0 auto 22px}
   .btn-hero-cta{justify-content:center}
+  .btn-hero-cta.primary{padding:15px 20px;justify-content:center}
+  .btn-hero-cta.primary .cta-arrow{display:none}
+}
+
+/* Page-load entrance (hero only) + scroll-reveal system (everything else).
+   .reveal starts hidden; .reveal.in is added by an IntersectionObserver
+   (see script) the moment each element enters the viewport. Respects
+   prefers-reduced-motion by skipping the observer entirely (script-side)
+   and disabling these transitions here too, belt-and-suspenders. */
+@keyframes heroIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+.land-nav{animation:heroIn .6s ease both}
+.hero-h1{animation:heroIn .7s .06s ease both}
+.hero-sub{animation:heroIn .7s .12s ease both}
+.hero-ctas{animation:heroIn .7s .18s ease both}
+.hero-trust{animation:heroIn .7s .24s ease both}
+.hero-stage{animation:heroIn .8s .2s ease both}
+
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:translateY(0)}
+.reveal-stagger.in .reveal-child{opacity:1;transform:translateY(0)}
+.reveal-child{opacity:0;transform:translateY(20px);transition:opacity .6s ease,transform .6s ease}
+.reveal-child:nth-child(1){transition-delay:0s}
+.reveal-child:nth-child(2){transition-delay:.08s}
+.reveal-child:nth-child(3){transition-delay:.16s}
+.reveal-child:nth-child(4){transition-delay:.24s}
+.reveal-child:nth-child(5){transition-delay:.32s}
+.reveal-child:nth-child(6){transition-delay:.4s}
+@media(prefers-reduced-motion:reduce){
+  .land-nav,.hero-h1,.hero-sub,.hero-ctas,.hero-trust,.hero-stage{animation:none}
+  .reveal,.reveal-child{opacity:1;transform:none;transition:none}
 }
 
 /* ══════════════════════════════════════════════════
-   PROOF STRIP — short, factual, corporate-trust callouts.
-   No fabricated client logos or invented numbers; every claim here is a
-   real product guarantee (SEO scoring, one-approval fan-out, the ad-budget
-   double-check, the scheduler), not a vanity metric.
+   PROMO STRIP — thin contrasting band under the hero.
 ══════════════════════════════════════════════════ */
-.proof-strip{
-  position:relative;z-index:1;background:var(--bg2);
-  border-top:1px solid var(--border);border-bottom:1px solid var(--border);
-  padding:38px 48px;
+.promo-strip{
+  position:relative;z-index:1;background:#fff;
+  padding:16px 48px;text-align:center;
+  font-size:13.5px;color:var(--lp-ink2);
 }
-.proof-strip-inner{
-  max-width:1100px;margin:0 auto;
-  display:grid;grid-template-columns:repeat(4,1fr);gap:28px;
+.promo-strip b{color:var(--lp-ink);font-weight:700}
+.promo-strip a{
+  color:var(--lp-violet);font-weight:700;text-decoration:none;cursor:pointer;
+  margin-left:6px;display:inline-flex;align-items:center;gap:4px;
 }
-.proof-item{text-align:center}
-.proof-num{
-  font-family:'Sora',sans-serif;font-size:23px;font-weight:800;
-  color:var(--p);margin-bottom:6px;letter-spacing:-.01em;
+
+/* ── PLATFORM ROW — real integrations, not fabricated client logos ── */
+.platform-row{
+  position:relative;z-index:1;background:#fff;
+  padding:0 48px 44px;text-align:center;
 }
-.proof-label{font-size:12.5px;color:var(--t2);line-height:1.55}
-@media(max-width:760px){.proof-strip-inner{grid-template-columns:1fr 1fr;gap:26px 18px}}
+.platform-row-label{
+  font-size:11px;font-weight:700;color:var(--lp-ink3);text-transform:uppercase;
+  letter-spacing:.1em;margin-bottom:22px;
+}
+.platform-row-icons{display:flex;justify-content:center;align-items:center;gap:44px;flex-wrap:wrap}
+.platform-icon{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--lp-ink);opacity:.7}
 
 /* ══════════════════════════════════════════════════
-   WORKFLOW SECTION — "see it work". The single most differentiated asset
-   on the page (no competing AI content tool runs entirely off a WhatsApp
-   reply), so it sits right after the proof strip, ahead of the feature
-   grid, instead of buried at the bottom of the page.
+   WORKFLOW SECTION — "see it work".
 ══════════════════════════════════════════════════ */
-.workflow-section{
-  position:relative;z-index:1;padding:104px 48px;overflow:hidden;
-}
-.wf-glow{
-  position:absolute;top:-250px;right:-300px;
-  width:900px;height:900px;border-radius:50%;
-  background:radial-gradient(ellipse,rgba(79,70,229,.06) 0%,transparent 62%);
-  pointer-events:none;
-}
+.workflow-section{position:relative;z-index:1;padding:110px 48px;overflow:hidden;background:var(--lp-bg)}
 .workflow-inner{
   max-width:1100px;margin:0 auto;
   display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:center;
 }
 .wf-eyebrow{
-  font-size:11px;font-weight:700;color:var(--p);text-transform:uppercase;
+  font-size:11px;font-weight:700;color:var(--lp-violet);text-transform:uppercase;
   letter-spacing:.12em;margin-bottom:16px;
 }
 .wf-heading{
-  font-family:'Sora',sans-serif;font-size:clamp(28px,4vw,46px);
-  font-weight:800;color:var(--t1);line-height:1.15;margin-bottom:44px;letter-spacing:-.02em;
+  font-family:'Sora',sans-serif;font-size:clamp(28px,4vw,44px);
+  font-weight:800;color:var(--lp-ink);line-height:1.15;margin-bottom:44px;letter-spacing:-.02em;
 }
-.wf-accent{color:var(--p)}
+.wf-accent{
+  background:var(--lp-grad);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
 .wf-steps{display:flex;flex-direction:column;gap:32px}
 .wf-step{display:flex;align-items:flex-start;gap:20px}
 .wf-num{
   flex-shrink:0;width:40px;height:40px;border-radius:50%;
-  border:1px solid var(--border2);
+  border:1px solid var(--lp-border2);background:#fff;
   display:flex;align-items:center;justify-content:center;
-  font-size:11px;font-weight:700;color:var(--t2);
+  font-size:11px;font-weight:700;color:var(--lp-ink2);
   font-family:'Sora',sans-serif;letter-spacing:.06em;
 }
-.wf-step-title{font-family:'Sora',sans-serif;font-size:16px;font-weight:700;color:var(--t1);margin-bottom:5px}
-.wf-step-desc{font-size:14px;color:var(--t2);line-height:1.65}
+.wf-step-title{font-family:'Sora',sans-serif;font-size:16px;font-weight:700;color:var(--lp-ink);margin-bottom:5px}
+.wf-step-desc{font-size:14px;color:var(--lp-ink2);line-height:1.65}
 
-/* Browser/phone-chrome mockup card — a real preview of the WA Pipeline's
-   actual message flow, Taplio-style ("here's the actual product"). */
-.browser-card{
-  background:#fff;
-  border:1px solid var(--border);
-  border-radius:16px;overflow:hidden;
-  box-shadow:var(--shadow-lg);
-}
+.browser-card{background:#fff;border-radius:20px;overflow:hidden;box-shadow:var(--lp-shadow-lg)}
 .browser-titlebar{
-  display:flex;align-items:center;gap:14px;
-  padding:14px 18px;border-bottom:1px solid var(--border);
-  background:var(--bg2);
+  display:flex;align-items:center;gap:14px;padding:14px 18px;
+  border-bottom:1px solid var(--lp-border);background:var(--lp-bg2);
 }
 .browser-dots{display:flex;gap:7px;flex-shrink:0}
 .browser-dot{width:12px;height:12px;border-radius:50%}
 .browser-dot.r{background:#ff5f57}
 .browser-dot.y{background:#ffbd2e}
 .browser-dot.g{background:#28c840}
-.browser-url{
-  flex:1;display:flex;align-items:center;gap:6px;
-  font-size:12px;color:var(--t3);font-family:'Inter',sans-serif;
-}
-.browser-body{padding:22px;background:#eef0f5;display:flex;flex-direction:column;gap:10px}
+.browser-url{flex:1;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--lp-ink3)}
+.browser-body{padding:22px;background:var(--lp-bg2);display:flex;flex-direction:column;gap:10px}
 .wa-msg-bubble{
   max-width:88%;background:#fff;border-radius:14px;padding:14px 16px;
-  box-shadow:0 1px 2px rgba(16,24,40,.06);font-family:'Inter',sans-serif;
+  box-shadow:0 1px 2px rgba(23,20,15,.06);
   align-self:flex-start;border-bottom-left-radius:3px;
 }
 .wa-msg-bubble.out{
   align-self:flex-end;background:#dcf4e3;border-bottom-left-radius:14px;border-bottom-right-radius:3px;
 }
-.wa-msg-title{font-size:13px;font-weight:700;color:var(--t1);margin-bottom:10px}
-.wa-msg-topic{
-  display:flex;gap:8px;align-items:flex-start;
-  font-size:12.5px;color:var(--t2);padding:5px 0;line-height:1.5;
-}
-.wa-msg-topic b{color:var(--p);flex-shrink:0}
-.wa-msg-hint{font-size:11px;color:var(--t3);margin-top:10px;font-style:italic}
-.wa-msg-plain{font-size:13px;color:var(--t1);line-height:1.5}
-.wa-msg-plain.ok{color:var(--ok);font-weight:600}
+.wa-msg-title{font-size:13px;font-weight:700;color:var(--lp-ink);margin-bottom:10px}
+.wa-msg-topic{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--lp-ink2);padding:5px 0;line-height:1.5}
+.wa-msg-topic b{color:var(--lp-violet);flex-shrink:0}
+.wa-msg-hint{font-size:11px;color:var(--lp-ink3);margin-top:10px;font-style:italic}
+.wa-msg-plain{font-size:13px;color:var(--lp-ink);line-height:1.5}
+.wa-msg-plain.ok{color:#16a34a;font-weight:600}
 
 /* ══════════════════════════════════════════════════
-   FEATURE SECTION — six specific desks, not three vague ones.
+   FEATURE SECTION
 ══════════════════════════════════════════════════ */
-.land-section{position:relative;z-index:1;padding:104px 48px}
-.land-section:nth-of-type(even){background:var(--bg2)}
+.land-section{position:relative;z-index:1;padding:110px 48px}
+.land-section:nth-of-type(even){background:#fff}
 .land-section-inner{max-width:1100px;margin:0 auto}
 .sec-head{text-align:center;margin-bottom:60px}
 .sec-title{
-  font-family:'Sora',sans-serif;font-size:clamp(30px,4.6vw,48px);font-weight:800;
-  color:var(--t1);margin-bottom:16px;letter-spacing:-.02em;
+  font-family:'Sora',sans-serif;font-size:clamp(30px,4.6vw,46px);font-weight:800;
+  color:var(--lp-ink);margin-bottom:16px;letter-spacing:-.02em;
 }
-.sec-sub{
-  font-size:clamp(14px,1.6vw,17px);color:var(--t2);
-  max-width:560px;margin:0 auto;line-height:1.75;
-}
+.sec-sub{font-size:clamp(14px,1.6vw,17px);color:var(--lp-ink2);max-width:560px;margin:0 auto;line-height:1.75}
 .feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
 .feat-card{
-  background:#fff;
-  border:1px solid var(--border);
-  border-radius:20px;padding:32px 28px;
-  transition:border-color .28s,box-shadow .28s,transform .28s;
-  position:relative;overflow:hidden;
+  background:#fff;border-radius:20px;padding:32px 28px;
+  box-shadow:var(--lp-shadow-sm);
+  transition:box-shadow .28s,transform .28s;position:relative;overflow:hidden;
 }
-.feat-card:hover{
-  border-color:var(--border2);
-  box-shadow:var(--shadow-card);
-  transform:translateY(-4px);
-}
-.feat-icon{
-  width:48px;height:48px;border-radius:13px;
-  display:flex;align-items:center;justify-content:center;
-  margin-bottom:22px;
-}
-.feat-icon.c-research{background:rgba(79,70,229,.12)}
-.feat-icon.c-editorial{background:rgba(37,99,235,.12)}
-.feat-icon.c-audio{background:rgba(13,148,136,.12)}
-.feat-icon.c-social{background:rgba(219,39,119,.12)}
-.feat-icon.c-ads{background:rgba(180,83,9,.12)}
-.feat-icon.c-ops{background:rgba(71,85,105,.12)}
-.feat-card-title{
-  font-family:'Sora',sans-serif;font-size:17px;font-weight:700;
-  color:var(--t1);margin-bottom:11px;letter-spacing:-.005em;
-}
-.feat-card-desc{font-size:13.5px;color:var(--t2);line-height:1.75}
+.feat-card:hover{box-shadow:var(--lp-shadow-md);transform:translateY(-4px)}
+.feat-icon{width:48px;height:48px;border-radius:13px;display:flex;align-items:center;justify-content:center;margin-bottom:22px}
+.feat-icon.c-research{background:rgba(139,92,246,.12)}
+.feat-icon.c-editorial{background:rgba(236,107,170,.14)}
+.feat-icon.c-audio{background:rgba(251,146,60,.14)}
+.feat-icon.c-social{background:rgba(139,92,246,.12)}
+.feat-icon.c-ads{background:rgba(236,107,170,.14)}
+.feat-icon.c-ops{background:rgba(23,20,15,.06)}
+.feat-card-title{font-family:'Sora',sans-serif;font-size:17px;font-weight:700;color:var(--lp-ink);margin-bottom:11px;letter-spacing:-.005em}
+.feat-card-desc{font-size:13.5px;color:var(--lp-ink2);line-height:1.75}
 
 /* ══════════════════════════════════════════════════
    PRICING SECTION
 ══════════════════════════════════════════════════ */
 .pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
 .pricing-card{
-  background:#fff;
-  border:1px solid var(--border);
-  border-radius:20px;padding:36px 30px;
-  transition:border-color .28s,box-shadow .28s,transform .28s;
-  display:flex;flex-direction:column;position:relative;
+  background:#fff;border-radius:22px;padding:36px 30px;
+  box-shadow:var(--lp-shadow-sm);
+  transition:box-shadow .28s,transform .28s;display:flex;flex-direction:column;position:relative;
 }
-.pricing-card:hover{border-color:var(--border2);transform:translateY(-4px)}
-.pricing-card.featured{
-  border-color:var(--p);border-width:2px;
-  box-shadow:var(--shadow-card);
-}
+.pricing-card:hover{box-shadow:var(--lp-shadow-md);transform:translateY(-4px)}
+.pricing-card.featured{box-shadow:0 0 0 2px var(--lp-violet),var(--lp-shadow-md)}
 .pricing-badge{
   position:absolute;top:-13px;left:50%;transform:translateX(-50%);
-  background:var(--p);color:#fff;font-size:11px;font-weight:800;
+  background:var(--lp-grad);color:#fff;font-size:11px;font-weight:800;
   padding:5px 16px;border-radius:100px;letter-spacing:.03em;
 }
-.pricing-name{font-family:'Sora',sans-serif;font-size:20px;font-weight:800;color:var(--t1);margin-bottom:6px}
-.pricing-cadence{font-size:13px;color:var(--t2);margin-bottom:24px}
+.pricing-name{font-family:'Sora',sans-serif;font-size:20px;font-weight:800;color:var(--lp-ink);margin-bottom:6px}
+.pricing-cadence{font-size:13px;color:var(--lp-ink2);margin-bottom:24px}
 .pricing-features{list-style:none;margin:0 0 28px;padding:0;flex:1}
 .pricing-features li{
-  font-size:14px;color:var(--t1);padding:9px 0;
-  border-top:1px solid var(--border);display:flex;gap:9px;align-items:flex-start;
+  font-size:14px;color:var(--lp-ink);padding:9px 0;
+  border-top:1px solid var(--lp-border);display:flex;gap:9px;align-items:flex-start;
 }
 .pricing-features li:first-child{border-top:none}
-.pricing-features li.no{color:var(--t3)}
+.pricing-features li.no{color:var(--lp-ink3)}
 .pricing-cta{
   width:100%;padding:14px;border:none;border-radius:100px;
   font-family:'Inter',sans-serif;font-size:14px;font-weight:700;cursor:pointer;
-  background:var(--bg3);border:1px solid var(--border);color:var(--t1);
-  transition:all .22s;
+  background:var(--lp-bg2);color:var(--lp-ink);transition:all .22s;
 }
-.pricing-card.featured .pricing-cta{background:var(--p);color:#fff;border-color:transparent}
-.pricing-cta:hover{transform:translateY(-2px);filter:brightness(1.05)}
+.pricing-card.featured .pricing-cta{background:var(--lp-grad);color:#fff}
+.pricing-cta:hover{transform:translateY(-2px);filter:brightness(1.04)}
 @media(max-width:900px){.pricing-grid{grid-template-columns:1fr}}
 
 /* ══════════════════════════════════════════════════
-   CLOSING CTA BAND — inverted dark treatment for contrast/rhythm before
-   the footer; colors are hardcoded (not token-driven) since this section
+   CLOSING CTA BAND — inverted dark treatment, recolored to the new
+   violet/pink/orange family; hardcoded (not token-driven) since it
    deliberately breaks from the page's light scope for one beat.
 ══════════════════════════════════════════════════ */
-.cta-band{
-  position:relative;z-index:1;padding:100px 48px;text-align:center;
-  background:#0b0b1a;overflow:hidden;
-}
+.cta-band{position:relative;z-index:1;padding:110px 48px;text-align:center;background:var(--lp-ink);overflow:hidden}
 .cta-band::before{
   content:'';position:absolute;inset:0;
-  background:radial-gradient(ellipse at 50% 0%,rgba(99,102,241,.28) 0%,transparent 60%);
+  background:radial-gradient(ellipse at 50% 0%,rgba(139,92,246,.32) 0%,rgba(251,146,60,.08) 45%,transparent 65%);
   pointer-events:none;
 }
 .cta-band-inner{position:relative;z-index:1;max-width:600px;margin:0 auto}
-.cta-band-title{
-  font-family:'Sora',sans-serif;font-size:clamp(26px,4vw,40px);font-weight:800;
-  color:#fff;margin-bottom:16px;letter-spacing:-.02em;
-}
-.cta-band-sub{font-size:15px;color:rgba(255,255,255,.65);line-height:1.7;margin-bottom:34px}
+.cta-band-title{font-family:'Sora',sans-serif;font-size:clamp(26px,4vw,40px);font-weight:800;color:#fff;margin-bottom:16px;letter-spacing:-.02em}
+.cta-band-sub{font-size:15px;color:rgba(255,255,255,.6);line-height:1.7;margin-bottom:34px}
 .btn-cta-band{
   display:inline-flex;align-items:center;gap:9px;border:none;border-radius:100px;
   padding:16px 38px;font-size:15px;font-weight:700;font-family:'Inter',sans-serif;
-  cursor:pointer;transition:all .22s;background:#fff;color:#0b0b1a;
+  cursor:pointer;transition:all .22s;background:#fff;color:var(--lp-ink);
 }
 .btn-cta-band:hover{transform:translateY(-2px);box-shadow:0 10px 32px rgba(255,255,255,.18)}
 
 /* Footer */
-.land-footer{
-  position:relative;z-index:1;
-  border-top:1px solid var(--border);
-  padding:28px 48px;
-  display:flex;align-items:center;justify-content:space-between;
-}
+.land-footer{position:relative;z-index:1;padding:32px 48px;display:flex;align-items:center;justify-content:space-between}
 .lf-left{display:flex;align-items:center;gap:16px}
 .lf-brand{display:flex;align-items:center;gap:9px}
-.lf-logo-icon{
-  width:24px;height:24px;border-radius:6px;
-  background:linear-gradient(135deg,var(--p),var(--p2));
-  display:flex;align-items:center;justify-content:center;font-size:10px;
-}
-.lf-brand-name{
-  font-family:'Sora',sans-serif;font-size:12px;font-weight:800;
-  color:var(--t2);letter-spacing:.1em;text-transform:uppercase;
-}
-.lf-copy{font-size:11px;color:var(--t3)}
+.lf-logo-icon{width:24px;height:24px;border-radius:6px;background:var(--lp-ink);display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff}
+.lf-brand-name{font-family:'Sora',sans-serif;font-size:12px;font-weight:800;color:var(--lp-ink2);letter-spacing:.1em;text-transform:uppercase}
+.lf-copy{font-size:11px;color:var(--lp-ink3)}
 .lf-links{display:flex;gap:28px}
-.lf-link{
-  font-size:11px;font-weight:600;color:var(--t3);
-  letter-spacing:.09em;text-transform:uppercase;
-  cursor:pointer;transition:color .15s;text-decoration:none;
-}
-.lf-link:hover{color:var(--p)}
+.lf-link{font-size:11px;font-weight:600;color:var(--lp-ink3);letter-spacing:.09em;text-transform:uppercase;cursor:pointer;transition:color .15s;text-decoration:none}
+.lf-link:hover{color:var(--lp-violet)}
 
 @media(max-width:900px){
   .feat-grid{grid-template-columns:1fr}
@@ -1531,7 +1399,9 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 @media(max-width:640px){
   .land-section{padding:72px 20px}
   .workflow-section{padding:72px 20px}
-  .proof-strip{padding:32px 20px}
+  .promo-strip{padding:14px 20px}
+  .platform-row{padding:0 20px 36px}
+  .platform-row-icons{gap:24px}
   .cta-band{padding:76px 20px}
   .land-footer{padding:24px 20px;flex-direction:column;gap:14px;text-align:center}
   .lf-left{flex-direction:column;gap:6px}
@@ -1711,23 +1581,21 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 
 <!-- ═══════════ LANDING ═══════════ -->
 <div id="landingScreen" class="screen active">
-  <!-- Background glow layers -->
-  <div class="land-glow land-glow-1"></div>
-  <div class="land-glow land-glow-2"></div>
-  <div class="land-glow land-glow-3"></div>
-  <div class="land-glow land-glow-4"></div>
 
   <!-- Navbar -->
   <nav class="land-nav">
     <div class="land-logo" onclick="window.scrollTo({top:0,behavior:'smooth'})">
       <div class="land-logo-icon">✦</div>
-      <div>
-        <span class="land-logo-name">ContentAI</span>
-        <span class="land-logo-by">by Divyanetra</span>
-      </div>
+      <span class="land-logo-name">ContentAI</span>
+    </div>
+    <div class="land-nav-links">
+      <button class="land-nav-link" onclick="document.getElementById('howItWorksSection').scrollIntoView({behavior:'smooth'})">How it works</button>
+      <button class="land-nav-link" onclick="document.getElementById('featuresSection').scrollIntoView({behavior:'smooth'})">Features</button>
+      <button class="land-nav-link" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">Pricing</button>
     </div>
     <div class="land-nav-r">
-      <button class="btn-nav-login" onclick="openApp()">Member Login</button>
+      <button class="nav-icon-btn" title="View plans" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">→</button>
+      <button class="nav-icon-btn" title="Member login" onclick="openApp()">👤</button>
     </div>
   </nav>
 
@@ -1735,93 +1603,91 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   <section class="land-hero">
     <div class="hero-grid">
       <div class="hero-left">
-        <div class="hero-status-line">
-          <span class="hero-status-dot"></span>
-          LIVE — 6 CHANNELS CONNECTED
-        </div>
         <h1 class="hero-h1">
           Approve by text.<br>
-          Publish <span class="hl-mark"><span>everywhere.</span></span>
+          <span class="grad">Publish everywhere.</span>
         </h1>
         <p class="hero-sub">
           A full content desk — research, SEO blog writing, podcast production, and social
           publishing — run by AI and signed off by you, over a single WhatsApp thread.
-          Nothing goes out without your reply.
         </p>
-        <div class="hero-channels">
-          <span class="hero-channel-chip">📝 SEO Blog</span>
-          <span class="hero-channel-chip">🎙️ Podcast</span>
-          <span class="hero-channel-chip">🔗 LinkedIn</span>
-          <span class="hero-channel-chip">🐦 X</span>
-          <span class="hero-channel-chip">📸 Instagram</span>
-          <span class="hero-channel-chip">📢 Ads</span>
-        </div>
         <div class="hero-ctas">
           <button class="btn-hero-cta primary" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">
-            View Plans
+            Start for free <span class="cta-arrow">→</span>
           </button>
-          <button class="btn-hero-cta secondary" onclick="openApp()">
-            Member Login
-          </button>
+          <button class="btn-hero-cta secondary" onclick="openApp()">Member Login</button>
         </div>
         <div class="hero-trust">
-          <span>SEO-scored before you approve</span>
-          <span>Nothing publishes without your reply</span>
-          <span>Ad budget capped twice in code</span>
+          <span>31-day free trial</span>
+          <span>No credit card required</span>
+          <span>Cancel anytime</span>
         </div>
       </div>
 
-      <!-- Live Operations Panel — real static markup, JS just toggles .show
-           on each row in sequence (see _heroOpsLoop()). Reduced-motion
-           visitors get every row shown at once, no animation. Framed as an
-           operations log, not a phone screenshot — the WhatsApp exchange
-           still shows up as literal log lines below. -->
-      <div class="ops-panel-wrap">
-        <div class="ops-panel">
-          <div class="ops-panel-head">
-            <div class="ops-panel-title"><span class="ops-panel-dot"></span> PODGEN — LIVE FEED</div>
-            <div class="ops-panel-live">MERIDIAN CONSULTING</div>
+      <!-- Hero collage — real content previews, not stock photography -->
+      <div class="hero-stage reveal-stagger in">
+        <div class="collage-tile tl">
+          <div class="ct-label">Blog</div>
+          <div class="ct-line"></div><div class="ct-line"></div><div class="ct-line short"></div>
+        </div>
+        <div class="collage-tile tr">
+          <div class="ct-badge li">🔗 LinkedIn</div>
+          <div class="ct-line"></div><div class="ct-line short"></div>
+        </div>
+        <div class="collage-tile bl">
+          <div class="ct-label">Podcast</div>
+          <div class="ct-wave">
+            <span style="height:40%"></span><span style="height:80%"></span><span style="height:55%"></span>
+            <span style="height:95%"></span><span style="height:35%"></span><span style="height:70%"></span>
+            <span style="height:50%"></span><span style="height:85%"></span>
           </div>
-          <div class="ops-panel-body">
-            <div class="ops-row" id="opRow1">
-              <span class="ops-row-time">08:02</span>
-              <span class="ops-row-text">Researching Meridian Consulting…</span>
-              <span class="ops-row-check">✓</span>
+        </div>
+        <div class="collage-tile br">
+          <div class="ct-label">Instagram</div>
+          <div class="ct-ig">📸</div>
+        </div>
+
+        <div class="hero-connector">✨</div>
+
+        <div class="hero-center">
+          <div class="hc-top">
+            <div class="hc-title">How to Cut Onboarding Time in Half</div>
+            <div class="hc-dots">⋯</div>
+          </div>
+          <div class="hc-score-row">
+            <div class="hc-score-ring" style="background:conic-gradient(var(--lp-orange) 0% 94%, rgba(255,255,255,.15) 94% 100%)">
+              <div style="position:absolute;inset:6px;border-radius:50%;background:var(--lp-ink)"></div>
+              <div class="hc-score-num">94</div>
             </div>
-            <div class="ops-row" id="opRow2">
-              <span class="ops-row-time">08:04</span>
-              <span class="ops-row-text">3 topics ready — sent via WhatsApp</span>
-              <span class="ops-row-check">✓</span>
+            <div>
+              <div class="hc-score-label">SEO Score</div>
+              <div class="hc-score-val">Ready to publish</div>
             </div>
-            <div class="ops-row" id="opRow3">
-              <span class="ops-row-time">08:19</span>
-              <span class="ops-row-text">Reply received: "1"</span>
-              <span class="ops-row-check">✓</span>
+          </div>
+          <div class="hc-status"><span class="hc-status-dot"></span> Drafting… analysing keywords</div>
+        </div>
+
+        <div class="hero-badge-float">
+          <div class="hbf-icon">✓</div>
+          <div>
+            <div class="hbf-num">94/100</div>
+            <div class="hbf-label">SEO SCORED</div>
+          </div>
+        </div>
+
+        <div class="hero-msg-float">
+          <div class="hmf-row">
+            <div class="hmf-ava">C</div>
+            <div>
+              <span class="hmf-name">Conrad</span><span class="hmf-time">08:35</span>
+              <div class="hmf-text">APPROVE</div>
             </div>
-            <div class="ops-row" id="opRow4">
-              <span class="ops-row-time">08:19</span>
-              <span class="ops-row-text">Drafting SEO article…</span>
-              <span class="ops-row-check">✓</span>
-            </div>
-            <div class="ops-row" id="opRow5">
-              <span class="ops-row-time">08:34</span>
-              <span class="ops-row-text">SEO score 94/100 — sent for approval</span>
-              <span class="ops-row-check">✓</span>
-            </div>
-            <div class="ops-row" id="opRow6">
-              <span class="ops-row-time">08:35</span>
-              <span class="ops-row-text">Reply received: "APPROVE"</span>
-              <span class="ops-row-check">✓</span>
-            </div>
-            <div class="ops-row" id="opRow7">
-              <span class="ops-row-time">08:35</span>
-              <span class="ops-row-text">Publishing →</span>
-            </div>
-            <div class="ops-channels">
-              <span class="ops-channel-tag" id="chBlog">Blog</span>
-              <span class="ops-channel-tag" id="chLinkedIn">LinkedIn</span>
-              <span class="ops-channel-tag" id="chX">X</span>
-              <span class="ops-channel-tag" id="chIG">Instagram</span>
+          </div>
+          <div class="hmf-row">
+            <div class="hmf-ava">🤖</div>
+            <div>
+              <span class="hmf-name">Podgen</span><span class="hmf-time">08:35</span>
+              <div class="hmf-text ok">✅ Published — live everywhere.</div>
             </div>
           </div>
         </div>
@@ -1829,35 +1695,30 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
     </div>
   </section>
 
-  <!-- ── PROOF STRIP ───────────────────────────────── -->
-  <div class="proof-strip">
-    <div class="proof-strip-inner">
-      <div class="proof-item">
-        <div class="proof-num">1 Reply</div>
-        <div class="proof-label">Publishes to every channel at once</div>
-      </div>
-      <div class="proof-item">
-        <div class="proof-num">0–100</div>
-        <div class="proof-label">Every blog ships with a live SEO score</div>
-      </div>
-      <div class="proof-item">
-        <div class="proof-num">2×</div>
-        <div class="proof-label">Ad budget checked twice before a rupee spends</div>
-      </div>
-      <div class="proof-item">
-        <div class="proof-num">24/7</div>
-        <div class="proof-label">Runs on your schedule, zero manual triggering</div>
-      </div>
+  <!-- ── PROMO STRIP ───────────────────────────────── -->
+  <div class="promo-strip">
+    Every plan includes AI research, SEO scoring, and unlimited topic suggestions.
+    <a onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">See plans →</a>
+  </div>
+
+  <!-- ── PLATFORM ROW — real integrations, not fabricated logos ── -->
+  <div class="platform-row">
+    <div class="platform-row-label">Publishes directly to</div>
+    <div class="platform-row-icons">
+      <span class="platform-icon">🔗 LinkedIn</span>
+      <span class="platform-icon">📸 Instagram</span>
+      <span class="platform-icon">🐦 X</span>
+      <span class="platform-icon">💬 WhatsApp</span>
+      <span class="platform-icon">🔎 Google Ads</span>
     </div>
   </div>
 
   <!-- ── WORKFLOW SECTION — "see it work" ──────────── -->
-  <section class="workflow-section">
-    <div class="wf-glow"></div>
+  <section class="workflow-section" id="howItWorksSection">
     <div class="workflow-inner">
 
       <!-- Left: heading + steps -->
-      <div>
+      <div class="reveal">
         <div class="wf-eyebrow">How it actually works</div>
         <h2 class="wf-heading">It's just a<br><span class="wf-accent">text message.</span></h2>
         <div class="wf-steps">
@@ -1885,8 +1746,8 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
         </div>
       </div>
 
-      <!-- Right: real product preview, phone-chrome mockup -->
-      <div class="browser-card">
+      <!-- Right: real product preview -->
+      <div class="browser-card reveal">
         <div class="browser-titlebar">
           <div class="browser-dots">
             <div class="browser-dot r"></div>
@@ -1914,17 +1775,17 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   </section>
 
   <!-- ── FEATURE SECTION — six desks, not three vague cards ── -->
-  <section class="land-section">
+  <section class="land-section" id="featuresSection">
     <div class="land-section-inner">
-      <div class="sec-head">
+      <div class="sec-head reveal">
         <h2 class="sec-title">Every desk, run by AI</h2>
         <p class="sec-sub">The five specialist hires a real content operation needs — research, writing, audio, social, and ads — running as one system.</p>
       </div>
-      <div class="feat-grid">
+      <div class="feat-grid reveal-stagger reveal">
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-research">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(79,70,229,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(139,92,246,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
           </div>
@@ -1932,9 +1793,9 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <div class="feat-card-desc">Two AI agents study your site once — your niche, your audience, your voice — so every topic pitch after that is specific to your business, never a generic template.</div>
         </div>
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-editorial">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(37,99,235,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(236,107,170,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
               <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
             </svg>
@@ -1943,9 +1804,9 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <div class="feat-card-desc">Full blog posts with keywords, meta description, FAQ schema, and a live SEO score out of 100 — so you know it's publish-ready before you ever say yes.</div>
         </div>
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-audio">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(13,148,136,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(251,146,60,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
               <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/>
             </svg>
@@ -1954,9 +1815,9 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <div class="feat-card-desc">Turn any approved article into a natural, multi-speaker episode with studio-quality AI voices — script, audio, and show notes, no studio required.</div>
         </div>
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-social">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(219,39,119,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(139,92,246,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
               <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
               <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
@@ -1966,19 +1827,19 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <div class="feat-card-desc">Every piece fans out automatically — a LinkedIn post, an X post, an Instagram caption with its own graphic, and a designed carousel — published directly, not copy-pasted.</div>
         </div>
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-ads">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(217,119,6,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="rgba(217,119,6,0.9)"/>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(236,107,170,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="rgba(236,107,170,0.9)"/>
             </svg>
           </div>
           <div class="feat-card-title">Ad campaigns, never auto-spent</div>
           <div class="feat-card-desc">The agent proposes campaigns across Meta, LinkedIn, Google, TikTok, Pinterest, and X — but nothing launches until you reply APPROVE AD, and your budget ceiling is enforced twice in code.</div>
         </div>
 
-        <div class="feat-card">
+        <div class="feat-card reveal-child">
           <div class="feat-icon c-ops">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(71,85,105,0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(23,20,15,0.8)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
           </div>
@@ -1993,13 +1854,13 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   <!-- ── PRICING SECTION ───────────────────────────── -->
   <section class="land-section" id="pricingSection">
     <div class="land-section-inner">
-      <div class="sec-head">
+      <div class="sec-head reveal">
         <h2 class="sec-title">Pick your plan</h2>
         <p class="sec-sub">Bring your website, choose a cadence — we run the whole marketing pipeline through WhatsApp from there.</p>
       </div>
-      <div class="pricing-grid">
+      <div class="pricing-grid reveal-stagger reveal">
 
-        <div class="pricing-card">
+        <div class="pricing-card reveal-child">
           <div class="pricing-name">Starter</div>
           <div class="pricing-cadence">1 pipeline run / week</div>
           <ul class="pricing-features">
@@ -2012,7 +1873,7 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <button class="pricing-cta" onclick="choosePlan('starter')">Choose Starter</button>
         </div>
 
-        <div class="pricing-card featured">
+        <div class="pricing-card featured reveal-child">
           <div class="pricing-badge">Most popular</div>
           <div class="pricing-name">Growth</div>
           <div class="pricing-cadence">1 pipeline run / day</div>
@@ -2026,7 +1887,7 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
           <button class="pricing-cta" onclick="choosePlan('growth')">Choose Growth</button>
         </div>
 
-        <div class="pricing-card">
+        <div class="pricing-card reveal-child">
           <div class="pricing-name">Pro</div>
           <div class="pricing-cadence">1 pipeline run / day</div>
           <ul class="pricing-features">
@@ -2045,7 +1906,7 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 
   <!-- ── CLOSING CTA BAND ──────────────────────────── -->
   <section class="cta-band">
-    <div class="cta-band-inner">
+    <div class="cta-band-inner reveal">
       <h2 class="cta-band-title">Your content desk is ready. Is your phone?</h2>
       <p class="cta-band-sub">Pick a plan, connect your WhatsApp number, and your first topic list lands on the next scheduled run.</p>
       <button class="btn-cta-band" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">View Plans</button>
@@ -3647,44 +3508,31 @@ async function init(){
 }
 init();
 
-// Landing hero — animated Live Operations Panel. Every log row/channel tag
-// is real static HTML (id="opRow1".."opRow7", "chBlog"/"chLinkedIn"/"chX"/
-// "chIG"), default-hidden via the .ops-row/.ops-channel-tag CSS; this just
-// adds .show to reveal them in sequence, holds on the "published" state,
-// then clears and loops. Runs unconditionally (cheap even off-screen)
-// except under prefers-reduced-motion, where it shows the final state
-// once and never animates.
-function _heroOpsLoop(){
-  const rows=['opRow1','opRow2','opRow3','opRow4','opRow5','opRow6','opRow7'];
-  const channels=['chBlog','chLinkedIn','chX','chIG'];
+// Landing page — scroll-triggered reveal. Elements marked .reveal (and
+// .reveal-stagger containers, whose .reveal-child items step in one after
+// another via CSS transition-delay) start hidden and get .in added the
+// moment they enter the viewport, via one shared IntersectionObserver
+// rather than one per element. Degrades safely: if IntersectionObserver
+// isn't available, or the visitor prefers reduced motion, everything is
+// just revealed immediately instead of staying invisible.
+function _initScrollReveal(){
+  const targets=document.querySelectorAll('#landingScreen .reveal');
   const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const byId=id=>document.getElementById(id);
-  if(reduceMotion){
-    rows.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
-    channels.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
+  if(reduceMotion||!('IntersectionObserver' in window)){
+    targets.forEach(el=>el.classList.add('in'));
     return;
   }
-  let i=0;
-  function next(){
-    if(i<rows.length){
-      const el=byId(rows[i]);
-      if(el)el.classList.add('show');
-      i++;
-      setTimeout(next,i===2?1800:750);
-    }else if(i===rows.length){
-      channels.forEach((id,idx)=>setTimeout(()=>{const el=byId(id);if(el)el.classList.add('show')},idx*150));
-      i++;
-      setTimeout(next,2800);
-    }else{
-      rows.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
-      channels.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
-      i=0;
-      setTimeout(next,900);
-    }
-  }
-  next();
+  const io=new IntersectionObserver((entries)=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    });
+  },{threshold:0.15,rootMargin:'0px 0px -60px 0px'});
+  targets.forEach(el=>io.observe(el));
 }
-_heroOpsLoop();
+_initScrollReveal();
 
 // ════════════════════════════════════════
 // TOPIC RESEARCH (AI Agents)
