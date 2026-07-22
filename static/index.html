@@ -1069,31 +1069,35 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   max-width:1180px;width:100%;margin:0 auto;text-align:left;
 }
 .hero-left{display:flex;flex-direction:column;align-items:flex-start}
-.hero-badge{
-  display:inline-flex;align-items:center;gap:8px;
-  background:rgba(79,70,229,.08);border:1px solid rgba(79,70,229,.2);
-  border-radius:100px;padding:6px 18px;
-  font-size:10.5px;font-weight:700;color:var(--p);
-  text-transform:uppercase;letter-spacing:.12em;margin-bottom:26px;
-  backdrop-filter:blur(8px);
+
+/* Quiet systems-status readout instead of a marketing pill badge. */
+.hero-status-line{
+  display:flex;align-items:center;gap:8px;margin-bottom:22px;
+  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
+  font-size:11.5px;font-weight:600;color:var(--t3);letter-spacing:.04em;
 }
-.hero-badge-dot{
-  width:7px;height:7px;border-radius:50%;background:var(--p);
-  box-shadow:0 0 10px var(--pglow);flex-shrink:0;
+.hero-status-dot{
+  width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0;
+  box-shadow:0 0 8px rgba(22,163,74,.5);
   animation:badge-pulse 2.2s ease-in-out infinite;
 }
-@keyframes badge-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes badge-pulse{0%,100%{opacity:1}50%{opacity:.4}}
 
 .hero-h1{
   font-family:'Sora',sans-serif;
   font-size:clamp(38px,5.6vw,68px);
-  font-weight:800;line-height:1.06;letter-spacing:-.03em;
+  font-weight:800;line-height:1.1;letter-spacing:-.03em;
   color:var(--t1);margin:0 0 20px;
 }
-.hero-h1 .accent{
-  background:linear-gradient(100deg,var(--p) 10%,#db2777 90%);
-  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+/* Hand-marked highlighter stroke behind one word, instead of gradient-clip
+   text — a considered accent, not the same trick every AI tool uses. */
+.hl-mark{position:relative;white-space:nowrap;color:var(--t1)}
+.hl-mark::before{
+  content:'';position:absolute;left:-3%;right:-3%;bottom:4%;top:38%;
+  background:var(--p);opacity:.24;border-radius:3px;
+  transform:rotate(-1deg);z-index:0;
 }
+.hl-mark span{position:relative;z-index:1}
 
 .hero-sub{
   font-size:clamp(15px,1.6vw,17px);color:var(--t2);
@@ -1141,64 +1145,64 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 .hero-trust span{display:inline-flex;align-items:center;gap:7px}
 .hero-trust span::before{content:'✓';color:var(--ok);font-weight:800}
 
-/* ── HERO PHONE — immersive animated WhatsApp demo ─
-   A small JS timeline (_heroPhoneLoop(), see script) toggles .show on
-   these steps in sequence, looping. Bubbles reuse .wa-msg-bubble/.out
-   (same visual language as the "see it work" section further down) with
-   .hp-step layered on top purely to control hidden/reveal state, so the
-   two sections share one consistent look. */
-.hero-phone-wrap{display:flex;justify-content:center}
-.hero-phone{
-  width:300px;background:#0b0b16;border-radius:38px;padding:12px 10px;
-  box-shadow:0 40px 70px -24px rgba(11,11,26,.4),0 12px 28px rgba(11,11,26,.14);
+/* ── LIVE OPERATIONS PANEL — animated systems-log, not a phone mockup ──
+   A small JS timeline (_heroOpsLoop(), see script) reveals .ops-row lines
+   in sequence via .show, then fans out the four channel names, holds,
+   and loops. Deliberately monospace + dark + log-style — this is meant
+   to read as real operations tooling, not a consumer chat-app screenshot,
+   while the actual proof point (a real WhatsApp exchange) still shows up
+   as literal log lines ("sent via WhatsApp" / "Reply received"). */
+.ops-panel-wrap{display:flex;justify-content:center;width:100%}
+.ops-panel{
+  width:100%;max-width:380px;background:#0b0b16;border-radius:20px;
+  border:1px solid rgba(255,255,255,.08);
+  box-shadow:0 30px 60px -20px rgba(11,11,26,.45),inset 0 1px 0 rgba(255,255,255,.05);
+  overflow:hidden;
 }
-.hero-phone-notch{
-  width:64px;height:16px;background:#0b0b16;border-radius:0 0 12px 12px;
-  margin:0 auto 8px;position:relative;
+.ops-panel-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.08);
 }
-.hero-phone-notch::before{
-  content:'';position:absolute;top:5px;left:50%;transform:translateX(-50%);
-  width:7px;height:7px;border-radius:50%;background:#26263a;
+.ops-panel-title{
+  display:flex;align-items:center;gap:8px;
+  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
+  font-size:11.5px;font-weight:700;color:rgba(255,255,255,.75);letter-spacing:.04em;
 }
-.hero-phone-screen{
-  background:#eef0f5;border-radius:28px;overflow:hidden;
-  min-height:430px;display:flex;flex-direction:column;
+.ops-panel-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px rgba(22,163,74,.6)}
+.ops-panel-live{
+  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
+  font-size:10px;color:rgba(255,255,255,.35);letter-spacing:.06em;
 }
-.hero-phone-header{
-  display:flex;align-items:center;gap:10px;padding:13px 15px;
-  background:#fff;border-bottom:1px solid var(--border);flex-shrink:0;
+.ops-panel-body{padding:18px;display:flex;flex-direction:column;min-height:260px}
+.ops-row{
+  display:flex;align-items:flex-start;gap:10px;
+  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
+  font-size:12px;line-height:1.5;
+  opacity:0;transform:translateY(6px);max-height:0;overflow:hidden;
+  transition:opacity .4s ease,transform .4s ease,max-height .4s ease,margin-bottom .4s ease;
 }
-.hero-phone-avatar{
-  width:30px;height:30px;border-radius:50%;flex-shrink:0;
-  background:linear-gradient(135deg,var(--p),var(--p2));
-  display:flex;align-items:center;justify-content:center;font-size:14px;
+.ops-row.show{opacity:1;transform:translateY(0);max-height:44px;margin-bottom:13px}
+.ops-row-time{color:rgba(255,255,255,.32);flex-shrink:0}
+.ops-row-text{color:rgba(255,255,255,.82);flex:1}
+.ops-row-check{color:var(--ok);flex-shrink:0;font-weight:700}
+.ops-channels{
+  display:flex;flex-wrap:wrap;gap:7px;margin-top:2px;padding-left:60px;
 }
-.hero-phone-name{font-size:12.5px;font-weight:700;color:var(--t1)}
-.hero-phone-status{font-size:10px;color:var(--ok);display:flex;align-items:center;gap:4px;margin-top:1px}
-.hero-phone-status::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--ok)}
-.hero-phone-body{
-  flex:1;padding:14px 12px;display:flex;flex-direction:column;gap:8px;
+.ops-channel-tag{
+  font-family:'SF Mono','IBM Plex Mono',ui-monospace,'Courier New',monospace;
+  font-size:10.5px;font-weight:600;color:var(--p2);
+  background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.3);
+  border-radius:5px;padding:3px 8px;
+  opacity:0;transform:scale(.7);
+  transition:opacity .3s cubic-bezier(.34,1.56,.64,1),transform .35s cubic-bezier(.34,1.56,.64,1);
 }
-.hp-step{
-  opacity:0;transform:translateY(8px) scale(.98);
-  transition:opacity .4s ease,transform .4s ease;pointer-events:none;
-}
-.hp-step.show{opacity:1;transform:translateY(0) scale(1)}
-.hero-publish-chips{display:flex;justify-content:center;gap:10px;margin-top:16px}
-.hero-publish-chip{
-  width:38px;height:38px;border-radius:50%;flex-shrink:0;
-  background:#fff;border:1px solid var(--border);
-  display:flex;align-items:center;justify-content:center;font-size:16px;
-  box-shadow:var(--shadow-card);
-  opacity:0;transform:scale(.4) translateY(10px);
-  transition:opacity .35s cubic-bezier(.34,1.56,.64,1),transform .45s cubic-bezier(.34,1.56,.64,1);
-}
-.hero-publish-chip.show{opacity:1;transform:scale(1) translateY(0)}
+.ops-channel-tag.show{opacity:1;transform:scale(1)}
 @media(max-width:900px){
   .hero-grid{grid-template-columns:1fr;gap:44px;text-align:center}
   .hero-left{align-items:center}
   .hero-channels,.hero-ctas,.hero-trust{justify-content:center}
   .hero-h1{max-width:640px}
+  .ops-channels{padding-left:0;justify-content:center}
 }
 
 /* ── HERO PRODUCT PREVIEW ──────────────────────────
@@ -1256,16 +1260,16 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 }
 
 @keyframes heroIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
-.hero-badge{animation:heroIn .7s ease both}
+.hero-status-line{animation:heroIn .7s ease both}
 .hero-h1{animation:heroIn .7s .07s ease both}
 .hero-sub{animation:heroIn .7s .14s ease both}
 .hero-channels{animation:heroIn .7s .19s ease both}
 .hero-ctas{animation:heroIn .7s .24s ease both}
 .hero-trust{animation:heroIn .7s .29s ease both}
-.hero-phone-wrap{animation:heroIn .8s .3s ease both}
+.ops-panel-wrap{animation:heroIn .8s .3s ease both}
 @media(prefers-reduced-motion:reduce){
-  .hero-badge,.hero-h1,.hero-sub,.hero-channels,.hero-ctas,.hero-trust,.hero-phone-wrap{animation:none}
-  .hp-step,.hero-publish-chip{transition:none}
+  .hero-status-line,.hero-h1,.hero-sub,.hero-channels,.hero-ctas,.hero-trust,.ops-panel-wrap{animation:none}
+  .ops-row,.ops-channel-tag{transition:none}
 }
 
 @media(max-width:640px){
@@ -1731,13 +1735,13 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   <section class="land-hero">
     <div class="hero-grid">
       <div class="hero-left">
-        <div class="hero-badge">
-          <span class="hero-badge-dot"></span>
-          AI Content Desk · Approved on WhatsApp
+        <div class="hero-status-line">
+          <span class="hero-status-dot"></span>
+          LIVE — 6 CHANNELS CONNECTED
         </div>
         <h1 class="hero-h1">
           Approve by text.<br>
-          <span class="accent">Publish everywhere.</span>
+          Publish <span class="hl-mark"><span>everywhere.</span></span>
         </h1>
         <p class="hero-sub">
           A full content desk — research, SEO blog writing, podcast production, and social
@@ -1767,41 +1771,58 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
         </div>
       </div>
 
-      <!-- Animated WhatsApp demo — real static markup, JS just toggles
-           .show on each step in sequence (see _heroPhoneLoop()). Reduced-
-           motion visitors get every step shown at once, no animation. -->
-      <div class="hero-phone-wrap">
-        <div>
-          <div class="hero-phone">
-            <div class="hero-phone-notch"></div>
-            <div class="hero-phone-screen">
-              <div class="hero-phone-header">
-                <div class="hero-phone-avatar">✦</div>
-                <div>
-                  <div class="hero-phone-name">Podgen</div>
-                  <div class="hero-phone-status">online</div>
-                </div>
-              </div>
-              <div class="hero-phone-body">
-                <div class="wa-msg-bubble hp-step" id="hpMsg1">
-                  <div class="wa-msg-title">Good morning ☀️ 3 topics for you today —</div>
-                  <div class="wa-msg-topic"><b>1.</b> Cut Onboarding Time in Half</div>
-                  <div class="wa-msg-topic"><b>2.</b> The Cost of Delayed Decisions</div>
-                  <div class="wa-msg-topic"><b>3.</b> In-House vs. Outside Consultants</div>
-                  <div class="wa-msg-hint">Reply with a number (1-5) to select.</div>
-                </div>
-                <div class="wa-msg-bubble out hp-step" id="hpMsg2"><div class="wa-msg-plain">1</div></div>
-                <div class="wa-msg-bubble hp-step" id="hpMsg3"><div class="wa-msg-plain">Drafting… SEO score 94/100. Reply APPROVE to publish, or tell me what to change.</div></div>
-                <div class="wa-msg-bubble out hp-step" id="hpMsg4"><div class="wa-msg-plain">APPROVE</div></div>
-                <div class="wa-msg-bubble hp-step" id="hpMsg5"><div class="wa-msg-plain ok">✅ Published — live everywhere.</div></div>
-              </div>
-            </div>
+      <!-- Live Operations Panel — real static markup, JS just toggles .show
+           on each row in sequence (see _heroOpsLoop()). Reduced-motion
+           visitors get every row shown at once, no animation. Framed as an
+           operations log, not a phone screenshot — the WhatsApp exchange
+           still shows up as literal log lines below. -->
+      <div class="ops-panel-wrap">
+        <div class="ops-panel">
+          <div class="ops-panel-head">
+            <div class="ops-panel-title"><span class="ops-panel-dot"></span> PODGEN — LIVE FEED</div>
+            <div class="ops-panel-live">MERIDIAN CONSULTING</div>
           </div>
-          <div class="hero-publish-chips">
-            <span class="hero-publish-chip" id="chipBlog" title="Blog">📝</span>
-            <span class="hero-publish-chip" id="chipLinkedIn" title="LinkedIn">🔗</span>
-            <span class="hero-publish-chip" id="chipX" title="X">🐦</span>
-            <span class="hero-publish-chip" id="chipIG" title="Instagram">📸</span>
+          <div class="ops-panel-body">
+            <div class="ops-row" id="opRow1">
+              <span class="ops-row-time">08:02</span>
+              <span class="ops-row-text">Researching Meridian Consulting…</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow2">
+              <span class="ops-row-time">08:04</span>
+              <span class="ops-row-text">3 topics ready — sent via WhatsApp</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow3">
+              <span class="ops-row-time">08:19</span>
+              <span class="ops-row-text">Reply received: "1"</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow4">
+              <span class="ops-row-time">08:19</span>
+              <span class="ops-row-text">Drafting SEO article…</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow5">
+              <span class="ops-row-time">08:34</span>
+              <span class="ops-row-text">SEO score 94/100 — sent for approval</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow6">
+              <span class="ops-row-time">08:35</span>
+              <span class="ops-row-text">Reply received: "APPROVE"</span>
+              <span class="ops-row-check">✓</span>
+            </div>
+            <div class="ops-row" id="opRow7">
+              <span class="ops-row-time">08:35</span>
+              <span class="ops-row-text">Publishing →</span>
+            </div>
+            <div class="ops-channels">
+              <span class="ops-channel-tag" id="chBlog">Blog</span>
+              <span class="ops-channel-tag" id="chLinkedIn">LinkedIn</span>
+              <span class="ops-channel-tag" id="chX">X</span>
+              <span class="ops-channel-tag" id="chIG">Instagram</span>
+            </div>
           </div>
         </div>
       </div>
@@ -3626,44 +3647,44 @@ async function init(){
 }
 init();
 
-// Landing hero — animated WhatsApp demo. Every bubble/chip is real static
-// HTML (id="hpMsg1".."hpMsg5", "chipBlog"/"chipLinkedIn"/"chipX"/"chipIG"),
-// default-hidden via the .hp-step/.hero-publish-chip CSS; this just adds
-// .show to reveal them in sequence, holds on the "published" state, then
-// clears and loops. Runs unconditionally (cheap even off-screen) except
-// under prefers-reduced-motion, where it shows the final state once and
-// never animates.
-function _heroPhoneLoop(){
-  const steps=['hpMsg1','hpMsg2','hpMsg3','hpMsg4','hpMsg5'];
-  const chips=['chipBlog','chipLinkedIn','chipX','chipIG'];
+// Landing hero — animated Live Operations Panel. Every log row/channel tag
+// is real static HTML (id="opRow1".."opRow7", "chBlog"/"chLinkedIn"/"chX"/
+// "chIG"), default-hidden via the .ops-row/.ops-channel-tag CSS; this just
+// adds .show to reveal them in sequence, holds on the "published" state,
+// then clears and loops. Runs unconditionally (cheap even off-screen)
+// except under prefers-reduced-motion, where it shows the final state
+// once and never animates.
+function _heroOpsLoop(){
+  const rows=['opRow1','opRow2','opRow3','opRow4','opRow5','opRow6','opRow7'];
+  const channels=['chBlog','chLinkedIn','chX','chIG'];
   const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const byId=id=>document.getElementById(id);
   if(reduceMotion){
-    steps.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
-    chips.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
+    rows.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
+    channels.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
     return;
   }
   let i=0;
   function next(){
-    if(i<steps.length){
-      const el=byId(steps[i]);
+    if(i<rows.length){
+      const el=byId(rows[i]);
       if(el)el.classList.add('show');
       i++;
-      setTimeout(next,i===1?2400:1500);
-    }else if(i===steps.length){
-      chips.forEach((id,idx)=>setTimeout(()=>{const el=byId(id);if(el)el.classList.add('show')},idx*160));
+      setTimeout(next,i===2?1800:750);
+    }else if(i===rows.length){
+      channels.forEach((id,idx)=>setTimeout(()=>{const el=byId(id);if(el)el.classList.add('show')},idx*150));
       i++;
       setTimeout(next,2800);
     }else{
-      steps.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
-      chips.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
+      rows.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
+      channels.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
       i=0;
       setTimeout(next,900);
     }
   }
   next();
 }
-_heroPhoneLoop();
+_heroOpsLoop();
 
 // ════════════════════════════════════════
 // TOPIC RESEARCH (AI Agents)
