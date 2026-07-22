@@ -1062,14 +1062,19 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 /* ── HERO ────────────────────────────────────────── */
 .land-hero{
   flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  text-align:center;padding:76px 24px 56px;position:relative;z-index:1;
+  padding:76px 24px 56px;position:relative;z-index:1;
 }
+.hero-grid{
+  display:grid;grid-template-columns:1fr 340px;gap:56px;align-items:center;
+  max-width:1180px;width:100%;margin:0 auto;text-align:left;
+}
+.hero-left{display:flex;flex-direction:column;align-items:flex-start}
 .hero-badge{
   display:inline-flex;align-items:center;gap:8px;
   background:rgba(79,70,229,.08);border:1px solid rgba(79,70,229,.2);
   border-radius:100px;padding:6px 18px;
   font-size:10.5px;font-weight:700;color:var(--p);
-  text-transform:uppercase;letter-spacing:.12em;margin-bottom:30px;
+  text-transform:uppercase;letter-spacing:.12em;margin-bottom:26px;
   backdrop-filter:blur(8px);
 }
 .hero-badge-dot{
@@ -1081,9 +1086,9 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 
 .hero-h1{
   font-family:'Sora',sans-serif;
-  font-size:clamp(42px,7.6vw,86px);
-  font-weight:800;line-height:1.05;letter-spacing:-.03em;
-  color:var(--t1);margin:0 0 22px;max-width:760px;
+  font-size:clamp(38px,5.6vw,68px);
+  font-weight:800;line-height:1.06;letter-spacing:-.03em;
+  color:var(--t1);margin:0 0 20px;
 }
 .hero-h1 .accent{
   background:linear-gradient(100deg,var(--p) 10%,#db2777 90%);
@@ -1091,12 +1096,12 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 }
 
 .hero-sub{
-  font-size:clamp(15px,1.8vw,18px);color:var(--t2);
-  max-width:560px;line-height:1.7;margin:0 0 30px;font-weight:400;
+  font-size:clamp(15px,1.6vw,17px);color:var(--t2);
+  max-width:520px;line-height:1.7;margin:0 0 28px;font-weight:400;
 }
 
 .hero-channels{
-  display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin:0 0 34px;
+  display:flex;flex-wrap:wrap;justify-content:flex-start;gap:9px;margin:0 0 32px;
 }
 .hero-channel-chip{
   display:inline-flex;align-items:center;gap:6px;
@@ -1105,7 +1110,7 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
   box-shadow:var(--shadow-soft);
 }
 
-.hero-ctas{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center}
+.hero-ctas{display:flex;gap:14px;flex-wrap:wrap;justify-content:flex-start;align-items:center}
 .btn-hero-cta{
   display:inline-flex;align-items:center;gap:9px;
   border:none;border-radius:100px;
@@ -1130,11 +1135,71 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 }
 
 .hero-trust{
-  margin-top:26px;display:flex;flex-wrap:wrap;justify-content:center;
+  margin-top:26px;display:flex;flex-wrap:wrap;justify-content:flex-start;
   gap:8px 22px;font-size:12.5px;color:var(--t3);font-weight:500;
 }
 .hero-trust span{display:inline-flex;align-items:center;gap:7px}
 .hero-trust span::before{content:'✓';color:var(--ok);font-weight:800}
+
+/* ── HERO PHONE — immersive animated WhatsApp demo ─
+   A small JS timeline (_heroPhoneLoop(), see script) toggles .show on
+   these steps in sequence, looping. Bubbles reuse .wa-msg-bubble/.out
+   (same visual language as the "see it work" section further down) with
+   .hp-step layered on top purely to control hidden/reveal state, so the
+   two sections share one consistent look. */
+.hero-phone-wrap{display:flex;justify-content:center}
+.hero-phone{
+  width:300px;background:#0b0b16;border-radius:38px;padding:12px 10px;
+  box-shadow:0 40px 70px -24px rgba(11,11,26,.4),0 12px 28px rgba(11,11,26,.14);
+}
+.hero-phone-notch{
+  width:64px;height:16px;background:#0b0b16;border-radius:0 0 12px 12px;
+  margin:0 auto 8px;position:relative;
+}
+.hero-phone-notch::before{
+  content:'';position:absolute;top:5px;left:50%;transform:translateX(-50%);
+  width:7px;height:7px;border-radius:50%;background:#26263a;
+}
+.hero-phone-screen{
+  background:#eef0f5;border-radius:28px;overflow:hidden;
+  min-height:430px;display:flex;flex-direction:column;
+}
+.hero-phone-header{
+  display:flex;align-items:center;gap:10px;padding:13px 15px;
+  background:#fff;border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.hero-phone-avatar{
+  width:30px;height:30px;border-radius:50%;flex-shrink:0;
+  background:linear-gradient(135deg,var(--p),var(--p2));
+  display:flex;align-items:center;justify-content:center;font-size:14px;
+}
+.hero-phone-name{font-size:12.5px;font-weight:700;color:var(--t1)}
+.hero-phone-status{font-size:10px;color:var(--ok);display:flex;align-items:center;gap:4px;margin-top:1px}
+.hero-phone-status::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--ok)}
+.hero-phone-body{
+  flex:1;padding:14px 12px;display:flex;flex-direction:column;gap:8px;
+}
+.hp-step{
+  opacity:0;transform:translateY(8px) scale(.98);
+  transition:opacity .4s ease,transform .4s ease;pointer-events:none;
+}
+.hp-step.show{opacity:1;transform:translateY(0) scale(1)}
+.hero-publish-chips{display:flex;justify-content:center;gap:10px;margin-top:16px}
+.hero-publish-chip{
+  width:38px;height:38px;border-radius:50%;flex-shrink:0;
+  background:#fff;border:1px solid var(--border);
+  display:flex;align-items:center;justify-content:center;font-size:16px;
+  box-shadow:var(--shadow-card);
+  opacity:0;transform:scale(.4) translateY(10px);
+  transition:opacity .35s cubic-bezier(.34,1.56,.64,1),transform .45s cubic-bezier(.34,1.56,.64,1);
+}
+.hero-publish-chip.show{opacity:1;transform:scale(1) translateY(0)}
+@media(max-width:900px){
+  .hero-grid{grid-template-columns:1fr;gap:44px;text-align:center}
+  .hero-left{align-items:center}
+  .hero-channels,.hero-ctas,.hero-trust{justify-content:center}
+  .hero-h1{max-width:640px}
+}
 
 /* ── HERO PRODUCT PREVIEW ──────────────────────────
    A real screenshot-style anchor beneath the hero copy — without this the
@@ -1194,11 +1259,13 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 .hero-badge{animation:heroIn .7s ease both}
 .hero-h1{animation:heroIn .7s .07s ease both}
 .hero-sub{animation:heroIn .7s .14s ease both}
-.hero-ctas{animation:heroIn .7s .21s ease both}
-.hero-trust{animation:heroIn .7s .27s ease both}
-.hero-shot{animation:heroIn .8s .33s ease both}
+.hero-channels{animation:heroIn .7s .19s ease both}
+.hero-ctas{animation:heroIn .7s .24s ease both}
+.hero-trust{animation:heroIn .7s .29s ease both}
+.hero-phone-wrap{animation:heroIn .8s .3s ease both}
 @media(prefers-reduced-motion:reduce){
-  .hero-badge,.hero-h1,.hero-sub,.hero-ctas,.hero-trust,.hero-shot{animation:none}
+  .hero-badge,.hero-h1,.hero-sub,.hero-channels,.hero-ctas,.hero-trust,.hero-phone-wrap{animation:none}
+  .hp-step,.hero-publish-chip{transition:none}
 }
 
 @media(max-width:640px){
@@ -1662,76 +1729,79 @@ hr.dv{border-top:1px solid var(--border);margin:20px 0}
 
   <!-- Hero -->
   <section class="land-hero">
-    <div class="hero-badge">
-      <span class="hero-badge-dot"></span>
-      AI Content Desk · Approved on WhatsApp
-    </div>
-    <h1 class="hero-h1">
-      Approve by text.<br>
-      <span class="accent">Publish everywhere.</span>
-    </h1>
-    <p class="hero-sub">
-      A full content desk — research, SEO blog writing, podcast production, and social
-      publishing — run by AI and signed off by you, over a single WhatsApp thread.
-      Nothing goes out without your reply.
-    </p>
-    <div class="hero-channels">
-      <span class="hero-channel-chip">📝 SEO Blog</span>
-      <span class="hero-channel-chip">🎙️ Podcast</span>
-      <span class="hero-channel-chip">🔗 LinkedIn</span>
-      <span class="hero-channel-chip">🐦 X</span>
-      <span class="hero-channel-chip">📸 Instagram</span>
-      <span class="hero-channel-chip">📢 Ads</span>
-    </div>
-    <div class="hero-ctas">
-      <button class="btn-hero-cta primary" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">
-        View Plans
-      </button>
-      <button class="btn-hero-cta secondary" onclick="openApp()">
-        Member Login
-      </button>
-    </div>
-    <div class="hero-trust">
-      <span>SEO-scored before you approve</span>
-      <span>Nothing publishes without your reply</span>
-      <span>Ad budget capped twice in code</span>
-    </div>
-
-    <!-- Hero product preview — real UI, not a stock illustration -->
-    <div class="hero-shot">
-      <div class="hero-shot-chrome">
-        <div class="browser-dots"><div class="browser-dot r"></div><div class="browser-dot y"></div><div class="browser-dot g"></div></div>
-        <div class="browser-url">🔒 app.contentai.io/blog</div>
-      </div>
-      <div class="hero-shot-body">
-        <div class="hs-side">
-          <div class="hs-side-label">AI Topics for Meridian Consulting</div>
-          <div class="hs-topic active">
-            <span class="hs-topic-cat">Guide</span>
-            How to Cut Onboarding Time in Half Without Losing Quality
-          </div>
-          <div class="hs-topic">
-            <span class="hs-topic-cat">Strategy</span>
-            The Real Cost of Delayed Decision-Making
-          </div>
-          <div class="hs-topic">
-            <span class="hs-topic-cat">Comparison</span>
-            In-House Ops Team vs. Outside Consultants
-          </div>
+    <div class="hero-grid">
+      <div class="hero-left">
+        <div class="hero-badge">
+          <span class="hero-badge-dot"></span>
+          AI Content Desk · Approved on WhatsApp
         </div>
-        <div class="hs-main">
-          <div class="hs-main-top">
-            <span class="hs-seo-badge">SEO Score 94</span>
-            <span class="hs-main-meta">1,180 words · 5 min read</span>
+        <h1 class="hero-h1">
+          Approve by text.<br>
+          <span class="accent">Publish everywhere.</span>
+        </h1>
+        <p class="hero-sub">
+          A full content desk — research, SEO blog writing, podcast production, and social
+          publishing — run by AI and signed off by you, over a single WhatsApp thread.
+          Nothing goes out without your reply.
+        </p>
+        <div class="hero-channels">
+          <span class="hero-channel-chip">📝 SEO Blog</span>
+          <span class="hero-channel-chip">🎙️ Podcast</span>
+          <span class="hero-channel-chip">🔗 LinkedIn</span>
+          <span class="hero-channel-chip">🐦 X</span>
+          <span class="hero-channel-chip">📸 Instagram</span>
+          <span class="hero-channel-chip">📢 Ads</span>
+        </div>
+        <div class="hero-ctas">
+          <button class="btn-hero-cta primary" onclick="document.getElementById('pricingSection').scrollIntoView({behavior:'smooth'})">
+            View Plans
+          </button>
+          <button class="btn-hero-cta secondary" onclick="openApp()">
+            Member Login
+          </button>
+        </div>
+        <div class="hero-trust">
+          <span>SEO-scored before you approve</span>
+          <span>Nothing publishes without your reply</span>
+          <span>Ad budget capped twice in code</span>
+        </div>
+      </div>
+
+      <!-- Animated WhatsApp demo — real static markup, JS just toggles
+           .show on each step in sequence (see _heroPhoneLoop()). Reduced-
+           motion visitors get every step shown at once, no animation. -->
+      <div class="hero-phone-wrap">
+        <div>
+          <div class="hero-phone">
+            <div class="hero-phone-notch"></div>
+            <div class="hero-phone-screen">
+              <div class="hero-phone-header">
+                <div class="hero-phone-avatar">✦</div>
+                <div>
+                  <div class="hero-phone-name">Podgen</div>
+                  <div class="hero-phone-status">online</div>
+                </div>
+              </div>
+              <div class="hero-phone-body">
+                <div class="wa-msg-bubble hp-step" id="hpMsg1">
+                  <div class="wa-msg-title">Good morning ☀️ 3 topics for you today —</div>
+                  <div class="wa-msg-topic"><b>1.</b> Cut Onboarding Time in Half</div>
+                  <div class="wa-msg-topic"><b>2.</b> The Cost of Delayed Decisions</div>
+                  <div class="wa-msg-topic"><b>3.</b> In-House vs. Outside Consultants</div>
+                  <div class="wa-msg-hint">Reply with a number (1-5) to select.</div>
+                </div>
+                <div class="wa-msg-bubble out hp-step" id="hpMsg2"><div class="wa-msg-plain">1</div></div>
+                <div class="wa-msg-bubble hp-step" id="hpMsg3"><div class="wa-msg-plain">Drafting… SEO score 94/100. Reply APPROVE to publish, or tell me what to change.</div></div>
+                <div class="wa-msg-bubble out hp-step" id="hpMsg4"><div class="wa-msg-plain">APPROVE</div></div>
+                <div class="wa-msg-bubble hp-step" id="hpMsg5"><div class="wa-msg-plain ok">✅ Published — live everywhere.</div></div>
+              </div>
+            </div>
           </div>
-          <div class="hs-main-title">How to Cut Onboarding Time in Half Without Losing Quality</div>
-          <div class="hs-main-line"></div>
-          <div class="hs-main-line short"></div>
-          <div class="hs-main-line"></div>
-          <div class="hs-main-pubs">
-            <span class="hs-pub-chip">🔗 LinkedIn</span>
-            <span class="hs-pub-chip">🐦 Twitter/X</span>
-            <span class="hs-pub-chip">🎙️ Podcast</span>
+          <div class="hero-publish-chips">
+            <span class="hero-publish-chip" id="chipBlog" title="Blog">📝</span>
+            <span class="hero-publish-chip" id="chipLinkedIn" title="LinkedIn">🔗</span>
+            <span class="hero-publish-chip" id="chipX" title="X">🐦</span>
+            <span class="hero-publish-chip" id="chipIG" title="Instagram">📸</span>
           </div>
         </div>
       </div>
@@ -3555,6 +3625,45 @@ async function init(){
   await initClerk()
 }
 init();
+
+// Landing hero — animated WhatsApp demo. Every bubble/chip is real static
+// HTML (id="hpMsg1".."hpMsg5", "chipBlog"/"chipLinkedIn"/"chipX"/"chipIG"),
+// default-hidden via the .hp-step/.hero-publish-chip CSS; this just adds
+// .show to reveal them in sequence, holds on the "published" state, then
+// clears and loops. Runs unconditionally (cheap even off-screen) except
+// under prefers-reduced-motion, where it shows the final state once and
+// never animates.
+function _heroPhoneLoop(){
+  const steps=['hpMsg1','hpMsg2','hpMsg3','hpMsg4','hpMsg5'];
+  const chips=['chipBlog','chipLinkedIn','chipX','chipIG'];
+  const reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const byId=id=>document.getElementById(id);
+  if(reduceMotion){
+    steps.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
+    chips.forEach(id=>{const el=byId(id);if(el)el.classList.add('show')});
+    return;
+  }
+  let i=0;
+  function next(){
+    if(i<steps.length){
+      const el=byId(steps[i]);
+      if(el)el.classList.add('show');
+      i++;
+      setTimeout(next,i===1?2400:1500);
+    }else if(i===steps.length){
+      chips.forEach((id,idx)=>setTimeout(()=>{const el=byId(id);if(el)el.classList.add('show')},idx*160));
+      i++;
+      setTimeout(next,2800);
+    }else{
+      steps.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
+      chips.forEach(id=>{const el=byId(id);if(el)el.classList.remove('show')});
+      i=0;
+      setTimeout(next,900);
+    }
+  }
+  next();
+}
+_heroPhoneLoop();
 
 // ════════════════════════════════════════
 // TOPIC RESEARCH (AI Agents)
