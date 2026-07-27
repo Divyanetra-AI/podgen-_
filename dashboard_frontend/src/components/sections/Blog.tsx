@@ -129,7 +129,7 @@ export const Blog: React.FC<{ profile: BusinessProfile }> = ({ profile }) => {
 
   return (
     <div>
-      <PageHeader title="Blog" sub="Generate SEO-ready long-form articles with Gemini." />
+      <PageHeader title="Blog" sub="Generate SEO-ready long-form articles." />
 
       <Card className="mb-6">
         <CardHeader

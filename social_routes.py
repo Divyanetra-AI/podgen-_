@@ -70,7 +70,7 @@ def create_router(verify_session: Callable) -> APIRouter:
             or os.getenv("GEMINI_API_KEY", "")
         )
         if not api_key:
-            raise HTTPException(status_code=400, detail="Gemini API key is required.")
+            raise HTTPException(status_code=400, detail="An AI API key is required.")
 
         website = (req.website_name or "").strip() or "our brand"
 

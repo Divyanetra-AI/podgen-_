@@ -56,11 +56,11 @@ const CHANNELS: Channel[] = [
     icon: Globe,
     badge: 'SEO Score: 98/100',
     previewTitle: 'Scaling Autonomous B2B Operations in 2026',
-    previewSubtitle: '1,420 Words • Grounded Google Citations • JSON-LD Schema',
+    previewSubtitle: '1,420 Words • Grounded Web Citations • JSON-LD Schema',
     metrics: 'Rank Potential: Top 3',
     link: 'mycompany.com/blog/scaling-autonomous-ops',
     sampleContent: {
-      hero: 'Google Live Search Grounded Article',
+      hero: 'Live Web-Grounded Article',
       body: 'As organizational workloads shift toward autonomous AI orchestration, executive leaders must restructure their editorial pipelines to combine automated deep search grounding with instant audio and social fanout...',
       tags: ['B2B SaaS', 'AI Orchestration', '2026 Trends'],
       stat: 'Indexed in 1.2 seconds',
@@ -73,7 +73,7 @@ const CHANNELS: Channel[] = [
     icon: Radio,
     badge: '24kHz HD Audio',
     previewTitle: 'Episode 42: The 2-Minute Content Workflow',
-    previewSubtitle: '3m 40s • Dual Host Conversation • Gemini 2.5 TTS Synthesized',
+    previewSubtitle: '3m 40s • Dual Host Conversation • Neural TTS Synthesized',
     metrics: 'RSS Sync: Active',
     link: 'feed.podcast.com/ep42-scaling-ops.mp3',
     sampleContent: {
@@ -288,7 +288,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
                     P
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-white">Podgen Agent Node</h4>
+                    <h4 className="text-xs font-bold text-white">Verblet Agent Node</h4>
                     <p className="text-[10px] text-emerald-100 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
                       Online • Autonomous Ops

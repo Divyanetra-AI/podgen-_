@@ -115,6 +115,17 @@ def run_due_pipelines() -> None:
     pipeline, and always advance next_run_at afterward — even on failure, to
     avoid retry storms. One tenant's failure must not block the others.
     """
+    # Close out un-answered workflows before looking for due profiles. A
+    # client who never replied leaves one parked at waiting_selection, and
+    # _trigger_pipeline_for_profile skips any number that still has an active
+    # workflow — so without this sweep a single missed reply silently opts
+    # that client out of every future scheduled run.
+    from whatsapp_workflow_db import wf_expire_stale
+
+    expired = wf_expire_stale()
+    if expired:
+        logger.info("run_due_pipelines: expired %d stale workflow(s)", expired)
+
     now = datetime.now(timezone.utc)
     due = db_find_due_profiles(now)
     if not due:

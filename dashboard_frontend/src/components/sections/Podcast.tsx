@@ -95,7 +95,7 @@ export const Podcast: React.FC<{ profile: BusinessProfile }> = ({ profile }) => 
                 ))}
               </Select>
             </Field>
-            <Field label="AI voice" hint="Gemini TTS — real human-like voice synthesis.">
+            <Field label="AI voice" hint="Neural TTS — real human-like voice synthesis.">
               <Select value={voice} onChange={(e) => setVoice(e.target.value)}>
                 {VOICES.map((v) => (
                   <option key={v.value} value={v.value}>

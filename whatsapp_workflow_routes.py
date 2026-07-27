@@ -452,7 +452,9 @@ def generate_and_send_blog(
         if features["carousel"]:
             try:
                 slides = generate_slide_content(li_model, topic, blog.get("article_content", ""), website)
-                pdf_bytes = render_carousel_pdf(slides)
+                # The client's own brand goes in the slide footer — these
+                # publish to their LinkedIn, so it must be their name there.
+                pdf_bytes = render_carousel_pdf(slides, brand=website)
                 if pdf_bytes and _ZERNIO_API_KEY:
                     linkedin_carousel_url = upload_media(
                         _ZERNIO_API_KEY, pdf_bytes, f"{workflow_id}.pdf", "application/pdf",
@@ -978,7 +980,7 @@ def send_performance_digest(phone: str, days: int = 7) -> bool:
     published_linkedin = [r for r in approved if r.get("linkedin_urn")]
 
     lines = [
-        f"📊 *Your last {days} days on Podgen*",
+        f"📊 *Your last {days} days on Verblet*",
         f"",
         f"Pipeline runs: {len(recent)}  |  Approved & published: {len(approved)}",
         f"🌐 Blog posts live: {len(published_blogs)}",
@@ -1119,7 +1121,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not api_key:
             raise HTTPException(
                 status_code=400,
-                detail="Gemini API key required. Enter it in Setup or add GEMINI_API_KEY to .env"
+                detail="AI API key required. Enter one in Setup, or configure the server key."
             )
 
         # Scrape the URL

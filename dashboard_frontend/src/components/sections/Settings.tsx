@@ -109,10 +109,10 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
       </Card>
 
       <Card className="mb-5">
-        <CardHeader title="Gemini API key" sub="Session-only — never stored to disk." />
+        <CardHeader title="AI API key" sub="Session-only — never stored to disk." />
         <div className="p-6 space-y-4">
-          <Field label="Gemini API key" hint="Leave blank to keep using your current key.">
-            <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="AIza…" />
+          <Field label="AI API key" hint="Leave blank to keep using your current key.">
+            <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste your API key" />
           </Field>
           <Button onClick={saveKey} loading={savingKey} disabled={!apiKey.trim()}>
             {keySaved ? <Check className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}

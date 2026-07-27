@@ -66,7 +66,12 @@ export default function App() {
   }, [retryTick]);
 
   const isAdmin = !!window.S?.isAdmin;
-  const siteName = window.S?.site || profile?.business_name || '';
+  // business_name first. window.S.site is whatever was typed into the legacy
+  // Setup screen and cached in localStorage — usually a raw URL, which is why
+  // the sidebar was showing a truncated "https://www.divyanet…". business_name
+  // is the cleaned brand the onboarding form captured (_clean_brand_name
+  // strips URLs out of it), so it's the one that's actually a name.
+  const siteName = profile?.business_name || window.S?.site || '';
   const userName = window.S?.user || 'User';
 
   const handleLogout = () => {

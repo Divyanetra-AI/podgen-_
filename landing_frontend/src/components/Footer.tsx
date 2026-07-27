@@ -15,12 +15,19 @@ export const Footer: React.FC<FooterProps> = ({ onStartApp }) => {
           {/* Brand & Tagline */}
           <div className="md:col-span-6 space-y-3">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 font-black text-sm flex items-center justify-center font-mono">
-                P
-              </div>
-              <span className="text-xl font-black text-white tracking-tight">Podgen</span>
-              <span className="text-[10px] font-mono uppercase bg-emerald-500/10 text-emerald-400 px-2.5 py-0.5 rounded-full border border-emerald-500/20 font-bold">
-                OPERATIONS ENGINE v2.5
+              {/* Decorative: the wordmark beside it already says "Verblet",
+                  so alt text here made screen readers announce it twice. */}
+              <img
+                src="/static/brand/verblet-mark.png"
+                alt=""
+                aria-hidden="true"
+                className="h-[30px] w-auto object-contain"
+              />
+              {/* Matches the navbar lockup exactly. The badge here read
+                  "OPERATIONS ENGINE v2.5" while the navbar said v2.4 — two
+                  different versions on one page. */}
+              <span className="text-[37px] font-black text-white tracking-[-0.035em] leading-none">
+                Verblet
               </span>
             </div>
             <p className="text-slate-400 text-sm max-w-sm">
@@ -49,7 +56,7 @@ export const Footer: React.FC<FooterProps> = ({ onStartApp }) => {
           </div>
 
           <div className="flex items-center gap-6">
-            <span>© 2026 Podgen Inc.</span>
+            <span>© 2026 Verblet</span>
             <span>Privacy Policy</span>
             <span>Terms of Service</span>
           </div>

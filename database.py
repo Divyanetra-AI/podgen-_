@@ -324,11 +324,11 @@ def _run_migrations() -> None:
             with engine.connect() as conn:
                 conn.execute(text(sql))
                 conn.commit()
-                print(f"[ContentAI] Migration OK: {label}")
+                print(f"[Verblet] Migration OK: {label}")
                 logger.info("Migration OK: %s", label)
         except Exception as exc:
             # Column/index already exists → not an error worth alarming about
-            print(f"[ContentAI] Migration skip ({label}): {exc}")
+            print(f"[Verblet] Migration skip ({label}): {exc}")
             logger.debug("Migration skip (%s): %s", label, exc)
 
 
@@ -663,10 +663,10 @@ def db_upsert_clerk_user(
     Conflict target is clerk_user_id — usernames are NOT globally unique.
     """
     if not DB_AVAILABLE:
-        print("[ContentAI] db_upsert_clerk_user: DB not available — skipping")
+        print("[Verblet] db_upsert_clerk_user: DB not available — skipping")
         return
 
-    print(f"[ContentAI] db_upsert_clerk_user called: {clerk_user_id} ({email})")
+    print(f"[Verblet] db_upsert_clerk_user called: {clerk_user_id} ({email})")
 
     from sqlalchemy import text
 
@@ -693,9 +693,9 @@ def db_upsert_clerk_user(
 
     try:
         row = _execute(username)
-        print(f"[ContentAI] DB commit success for user: {clerk_user_id}")
+        print(f"[Verblet] DB commit success for user: {clerk_user_id}")
         if row and row[0]:
-            print(f"[ContentAI] User insert success: {clerk_user_id} ({email})")
+            print(f"[Verblet] User insert success: {clerk_user_id} ({email})")
             logger.info("User saved to DB: %s (%s)", clerk_user_id, email)
         else:
             print(f"[DB] existing user reused — skipping duplicate insert for {clerk_user_id}")
@@ -715,10 +715,10 @@ def db_upsert_clerk_user(
                 print(f"[DB] user updated: {clerk_user_id} (username omitted to prevent duplicate)")
                 logger.info("User upserted without username: %s", clerk_user_id)
             except Exception as exc2:
-                print(f"[ContentAI] DB error in db_upsert_clerk_user (retry): {exc2}")
+                print(f"[Verblet] DB error in db_upsert_clerk_user (retry): {exc2}")
                 logger.error("db_upsert_clerk_user retry error: %s", exc2)
         else:
-            print(f"[ContentAI] DB error in db_upsert_clerk_user: {exc}")
+            print(f"[Verblet] DB error in db_upsert_clerk_user: {exc}")
             logger.error("db_upsert_clerk_user error: %s", exc)
 
 

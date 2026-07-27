@@ -31,7 +31,7 @@ from database import (
     db_upsert_clerk_user,
 )
 
-app = FastAPI(title="ContentAI")
+app = FastAPI(title="Verblet")
 
 
 def _backfill_primary_client_business_profile() -> None:
@@ -102,7 +102,7 @@ def _backfill_primary_client_business_profile() -> None:
         next_run_at          = next_run_local.astimezone(timezone.utc) if usable else None,
     )
     print(
-        f"[ContentAI] Backfilled business_profiles row for primary client {primary_id[:14]}... "
+        f"[Verblet] Backfilled business_profiles row for primary client {primary_id[:14]}... "
         + ("" if usable else "(no usable phone on file — will be sent through onboarding)")
     )
 
@@ -111,7 +111,7 @@ def _backfill_primary_client_business_profile() -> None:
 async def startup_event():
     ok = init_db()
     if ok:
-        print("[ContentAI] Neon PostgreSQL connected — persistence enabled.")
+        print("[Verblet] Neon PostgreSQL connected — persistence enabled.")
         from topic_db import init_topic_tables
         init_topic_tables()
         from content_db import init_article_tables
@@ -138,11 +138,11 @@ async def startup_event():
         from scheduler_service import start_scheduler
         start_scheduler()
     else:
-        print("[ContentAI] WARNING: No DATABASE_URL — running in memory-only mode.")
+        print("[Verblet] WARNING: No DATABASE_URL — running in memory-only mode.")
     if CLERK_PUBLISHABLE_KEY:
-        print(f"[ContentAI] Clerk auth configured — JWKS: {_derive_jwks_url(CLERK_PUBLISHABLE_KEY)}")
+        print(f"[Verblet] Clerk auth configured — JWKS: {_derive_jwks_url(CLERK_PUBLISHABLE_KEY)}")
     else:
-        print("[ContentAI] WARNING: CLERK_PUBLISHABLE_KEY not set — auth will fail.")
+        print("[Verblet] WARNING: CLERK_PUBLISHABLE_KEY not set — auth will fail.")
 
 
 app.add_middleware(
@@ -289,7 +289,7 @@ def get_model(req_key: Optional[str], session: dict):
     if not key:
         raise HTTPException(
             status_code=400,
-            detail="Gemini API key required. Enter it in Setup or add GEMINI_API_KEY to .env"
+            detail="AI API key required. Enter one in Setup, or configure the server key."
         )
     genai.configure(api_key=key)
     return genai.GenerativeModel(GEMINI_MODEL)
@@ -451,12 +451,12 @@ async def clerk_config():
 @app.post("/api/user/sync")
 async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session)):
     """Persist authenticated Clerk user into the users table."""
-    print(f"[ContentAI] POST /api/user/sync — route hit: {req.clerk_user_id} ({req.email})")
+    print(f"[Verblet] POST /api/user/sync — route hit: {req.clerk_user_id} ({req.email})")
 
     # Use body's clerk_user_id as canonical; fall back to JWT sub if missing
     clerk_user_id = req.clerk_user_id or session.get("_clerk_user_id", "")
     if not clerk_user_id:
-        print("[ContentAI] /api/user/sync — no clerk_user_id, skipping")
+        print("[Verblet] /api/user/sync — no clerk_user_id, skipping")
         return {"ok": False, "reason": "no clerk_user_id"}
 
     try:
@@ -465,9 +465,9 @@ async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session
             email=req.email,
             username=req.username or "",
         )
-        print(f"[ContentAI] /api/user/sync — db_upsert_clerk_user completed for {clerk_user_id}")
+        print(f"[Verblet] /api/user/sync — db_upsert_clerk_user completed for {clerk_user_id}")
     except Exception as exc:
-        print(f"[ContentAI] /api/user/sync — db error: {exc}")
+        print(f"[Verblet] /api/user/sync — db error: {exc}")
         raise HTTPException(status_code=500, detail=f"DB sync failed: {exc}")
 
     return {"ok": True, "clerk_user_id": clerk_user_id}
@@ -509,7 +509,7 @@ async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verif
     if not key:
         raise HTTPException(
             status_code=400,
-            detail="Gemini API key required. Enter it in Setup or add GEMINI_API_KEY to .env"
+            detail="AI API key required. Enter one in Setup, or configure the server key."
         )
     try:
         topics = suggest_simple_topics(
@@ -677,7 +677,7 @@ async def generate_audio(req: AudioRequest, session: dict = Depends(verify_sessi
     api_key = session.get("api_key") or SERVER_KEY
     result = _generate_audio_service(req.script_text, api_key, req.voice)
     if not result:
-        raise HTTPException(status_code=500, detail="Audio generation failed (both Gemini TTS and gTTS).")
+        raise HTTPException(status_code=500, detail="Audio generation failed.")
     return result
 
 
@@ -917,7 +917,7 @@ async def whatsapp_webhook(
         if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
             raise HTTPException(status_code=403, detail="Invalid Twilio signature")
     else:
-        print("[ContentAI] WARNING: TWILIO_AUTH_TOKEN not set — webhook signature NOT verified.")
+        print("[Verblet] WARNING: TWILIO_AUTH_TOKEN not set — webhook signature NOT verified.")
 
     sender       = _normalize_wa(From)               # whatsapp:+NNNN  (for sending)
     sender_plain = From.replace("whatsapp:", "").strip()  # +NNNN  (for DB lookup)
@@ -1247,7 +1247,7 @@ app.include_router(_create_ads_router(verify_session))
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
-    print(f"\n[ContentAI] Running at http://localhost:{port}\n")
+    print(f"\n[Verblet] Running at http://localhost:{port}\n")
     # 0.0.0.0, not "localhost" — a hosting platform's reverse proxy (Render,
     # Railway, etc.) connects from outside the loopback interface, and
     # "localhost" would make the app completely unreachable in production.

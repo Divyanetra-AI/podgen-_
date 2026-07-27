@@ -20,7 +20,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
   }, []);
 
   const navLinks = [
-    { label: 'Capabilities', href: '#matrix' },
+    // Third target for this link: '#matrix' (4-Pillar index) and then '#seo'
+    // (SEO Editorial Desk) have both been removed. '#operations' — "How
+    // Operations Run Every Day" — is the remaining section that actually
+    // describes what the product does, and unlike the per-pillar desks it
+    // isn't tied to a single capability, so it should survive further edits.
+    { label: 'Capabilities', href: '#operations' },
     { label: 'Live Sandbox', href: '#simulator' },
   ];
 
@@ -33,29 +38,51 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between">
+        {/* Three equal-weight tracks, not justify-between. With flex the nav
+            sat wherever the logo and CTA widths left it — the CTA is ~230px
+            and the lockup ~150px, so the links landed well left of centre.
+            A [1fr auto 1fr] grid centres the middle track on the page
+            regardless of what the sides weigh. */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
           {/* Brand Logo */}
-          <a href="#" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center shadow-md shadow-emerald-600/20 group-hover:scale-105 transition-transform duration-300">
-              <MessageSquare className="w-5.5 h-5.5 text-white fill-white" />
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-xl tracking-tight text-slate-900 font-mono">
-                  Podgen
-                </span>
-                <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full tracking-wider uppercase">
-                  v2.4
-                </span>
-              </div>
-              <span className="text-[11px] text-slate-500 font-medium tracking-tight">
-                WhatsApp Operations Layer
-              </span>
-            </div>
+          <a href="#" className="flex items-center gap-2 group justify-self-start">
+            {/* verblet-mark.png is cropped to the artwork with no square
+                padding, and sized by HEIGHT with width auto. The square
+                asset (used for favicons) pads 500x410 artwork into a 560x560
+                canvas, so at 40x40 the visible ink was only ~29px tall with
+                dead space on every side — the mark read as a small object
+                sitting apart from the wordmark rather than locked to it.
+                Here the element box is the ink, so the gap in the markup is
+                the gap you see. */}
+            <img
+              src="/static/brand/verblet-mark.png"
+              alt=""
+              aria-hidden="true"
+              className="h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
+            />
+            {/* One line, set in the same display sans as every heading on the
+                page. It was previously font-mono — a terminal face beside a
+                glossy 3D mark — plus a version pill and a descriptor. The
+                version told a buyer nothing (and disagreed with the footer's),
+                and the descriptor repeated the hero sentence directly below
+                it. What's left is the lockup doing one job. */}
+            {/* 32px type -> 22.6px caps (this face renders caps at 0.705 of
+                its size, measured). The mark sits at 26px, a 1.15 overshoot,
+                because a bubble with a tail below the baseline has to exceed
+                the caps to look level — the same reason a round letter
+                overshoots a flat one.
+
+                Down from 37px: against 15px nav links that was a 2.5x jump,
+                which is what made the bar feel top-heavy rather than scaled.
+                32/15 is close to a 2:1 step and the lockup keeps its internal
+                proportion, so the name is still the largest thing here. */}
+            <span className="text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none">
+              Verblet
+            </span>
           </a>
 
-          {/* Desktop Nav Links */}
-          <nav className="hidden md:flex items-center gap-7">
+          {/* Desktop Nav Links — the centred track */}
+          <nav className="hidden md:flex items-center gap-8 justify-self-center">
             {navLinks.map((link) => (
               <a
                 key={link.label}
@@ -64,7 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                   e.preventDefault();
                   smoothScrollTo(link.href);
                 }}
-                className="text-sm font-semibold text-slate-600 hover:text-emerald-700 transition-colors duration-200 relative group"
+                className="text-[15px] font-semibold text-slate-600 hover:text-emerald-700 transition-colors duration-200 relative group whitespace-nowrap"
               >
                 {link.label}
                 <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-emerald-600 transition-all duration-300 group-hover:w-full" />
@@ -72,19 +99,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
             ))}
           </nav>
 
-          {/* Engine Status & CTA */}
-          <div className="hidden lg:flex items-center gap-4">
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
-              </span>
-              <span>8:00 AM Cadence Active</span>
-            </div>
-
+          {/* CTA */}
+          <div className="hidden lg:flex items-center justify-self-end">
             <button
               onClick={onStartApp}
-              className="inline-flex items-center justify-center px-5 py-2.5 text-sm font-bold text-white rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 transition-all shadow-lg shadow-emerald-600/20 gap-2 group cursor-pointer"
+              className="inline-flex items-center justify-center px-5 py-2.5 text-[15px] font-bold text-white rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 transition-all shadow-lg shadow-emerald-600/20 gap-2 group cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4 text-emerald-200" />
               <span>Start Brief on WhatsApp</span>

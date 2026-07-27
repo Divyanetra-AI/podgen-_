@@ -32,7 +32,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             <span>Autonomous Content Operations Engine</span>
             <span className="text-emerald-300">|</span>
-            <span className="text-slate-600 font-sans font-medium">Gemini 2.5 & WhatsApp Integrated</span>
+            <span className="text-slate-600 font-sans font-medium">AI Reasoning & WhatsApp Integrated</span>
           </motion.div>
 
           {/* Main Display Headline matching Slide 1 */}
@@ -170,7 +170,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h5 className="text-xs font-bold text-white truncate">Podgen Agent</h5>
+                          <h5 className="text-xs font-bold text-white truncate">Verblet Agent</h5>
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                         </div>
                         <p className="text-[10px] text-emerald-100">Autonomous Content Desk</p>
@@ -235,7 +235,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <span className="w-2 h-2 rounded-full bg-emerald-600" />
                   </div>
                   <h4 className="text-sm font-bold text-slate-900">Full Multi-Channel Fanout</h4>
-                  <p className="text-xs text-slate-600 mt-1">Blog + Gemini TTS Podcast + LinkedIn + X + Ads.</p>
+                  <p className="text-xs text-slate-600 mt-1">Blog + AI Podcast + LinkedIn + X + Ads.</p>
                 </div>
               </div>
 

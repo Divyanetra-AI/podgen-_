@@ -3,7 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>ContentAI — Blog & Podcast Studio</title>
+<title>Verblet — Content ops that run on WhatsApp</title>
+<!-- SVG first: modern browsers prefer it and it stays sharp on any display.
+     The PNGs are the fallback chain for older browsers, iOS home screens and
+     Android/PWA install prompts, which do not accept SVG. -->
+<link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/brand/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/brand/apple-touch-icon.png">
+<meta name="theme-color" content="#059669">
+<meta name="description" content="Verblet turns your domain into a daily blog post, podcast episode and social fan-out — approved with one WhatsApp reply.">
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <!-- landing.css and dashboard.css are two independently-built Tailwind
@@ -290,19 +299,19 @@ body:has(#dashScreen.active){background:#ffffff}
 
 /* ── Logo ── */
 .setup-logo{
-  display:flex;align-items:center;gap:12px;margin-bottom:36px;
+  display:flex;align-items:center;gap:9px;margin-bottom:36px;
 }
+/* The mark is now a full-colour transparent PNG that carries its own green,
+   so the old green gradient tile and its emerald glow are gone — keeping
+   them would have put green artwork on a green plate. */
 .setup-logo-icon{
-  width:40px;height:40px;border-radius:11px;flex-shrink:0;
-  background:linear-gradient(135deg,var(--p),var(--p2));
-  display:flex;align-items:center;justify-content:center;
-  font-size:18px;color:#fff;font-family:var(--font-display);font-weight:800;
-  box-shadow:0 4px 14px rgba(5,150,105,.35);
+  height:25px;width:auto;flex-shrink:0;
+  object-fit:contain;display:block;
 }
 .setup-logo-text{display:flex;flex-direction:column;gap:0}
 .setup-logo-name{
-  font-family:var(--font-display);font-size:18px;font-weight:800;
-  color:var(--t1);letter-spacing:-.02em;line-height:1.2;
+  font-family:var(--font-display);font-size:31px;font-weight:900;
+  color:var(--t1);letter-spacing:-.03em;line-height:1;
 }
 .setup-logo-by{
   font-size:9px;font-weight:700;color:var(--t3);
@@ -615,9 +624,9 @@ body:has(#dashScreen.active){background:#ffffff}
 
     <!-- Brand logo -->
     <div class="setup-logo">
-      <div class="setup-logo-icon">✦</div>
+      <img class="setup-logo-icon" src="/static/brand/verblet-mark.png" alt="" aria-hidden="true">
       <div class="setup-logo-text">
-        <span class="setup-logo-name">ContentAI</span>
+        <span class="setup-logo-name">Verblet</span>
         <span class="setup-logo-by">by Divyanetra</span>
       </div>
     </div>
@@ -642,9 +651,9 @@ body:has(#dashScreen.active){background:#ffffff}
       </div>
 
       <div id="keySection" class="setup-field">
-        <label class="setup-lbl" for="apiKey">Gemini API Key</label>
-        <input class="setup-inp" id="apiKey" type="password" placeholder="AIza…">
-        <div class="setup-hint-teal">🔑 Session-only — never stored to disk. Get yours free at <strong>aistudio.google.com</strong></div>
+        <label class="setup-lbl" for="apiKey">AI API Key</label>
+        <input class="setup-inp" id="apiKey" type="password" placeholder="Paste your API key">
+        <div class="setup-hint-teal">🔑 Session-only — never stored to disk.</div>
       </div>
     </div>
 
@@ -669,9 +678,9 @@ body:has(#dashScreen.active){background:#ffffff}
   <div class="setup-card">
 
     <div class="setup-logo">
-      <div class="setup-logo-icon">✦</div>
+      <img class="setup-logo-icon" src="/static/brand/verblet-mark.png" alt="" aria-hidden="true">
       <div class="setup-logo-text">
-        <span class="setup-logo-name">ContentAI</span>
+        <span class="setup-logo-name">Verblet</span>
         <span class="setup-logo-by">by Divyanetra</span>
       </div>
     </div>
@@ -719,9 +728,9 @@ body:has(#dashScreen.active){background:#ffffff}
       </div>
 
       <div id="obKeySection" class="setup-field">
-        <label class="setup-lbl" for="obApiKey">Gemini API Key</label>
-        <input class="setup-inp" id="obApiKey" type="password" placeholder="AIza…">
-        <div class="setup-hint-teal">🔑 Session-only — never stored to disk. Get yours free at <strong>aistudio.google.com</strong></div>
+        <label class="setup-lbl" for="obApiKey">AI API Key</label>
+        <input class="setup-inp" id="obApiKey" type="password" placeholder="Paste your API key">
+        <div class="setup-hint-teal">🔑 Session-only — never stored to disk.</div>
       </div>
     </div>
 
@@ -752,9 +761,9 @@ body:has(#dashScreen.active){background:#ffffff}
   <div class="setup-card">
 
     <div class="setup-logo">
-      <div class="setup-logo-icon">✦</div>
+      <img class="setup-logo-icon" src="/static/brand/verblet-mark.png" alt="" aria-hidden="true">
       <div class="setup-logo-text">
-        <span class="setup-logo-name">ContentAI</span>
+        <span class="setup-logo-name">Verblet</span>
         <span class="setup-logo-by">by Divyanetra</span>
       </div>
     </div>
@@ -861,7 +870,7 @@ function show(id){
   if(lc)lc.media=id==='landingScreen'?'all':'not all';
   if(dc)dc.media=id==='dashScreen'?'all':'not all';
 }
-function load(on,msg='Generating with Gemini AI…'){$('overlayMsg').textContent=msg;$('overlay').classList.toggle('on',on)}
+function load(on,msg='Generating…'){$('overlayMsg').textContent=msg;$('overlay').classList.toggle('on',on)}
 function toast(msg,type='ok'){
   const d=document.createElement('div');d.className=`toast ${type}`;
   d.innerHTML=`<span>${type==='ok'?'✓':'✕'}</span>${esc(msg)}`;
@@ -1026,7 +1035,7 @@ async function doSetup(){
   const site=$('siteName').value.trim(),key=$('apiKey').value.trim();
   $('setupErr').textContent='';
   if(!site){$('setupErr').textContent='Enter your website or brand name.';return}
-  if(!S.srvKey&&!key){$('setupErr').textContent='Enter your Gemini API key.';return}
+  if(!S.srvKey&&!key){$('setupErr').textContent='Enter your AI API key.';return}
   S.site=site;if(key){S.apiKey=key;sessionStorage.setItem('ca_key',key)}
   localStorage.setItem('ca_site',site);
   try{await api('/api/save-settings',{website_name:site,api_key:key||undefined})}catch{}
@@ -1102,7 +1111,7 @@ async function submitOnboarding(){
   const key=$('obApiKey').value.trim();
   if(contactName.length<2){errEl.textContent='Enter your name.';return}
   if(!phone){errEl.textContent='Enter your WhatsApp number.';return}
-  if(!S.srvKey&&!key){errEl.textContent='Enter your Gemini API key.';return}
+  if(!S.srvKey&&!key){errEl.textContent='Enter your AI API key.';return}
 
   const body={mode:_obMode,contact_name:contactName,whatsapp_phone:phone,api_key:key||undefined};
   if(_obMode==='scraped'){

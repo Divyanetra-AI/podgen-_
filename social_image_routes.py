@@ -66,7 +66,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not api_key:
             raise HTTPException(
                 status_code=400,
-                detail="Gemini API key is required for image generation.",
+                detail="An AI API key is required for image generation.",
             )
 
         website = (

@@ -2,11 +2,7 @@ import React, { useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { ProblemSection } from './components/ProblemSection';
-import { InteractiveMatrix } from './components/InteractiveMatrix';
 import { OperationsLayer } from './components/OperationsLayer';
-import { BrandIngestionDemo } from './components/BrandIngestionDemo';
-import { SEOEditorialDesk } from './components/SEOEditorialDesk';
-import { InstantAudioDesk } from './components/InstantAudioDesk';
 import { SocialAdaptationDesk } from './components/SocialAdaptationDesk';
 import { LiveWhatsappSimulator } from './components/LiveWhatsappSimulator';
 import { SecuritySection } from './components/SecuritySection';
@@ -44,11 +40,7 @@ export default function App() {
           onScrollToSimulator={scrollToSimulator}
         />
         <ProblemSection />
-        <InteractiveMatrix />
         <OperationsLayer />
-        <BrandIngestionDemo />
-        <SEOEditorialDesk />
-        <InstantAudioDesk />
         <SocialAdaptationDesk />
         <LiveWhatsappSimulator />
         <SecuritySection />

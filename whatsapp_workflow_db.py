@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from database import DB_AVAILABLE, get_db
@@ -33,6 +33,20 @@ logger = logging.getLogger("contentai.whatsapp_workflow_db")
 # (the number could never reach a terminal status, since nothing transitions
 # it). Keep it even after the rows are migrated, in case any survive.
 TERMINAL_STATUSES = {"approved", "rejected", "error", "published"}
+
+# How long a workflow may sit un-answered before it stops counting as active.
+#
+# Tied to WhatsApp's 24-hour customer-service window, not picked arbitrarily:
+# once that window closes Twilio can no longer deliver free-form messages to
+# the client, so a workflow still waiting on a reply past this point cannot be
+# completed — the topic list it is waiting on is no longer answerable.
+#
+# Without this, a client who simply didn't reply left a workflow parked at
+# waiting_selection permanently. wf_find_active_by_phone() would keep finding
+# it, every later /api/workflow/start returned 409, and the scheduler skipped
+# that client every morning from then on. Observed in production with
+# workflows stuck for 27h, 72h, and one for 609h (25 days).
+WORKFLOW_TTL_HOURS = 24
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
@@ -193,10 +207,14 @@ def wf_update(workflow_id: str, **kwargs) -> None:
 
 def wf_find_active_by_phone(phone: str) -> Optional[dict]:
     """
-    Return the most recent non-terminal workflow for a phone number, or None.
+    Return the most recent LIVE non-terminal workflow for a phone number.
 
     'phone' must be in +NNNNNNNNNN format (no whatsapp: prefix) — the same
     format used by sender_plain in the webhook handler.
+
+    Workflows older than WORKFLOW_TTL_HOURS are ignored even though their
+    status is non-terminal: they can no longer be answered (see the constant),
+    so treating them as active only blocks the number forever.
     """
     if not DB_AVAILABLE:
         return None
@@ -204,11 +222,13 @@ def wf_find_active_by_phone(phone: str) -> Optional[dict]:
         with get_db() as db:
             if db is None:
                 return None
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=WORKFLOW_TTL_HOURS)
             rec = (
                 db.query(WorkflowModel)
                 .filter(
                     WorkflowModel.user_phone == phone,
                     ~WorkflowModel.status.in_(TERMINAL_STATUSES),
+                    WorkflowModel.created_at >= cutoff,
                 )
                 .order_by(WorkflowModel.created_at.desc())
                 .first()
@@ -267,6 +287,51 @@ def wf_get_recent_by_phone(phone: str, limit: int = 10) -> list:
     except Exception as exc:
         logger.error("wf_get_recent_by_phone(%s): %s", phone, exc)
         return []
+
+
+def wf_expire_stale() -> int:
+    """
+    Mark every non-terminal workflow older than WORKFLOW_TTL_HOURS as 'error'.
+    Returns how many were closed.
+
+    wf_find_active_by_phone() already ignores these, so this is not what
+    unblocks a number — it exists so the stored status matches reality.
+    Otherwise the workflows table accumulates rows that read as in-progress
+    forever, which makes the admin view, the performance digest and any
+    manual debugging lie about what the pipeline is actually doing.
+
+    'error' rather than a new 'expired' status deliberately: it is already in
+    TERMINAL_STATUSES and already handled everywhere (the dashboard's polling
+    stop-list, its step indicator, the digest's counts). Introducing a status
+    that those places don't know about is exactly how the legacy 'published'
+    rows ended up blocking numbers in the first place.
+    """
+    if not DB_AVAILABLE:
+        return 0
+    try:
+        with get_db() as db:
+            if db is None:
+                return 0
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=WORKFLOW_TTL_HOURS)
+            stale = (
+                db.query(WorkflowModel)
+                .filter(
+                    ~WorkflowModel.status.in_(TERMINAL_STATUSES),
+                    WorkflowModel.created_at < cutoff,
+                )
+                .all()
+            )
+            for rec in stale:
+                logger.info(
+                    "Expiring workflow %s (%s, %s) — no reply within %sh",
+                    rec.id, rec.user_phone, rec.status, WORKFLOW_TTL_HOURS,
+                )
+                rec.status = "error"
+                rec.updated_at = datetime.now(timezone.utc)
+            return len(stale)
+    except Exception as exc:
+        logger.error("wf_expire_stale: %s", exc)
+        return 0
 
 
 def wf_get_recent_topic_titles(clerk_user_id: str, limit: int = 5) -> list:

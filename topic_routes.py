@@ -65,7 +65,7 @@ def create_router(verify_session: Callable) -> APIRouter:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "Gemini API key required. "
+                    "An AI API key is required. "
                     "Enter it in Setup or add GEMINI_API_KEY to .env"
                 ),
             )

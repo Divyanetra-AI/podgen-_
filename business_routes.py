@@ -48,6 +48,7 @@ from business_profiles_db import (
 import business_profiles_db  # noqa: F401 — registers BusinessProfile with Base.metadata
 from admin_utils import is_super_admin
 from research_agent import AudienceProfilerAgent, NicheAnalyzerAgent
+
 from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 
 logger = logging.getLogger("contentai.business_routes")
@@ -187,7 +188,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
         api_key = (req.api_key or session.get("api_key") or _GEMINI_KEY)
         if mode == "scraped" and not api_key:
-            raise HTTPException(status_code=400, detail="Gemini API key required to auto-detect a business profile.")
+            raise HTTPException(status_code=400, detail="An AI API key is required to auto-detect a business profile.")
 
         fields: dict = {
             "onboarding_mode": mode,
@@ -361,3 +362,9 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     return router
+
+
+
+
+
+    

@@ -51,11 +51,11 @@ const CHANNELS: Channel[] = [
     color: 'emerald',
     badge: 'SEO Score: 98/100',
     previewTitle: 'Scaling Autonomous B2B Content Operations in 2026',
-    previewSubtitle: '1,420 Words • Grounded Google Citations • JSON-LD Schema',
+    previewSubtitle: '1,420 Words • Grounded Web Citations • JSON-LD Schema',
     metrics: 'Rank Potential: Top 3',
     link: 'mycompany.com/blog/scaling-autonomous-ops',
     sampleContent: {
-      hero: 'Google Live Search Grounded Article',
+      hero: 'Live Web-Grounded Article',
       body: 'As organizational workloads shift toward autonomous AI orchestration, executive leaders must restructure their editorial pipelines to combine automated deep search grounding with instant audio and social fanout...',
       tags: ['B2B SaaS', 'AI Orchestration', '2026 Trends'],
       stat: 'Indexed in 1.2 seconds',
@@ -69,7 +69,7 @@ const CHANNELS: Channel[] = [
     color: 'teal',
     badge: '24kHz HD Audio',
     previewTitle: 'Episode 42: The 2-Minute Content Workflow',
-    previewSubtitle: '3m 40s • Dual Host Conversation • Gemini 2.5 TTS Synthesized',
+    previewSubtitle: '3m 40s • Dual Host Conversation • Neural TTS Synthesized',
     metrics: 'RSS Sync: Active',
     link: 'feed.podcast.com/ep42-scaling-ops.mp3',
     sampleContent: {
@@ -119,7 +119,7 @@ const CHANNELS: Channel[] = [
 
 const STAGES = [
   { id: 1, name: '1. WhatsApp Brief Ingestion', desc: 'Voice/Text parsed' },
-  { id: 2, name: '2. Grounding & Synthesis', desc: 'Gemini 2.5 + Web Search' },
+  { id: 2, name: '2. Grounding & Synthesis', desc: 'AI Reasoning + Web Search' },
   { id: 3, name: '3. Multi-Format Adaptation', desc: 'Article, Audio, Slides, Thread' },
   { id: 4, name: '4. Fanout Dispatch', desc: '4 Channels Live' },
 ];

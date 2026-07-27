@@ -12,16 +12,23 @@ No imports from main.py, routes, or DB helpers.
 """
 from __future__ import annotations
 
-import base64
+import html
 import io
 import json
 import logging
-import os
 from typing import List, Optional
 
 logger = logging.getLogger("contentai.carousel_generator")
 
-# ── Brand tokens (DivyaNetra AI — pulled from divyanetraai.com's own CSS) ────
+
+def _escape(text: str) -> str:
+    """Slide copy is interpolated straight into HTML that Chromium renders.
+    The brand name comes from a client-supplied business profile, so escape it
+    rather than trusting it not to contain < or &."""
+    return html.escape(text or "", quote=True)
+
+
+# ── Slide palette (neutral dark — carries no company's branding) ─────────────
 _BG       = "#0a0a0a"
 _BG_SOFT  = "#1e2124"
 _ACCENT   = "#4ade80"
@@ -33,20 +40,13 @@ _SLIDE_H = 1350  # LinkedIn document-post recommended portrait aspect (4:5)
 
 _FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 
-_LOGO_PATH = os.path.join(os.path.dirname(__file__), "static", "brand", "divyanetra_logo.png")
-_logo_b64_cache: Optional[str] = None
-
-
-def _logo_data_uri() -> str:
-    global _logo_b64_cache
-    if _logo_b64_cache is None:
-        try:
-            with open(_LOGO_PATH, "rb") as f:
-                _logo_b64_cache = base64.b64encode(f.read()).decode("ascii")
-        except Exception as exc:
-            logger.warning("_logo_data_uri: could not load logo: %s", exc)
-            _logo_b64_cache = ""
-    return f"data:image/png;base64,{_logo_b64_cache}" if _logo_b64_cache else ""
+# NOTE: slides used to carry the DivyaNetra logo (and fell back to a hardcoded
+# "DivyaNetra AI" wordmark when the file failed to load). Both are gone. These
+# carousels publish to the CLIENT's own LinkedIn account via
+# publish_workflow_to_linkedin(), so any agency or platform mark on them is
+# somebody else's branding on the client's feed — putting the Verblet mark
+# there instead would repeat the same mistake. The footer now carries the
+# client's own brand name, which the caller already has to hand.
 
 
 def _strip_fences(text: str) -> str:
@@ -107,7 +107,7 @@ def generate_slide_content(model, topic: str, article_content: str, website_name
 
 # ── Slide rendering (HTML/CSS → screenshot) ──────────────────────────────────
 
-def _slide_html(slide: dict, index: int, total: int) -> str:
+def _slide_html(slide: dict, index: int, total: int, brand: str = "") -> str:
     kind     = (slide.get("type") or "insight").lower()
     headline = (slide.get("headline") or "").strip()
     body     = (slide.get("body") or "").strip()
@@ -138,10 +138,12 @@ def _slide_html(slide: dict, index: int, total: int) -> str:
         body_html = f'<div style="font-size:46px;font-weight:600;line-height:1.35;max-width:900px">{body}</div>'
         glow = _BG
 
-    logo = _logo_data_uri()
-    logo_html = f'<img src="{logo}" style="height:28px;opacity:0.85">' if logo else (
-        '<span style="font-size:16px;letter-spacing:3px;color:rgba(248,250,252,0.5);'
-        'text-transform:uppercase;font-weight:700">DivyaNetra AI</span>'
+    # The client's own name, or nothing at all — never a platform mark.
+    brand_html = (
+        f'<span style="font-size:16px;letter-spacing:3px;color:rgba(248,250,252,0.5);'
+        f'text-transform:uppercase;font-weight:700">{_escape(brand)}</span>'
+        if brand.strip()
+        else "<span></span>"  # keeps the footer's space-between layout intact
     )
 
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -157,14 +159,19 @@ def _slide_html(slide: dict, index: int, total: int) -> str:
       {headline_html}
       {body_html}
       <div class="footer">
-        {logo_html}
+        {brand_html}
         <div>{dots}</div>
       </div>
     </body></html>"""
 
 
-def render_carousel_pdf(slides: List[dict]) -> Optional[bytes]:
-    """Render slide dicts to branded HTML cards and assemble into one PDF."""
+def render_carousel_pdf(slides: List[dict], brand: str = "") -> Optional[bytes]:
+    """Render slide dicts to HTML cards and assemble into one PDF.
+
+    brand: the client's own business name, shown in each slide footer. Left
+    empty the footer simply carries no wordmark — which is correct, since these
+    slides go out on the client's LinkedIn, not ours.
+    """
     if not slides:
         return None
     try:
@@ -181,7 +188,7 @@ def render_carousel_pdf(slides: List[dict]) -> Optional[bytes]:
             page = browser.new_page(viewport={"width": _SLIDE_W, "height": _SLIDE_H})
             total = len(slides)
             for i, slide in enumerate(slides):
-                page.set_content(_slide_html(slide, i, total))
+                page.set_content(_slide_html(slide, i, total, brand))
                 pngs.append(page.screenshot(type="png"))
             browser.close()
     except Exception as exc:

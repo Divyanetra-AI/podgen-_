@@ -57,10 +57,10 @@ def init_article_tables() -> None:
         from database import engine  # type: ignore[attr-defined]
         AiArticle.__table__.create(bind=engine, checkfirst=True)
         logger.info("ai_articles table verified / created.")
-        print("[ContentAI] ai_articles table ready.")
+        print("[Verblet] ai_articles table ready.")
     except Exception as exc:
         logger.warning("init_article_tables (non-fatal): %s", exc)
-        print(f"[ContentAI] init_article_tables note: {exc}")
+        print(f"[Verblet] init_article_tables note: {exc}")
 
 
 # ── CRUD helpers ──────────────────────────────────────────────────────────────

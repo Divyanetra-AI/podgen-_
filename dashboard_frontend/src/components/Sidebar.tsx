@@ -69,11 +69,14 @@ export const Sidebar: React.FC<{
   return (
     <aside className="w-64 shrink-0 h-full flex flex-col border-r border-slate-200 bg-white">
       <div className="flex items-center gap-2.5 px-5 py-5 border-b border-slate-100">
-        <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-600/20">
-          <Sparkles className="w-4.5 h-4.5" />
-        </div>
+        <img
+          src="/static/brand/verblet-mark.png"
+          alt=""
+          aria-hidden="true"
+          className="h-6 w-auto object-contain shrink-0"
+        />
         <div className="min-w-0">
-          <div className="text-sm font-black text-slate-900 truncate">{siteName || 'ContentAI'}</div>
+          <div className="text-sm font-black text-slate-900 truncate">{siteName || 'Verblet'}</div>
           <div className="text-[11px] text-slate-400">Dashboard</div>
         </div>
       </div>
