@@ -1,21 +1,25 @@
 """
 Ads Routes — isolated FastAPI router for connecting ad platform accounts
 (Meta Ads, LinkedIn Ads) via Zernio, setting a client's ad budget ceiling,
-and viewing campaign proposals/status.
+launching/rejecting proposed campaigns, and viewing campaign status.
 
-This is the supporting UI layer around the actual agentic ad system, which
-lives in ads_agent_service.py (proposal) + main.py's webhook (APPROVE AD /
-REJECT AD / SET BUDGET) — campaigns are drafted by the agent and approved
-over WhatsApp by design, not built in this dashboard. These routes only
-handle: connecting an ad account, setting the budget ceiling, and viewing
-read-only campaign history/status.
+Campaigns are still drafted by the agent (ads_agent_service.py, never spends
+money itself). Launching one was originally WhatsApp-reply-only (APPROVE AD /
+REJECT AD / SET BUDGET, still handled in main.py's webhook, kept working
+unchanged) specifically as a deliberate friction/anti-fat-finger step before
+real ad spend. The dashboard Approve/Reject buttons below are a second,
+equally-authenticated path to the same action — a conscious tradeoff for
+convenience over that extra friction, not an oversight. `launch_ad_campaign()`
+is the single implementation both paths call, so they can't drift apart.
 
 Routes:
-  POST /api/ads/connect    — get-or-create the user's Zernio profile, return
-                              a one-time connect URL for an ad platform
-  GET  /api/ads/accounts   — list this client's connected ad accounts
-  POST /api/ads/budget     — set the max daily ad budget ceiling
-  GET  /api/ads/campaigns  — list this client's ad campaigns (any status)
+  POST /api/ads/connect                 — get-or-create the user's Zernio
+                                           profile, return a connect URL
+  GET  /api/ads/accounts                — list this client's connected ad accounts
+  POST /api/ads/budget                  — set the max daily ad budget ceiling
+  GET  /api/ads/campaigns               — list this client's ad campaigns
+  POST /api/ads/campaigns/{id}/approve  — launch a proposed campaign now
+  POST /api/ads/campaigns/{id}/reject   — reject a proposed campaign
 
 Connection flow mirrors zernio_routes.py's connect-platform pattern exactly,
 reusing the same Zernio profile and the same /api/zernio/callback popup-
@@ -25,18 +29,19 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
-from ad_accounts_db import db_get_ad_accounts
+from ad_accounts_db import db_get_ad_account, db_get_ad_accounts
 import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
-from ad_campaigns_db import db_list_ad_campaigns
-from business_profiles_db import db_upsert_business_profile
+from ad_campaigns_db import db_get_ad_campaign, db_list_ad_campaigns, db_update_ad_campaign
+from business_profiles_db import db_get_business_profile, db_upsert_business_profile
 from zernio_db import db_get_zernio_profile, db_upsert_zernio_profile
-from zernio_service import create_profile, get_connect_url
+from zernio_service import create_ad, create_profile, get_connect_url
 
 logger = logging.getLogger("contentai.ads_routes")
 
@@ -52,6 +57,50 @@ class AdConnectRequest(BaseModel):
 
 class AdBudgetRequest(BaseModel):
     max_daily_budget: float
+
+
+def launch_ad_campaign(campaign_id: str) -> dict:
+    """Validate budget ceiling + ad account, call zernio_service.create_ad(),
+    and persist the result. Shared by the WhatsApp APPROVE AD webhook
+    (main.py) and POST /api/ads/campaigns/{id}/approve below — keep any
+    changes here in sync with both callers' expectations (both just need
+    the returned dict's "success"/"error"/"budget_amount" keys).
+    """
+    campaign = db_get_ad_campaign(campaign_id)
+    if not campaign:
+        return {"success": False, "error": "Campaign not found."}
+    if campaign["status"] != "proposed":
+        return {"success": False, "error": f"Campaign is already {campaign['status']}."}
+
+    profile = db_get_business_profile(campaign["clerk_user_id"]) or {}
+    max_budget = profile.get("max_ad_budget_daily", 0) or 0
+    if not max_budget:
+        return {"success": False, "error": "No ad budget ceiling set on this account."}
+    budget_amount = min(campaign["budget_amount"], max_budget)
+
+    ad_account = db_get_ad_account(campaign["clerk_user_id"], campaign["platform"])
+    zernio_api_key = _API_KEY
+    if not ad_account or not ad_account.get("ad_account_id") or not zernio_api_key:
+        db_update_ad_campaign(campaign_id, status="error")
+        return {"success": False, "error": "Ad account not properly connected."}
+
+    result = create_ad(
+        zernio_api_key, campaign["platform"],
+        ad_account["account_id"], ad_account["ad_account_id"],
+        campaign["name"], campaign["goal"],
+        {"amount": budget_amount, "type": campaign["budget_type"]},
+        {"startDate": campaign["schedule_start"], "endDate": campaign["schedule_end"]},
+        campaign["creative"], campaign["targeting"],
+    )
+    if result.get("success"):
+        db_update_ad_campaign(
+            campaign_id, status="live",
+            zernio_ad_id=result.get("ad_id", ""), approved_at=datetime.now(timezone.utc),
+        )
+        return {"success": True, "budget_amount": budget_amount, "platform": campaign["platform"]}
+
+    db_update_ad_campaign(campaign_id, status="error")
+    return {"success": False, "error": result.get("error", "unknown error")}
 
 
 def create_router(verify_session: Callable) -> APIRouter:
@@ -108,5 +157,37 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def ads_campaigns(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"campaigns": db_list_ad_campaigns(clerk_user_id) if clerk_user_id else []}
+
+    def _owned_campaign(campaign_id: str, clerk_user_id: str) -> dict:
+        campaign = db_get_ad_campaign(campaign_id)
+        if not campaign or campaign["clerk_user_id"] != clerk_user_id:
+            raise HTTPException(status_code=404, detail="Campaign not found.")
+        return campaign
+
+    @router.post("/api/ads/campaigns/{campaign_id}/approve")
+    async def ads_approve_campaign(campaign_id: str, session: dict = Depends(verify_session)):
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        if not clerk_user_id:
+            raise HTTPException(status_code=401, detail="Could not identify user.")
+        _owned_campaign(campaign_id, clerk_user_id)
+
+        result = launch_ad_campaign(campaign_id)
+        if not result.get("success"):
+            raise HTTPException(status_code=400, detail=result.get("error", "Failed to launch campaign."))
+        logger.info("Ad campaign launched from dashboard — %s, user %s", campaign_id, clerk_user_id[:14])
+        return {"success": True, "campaign": db_get_ad_campaign(campaign_id)}
+
+    @router.post("/api/ads/campaigns/{campaign_id}/reject")
+    async def ads_reject_campaign(campaign_id: str, session: dict = Depends(verify_session)):
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        if not clerk_user_id:
+            raise HTTPException(status_code=401, detail="Could not identify user.")
+        campaign = _owned_campaign(campaign_id, clerk_user_id)
+        if campaign["status"] != "proposed":
+            raise HTTPException(status_code=400, detail=f"Campaign is already {campaign['status']}.")
+
+        db_update_ad_campaign(campaign_id, status="rejected")
+        logger.info("Ad campaign rejected from dashboard — %s, user %s", campaign_id, clerk_user_id[:14])
+        return {"success": True, "campaign": db_get_ad_campaign(campaign_id)}
 
     return router

@@ -1,0 +1,262 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Loader2, PlayCircle, StopCircle, Save } from 'lucide-react';
+import { Card, CardHeader, Button, Field, Input, Select, ErrorBanner, PageHeader, Badge } from '../ui';
+import { patchBusinessProfile, startWorkflow, getWorkflow, abandonWorkflow } from '../../api';
+import type { BusinessProfile, Workflow } from '../../types';
+
+const TIMEZONES = [
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+  'UTC',
+];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+const STEPS = ['URL Analysed', 'Topics Sent', 'Blog Generated', 'Decision'];
+
+function stepIndex(status: Workflow['status']): number {
+  switch (status) {
+    case 'submitted':
+    case 'researching_topics':
+      return 0;
+    case 'waiting_selection':
+      return 1;
+    case 'generating':
+      return 2;
+    case 'preview_sent':
+    case 'waiting_approval':
+      return 3;
+    case 'approved':
+    case 'rejected':
+    case 'error':
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange: () => Promise<void> }> = ({
+  profile,
+  onProfileChange,
+}) => {
+  const [phone, setPhone] = useState(profile.whatsapp_phone || '');
+  const [timezone, setTimezone] = useState(profile.timezone || 'Asia/Kolkata');
+  const [hour, setHour] = useState(profile.run_hour_local ?? 8);
+  const [weekday, setWeekday] = useState(profile.anchor_weekday ?? 0);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
+  const [error, setError] = useState('');
+
+  const [url, setUrl] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [workflow, setWorkflow] = useState<Workflow | null>(null);
+  const pollRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (pollRef.current) window.clearInterval(pollRef.current);
+    },
+    []
+  );
+
+  const saveSchedule = async () => {
+    setSavingSchedule(true);
+    setError('');
+    setScheduleSaved(false);
+    try {
+      await patchBusinessProfile({
+        whatsapp_phone: phone,
+        timezone,
+        run_hour_local: hour,
+        anchor_weekday: weekday,
+      });
+      await onProfileChange();
+      setScheduleSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to save.');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const pollWorkflow = (id: string) => {
+    if (pollRef.current) window.clearInterval(pollRef.current);
+    pollRef.current = window.setInterval(async () => {
+      try {
+        const wf = await getWorkflow(id);
+        setWorkflow(wf);
+        if (['approved', 'rejected', 'error'].includes(wf.status) && pollRef.current) {
+          window.clearInterval(pollRef.current);
+        }
+      } catch {
+        if (pollRef.current) window.clearInterval(pollRef.current);
+      }
+    }, 4000);
+  };
+
+  const handleStart = async () => {
+    if (!url.trim()) {
+      setError('Enter a page URL to analyse.');
+      return;
+    }
+    setError('');
+    setStarting(true);
+    try {
+      const d = await startWorkflow({ url, user_phone: phone });
+      const wf = await getWorkflow(d.workflow_id);
+      setWorkflow(wf);
+      pollWorkflow(d.workflow_id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to start pipeline.');
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleAbandon = async () => {
+    if (pollRef.current) window.clearInterval(pollRef.current);
+    try {
+      await abandonWorkflow(phone);
+    } catch {
+      /* ignore */
+    }
+    setWorkflow(null);
+  };
+
+  const active = stepIndex(workflow?.status ?? 'submitted');
+
+  return (
+    <div>
+      <PageHeader title="WhatsApp Flow" sub="How and when Podgen reaches you over WhatsApp." />
+      {error && (
+        <div className="mb-5">
+          <ErrorBanner message={error} />
+        </div>
+      )}
+
+      <Card className="mb-5">
+        <CardHeader title="WhatsApp number & schedule" />
+        <div className="p-6 space-y-4">
+          <Field label="WhatsApp number" hint="This is where topic previews and approvals arrive.">
+            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91XXXXXXXXXX" />
+          </Field>
+          <div className="grid grid-cols-3 gap-4">
+            <Field label="Time of day">
+              <Select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
+                {HOURS.map((h) => (
+                  <option key={h} value={h}>
+                    {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Timezone">
+              <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                {TIMEZONES.map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Weekly anchor day" hint={profile.cadence === 'daily' ? 'Not used on daily cadence' : undefined}>
+              <Select
+                value={weekday}
+                onChange={(e) => setWeekday(Number(e.target.value))}
+                disabled={profile.cadence === 'daily'}
+              >
+                {WEEKDAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <div className="flex items-center gap-3">
+            <Badge>{profile.cadence === 'daily' ? 'Daily cadence' : 'Weekly cadence'} (from your plan)</Badge>
+          </div>
+          <Button onClick={saveSchedule} loading={savingSchedule}>
+            {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+            {scheduleSaved ? 'Saved' : 'Save schedule'}
+          </Button>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Run the pipeline now" sub="Analyse a URL, select a topic via WhatsApp, and approve the generated blog." />
+        <div className="p-6 space-y-5">
+          <div className="flex gap-3">
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://example.com/some-page"
+              className="flex-1"
+              disabled={!!workflow && active < 4}
+            />
+            {workflow && active < 4 ? (
+              <Button variant="danger" onClick={handleAbandon}>
+                <StopCircle className="w-4 h-4" /> Abandon
+              </Button>
+            ) : (
+              <Button onClick={handleStart} loading={starting}>
+                <PlayCircle className="w-4 h-4" /> Analyse & Start
+              </Button>
+            )}
+          </div>
+
+          {workflow && (
+            <div>
+              <div className="grid grid-cols-4 gap-2 mb-4">
+                {STEPS.map((label, i) => (
+                  <div
+                    key={label}
+                    className={`text-center py-2.5 rounded-xl text-xs font-bold border ${
+                      i < active
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : i === active
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-400'
+                    }`}
+                  >
+                    {i === active && workflow.status !== 'approved' && (
+                      <Loader2 className="w-3 h-3 inline animate-spin mr-1" />
+                    )}
+                    {label}
+                  </div>
+                ))}
+              </div>
+              <div className="text-sm text-slate-600">
+                <span className="font-semibold text-slate-800">{workflow.page_title || workflow.url}</span>
+                {' · '}
+                <Badge
+                  color={
+                    workflow.status === 'approved'
+                      ? 'emerald'
+                      : workflow.status === 'rejected' || workflow.status === 'error'
+                      ? 'rose'
+                      : 'amber'
+                  }
+                >
+                  {workflow.status.replace('_', ' ')}
+                </Badge>
+              </div>
+              {workflow.topics?.length > 0 && workflow.status === 'waiting_selection' && (
+                <div className="mt-3 text-sm text-slate-500">
+                  Topics were texted to {phone || 'your WhatsApp number'} — reply with a number to pick one.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+};

@@ -74,22 +74,37 @@ def _backfill_primary_client_business_profile() -> None:
     if next_run_local <= ist:
         next_run_local += timedelta(days=1)
 
+    # Only claim onboarding is finished if the seeded data is actually usable.
+    # whatsapp_phone comes from whatever the most recent workflow happened to
+    # record, which can legitimately be empty — and a profile that is
+    # complete+approved but phone-less is unreachable by every path that
+    # would fix it: the frontend only routes to the onboarding form when
+    # onboarding_complete is false, and the scheduler happily runs each day,
+    # burning a scrape and a Gemini call before dying at the Twilio send with
+    # no number to send to. Leaving it incomplete instead sends the client
+    # through the normal form, which validates the number properly.
+    seeded_phone = recent_wf.get("user_phone", "")
+    usable = len(seeded_phone) >= 8
+
     db_upsert_business_profile(
         primary_id,
         website_url         = recent_wf.get("url", ""),
         business_name        = brand_name,
         onboarding_mode      = "manual",
-        whatsapp_phone       = recent_wf.get("user_phone", ""),
+        whatsapp_phone       = seeded_phone,
         plan                 = "pro",
         approval_status      = "approved",
         cadence              = "daily",
         timezone             = "Asia/Kolkata",
         run_hour_local       = 8,
         anchor_weekday       = now.weekday(),
-        onboarding_complete  = True,
-        next_run_at          = next_run_local.astimezone(timezone.utc),
+        onboarding_complete  = usable,
+        next_run_at          = next_run_local.astimezone(timezone.utc) if usable else None,
     )
-    print(f"[ContentAI] Backfilled business_profiles row for primary client {primary_id[:14]}...")
+    print(
+        f"[ContentAI] Backfilled business_profiles row for primary client {primary_id[:14]}... "
+        + ("" if usable else "(no usable phone on file — will be sent through onboarding)")
+    )
 
 
 @app.on_event("startup")
@@ -136,6 +151,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _no_cache_built_bundles(request, call_next):
+    """landing.js/css and dashboard.js/css are built with fixed (non-hashed)
+    filenames — see the "why" comment in vite.config.ts in each frontend
+    project — so a rebuild overwrites the same URL. Without this, browsers
+    can keep serving a stale cached copy after a deploy since StaticFiles
+    sends no Cache-Control by default; ETag/Last-Modified are already
+    present, so "no-cache" (revalidate every time) still gets a fast 304
+    when nothing changed, just never silently serves a stale bundle."""
+    response = await call_next(request)
+    if request.url.path.startswith(("/static/landing/", "/static/dashboard/")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 SERVER_KEY   = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
@@ -900,16 +930,15 @@ async def whatsapp_webhook(
     # Checked before the pipeline workflow block below: APPROVE AD / REJECT AD /
     # SET BUDGET are distinct, unambiguous phrases that never collide with the
     # blog flow's bare APPROVE/REJECT (blog approval is always plain "APPROVE").
-    # This is the only place zernio_service.create_ad() gets called — real
-    # money never moves without this explicit human reply, and the budget is
-    # re-validated against max_ad_budget_daily here regardless of what the
-    # agent proposed (see ads_agent_service.propose_ad_campaign's docstring).
+    # launch_ad_campaign() (ads_routes.py) is the only place zernio_service.
+    # create_ad() gets called, shared with POST /api/ads/campaigns/{id}/approve
+    # — the dashboard can also launch a campaign now, not just WhatsApp; see
+    # ads_routes.py's module docstring for that tradeoff.
     if upper.startswith("APPROVE AD") or upper.startswith("REJECT AD") or upper.startswith("SET BUDGET"):
-        from ad_accounts_db import db_get_ad_account
         from ad_campaigns_db import db_find_pending_by_phone, db_update_ad_campaign
         from business_profiles_db import db_get_business_profile
         from whatsapp_workflow_routes import _wa_send_free_form
-        from zernio_service import create_ad
+        from ads_routes import launch_ad_campaign
 
         campaign = db_find_pending_by_phone(sender_plain)
         if not campaign:
@@ -917,36 +946,13 @@ async def whatsapp_webhook(
             return _TWIML_OK
 
         if upper.startswith("APPROVE AD"):
-            profile = db_get_business_profile(campaign["clerk_user_id"]) or {}
-            max_budget = profile.get("max_ad_budget_daily", 0) or 0
-            if not max_budget:
-                _wa_send_free_form(sender_plain, "❌ No ad budget ceiling set on this account — contact support before approving.")
-                return _TWIML_OK
-            budget_amount = min(campaign["budget_amount"], max_budget)
-
-            ad_account = db_get_ad_account(campaign["clerk_user_id"], campaign["platform"])
-            zernio_api_key = os.getenv("ZERNIO_API_KEY", "")
-            if not ad_account or not ad_account.get("ad_account_id") or not zernio_api_key:
-                db_update_ad_campaign(campaign["id"], status="error")
-                _wa_send_free_form(sender_plain, "❌ Ad account not properly connected — couldn't launch. Contact support.")
-                return _TWIML_OK
-
-            result = create_ad(
-                zernio_api_key, campaign["platform"],
-                ad_account["account_id"], ad_account["ad_account_id"],
-                campaign["name"], campaign["goal"],
-                {"amount": budget_amount, "type": campaign["budget_type"]},
-                {"startDate": campaign["schedule_start"], "endDate": campaign["schedule_end"]},
-                campaign["creative"], campaign["targeting"],
-            )
+            result = launch_ad_campaign(campaign["id"])
             if result.get("success"):
-                db_update_ad_campaign(
-                    campaign["id"], status="live",
-                    zernio_ad_id=result.get("ad_id", ""), approved_at=datetime.now(timezone.utc),
+                _wa_send_free_form(
+                    sender_plain,
+                    f"✅ Ad campaign launched on {result['platform']}! Budget: ₹{result['budget_amount']}/day.",
                 )
-                _wa_send_free_form(sender_plain, f"✅ Ad campaign launched on {campaign['platform']}! Budget: ₹{budget_amount}/day.")
             else:
-                db_update_ad_campaign(campaign["id"], status="error")
                 _wa_send_free_form(sender_plain, f"❌ Failed to launch ad: {result.get('error', 'unknown error')}")
 
         elif upper.startswith("REJECT AD"):

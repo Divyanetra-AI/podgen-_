@@ -25,7 +25,14 @@ from database import DB_AVAILABLE, get_db
 
 logger = logging.getLogger("contentai.whatsapp_workflow_db")
 
-TERMINAL_STATUSES = {"approved", "rejected", "error"}
+# "published" is legacy — an earlier version of the pipeline used it as the
+# post-approval end state, and no code writes it any more. It must still be
+# listed here: wf_find_active_by_phone() treats every non-terminal status as
+# an in-progress conversation, so leaving it out permanently blocked each
+# phone number attached to one of those rows from starting a new pipeline
+# (the number could never reach a terminal status, since nothing transitions
+# it). Keep it even after the rows are migrated, in case any survive.
+TERMINAL_STATUSES = {"approved", "rejected", "error", "published"}
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 

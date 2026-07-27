@@ -26,7 +26,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from admin_utils import is_super_admin
-from business_profiles_db import db_list_all_business_profiles, db_upsert_business_profile
+from business_profiles_db import (
+    db_get_business_profile,
+    db_list_all_business_profiles,
+    db_upsert_business_profile,
+)
 from database import db_get_user_email
 
 logger = logging.getLogger("contentai.admin_routes")
@@ -65,6 +69,16 @@ def create_router(verify_session: Callable) -> APIRouter:
         status = (req.approval_status or "").strip().lower()
         if status not in ("approved", "rejected"):
             raise HTTPException(status_code=400, detail="approval_status must be 'approved' or 'rejected'.")
+
+        # db_upsert_business_profile() CREATES a row when the ID doesn't exist,
+        # so reviewing an ID that isn't a real client silently manufactured a
+        # blank profile — approved, no business name, no phone, belonging to
+        # nobody — which then showed up in this very list. Two such phantom
+        # rows (with truncated clerk_user_ids) were found in production. Reject
+        # unknown IDs instead of upserting them into existence.
+        if not db_get_business_profile(clerk_user_id):
+            raise HTTPException(status_code=404, detail="No such client.")
+
         ok = db_upsert_business_profile(clerk_user_id, approval_status=status)
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to update approval status.")

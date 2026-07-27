@@ -24,7 +24,7 @@ PLAN_CADENCE = {"starter": "weekly", "growth": "daily", "pro": "daily"}
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
 if DB_AVAILABLE:
-    from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text
+    from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text, func
     from sqlalchemy.dialects.postgresql import JSONB
     from database import Base  # type: ignore[attr-defined]
 
@@ -33,6 +33,7 @@ if DB_AVAILABLE:
         __tablename__ = "business_profiles"
 
         clerk_user_id       = Column(String(128), primary_key=True)
+        contact_name        = Column(String(120), default="")  # the person, not the business — captured at onboarding
         website_url         = Column(Text, default="")
         business_name       = Column(String(255), default="")
         public_slug         = Column(String(80), unique=True, index=True, nullable=True)  # public content-API path segment, immutable once assigned
@@ -66,6 +67,7 @@ if DB_AVAILABLE:
 def _bp_to_dict(rec) -> dict:
     return {
         "clerk_user_id":       rec.clerk_user_id,
+        "contact_name":        rec.contact_name or "",
         "website_url":         rec.website_url or "",
         "business_name":       rec.business_name or "",
         "public_slug":         rec.public_slug or "",
@@ -141,6 +143,16 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                     BusinessProfile.approval_status == "approved",
                     BusinessProfile.next_run_at.isnot(None),
                     BusinessProfile.next_run_at <= now_utc,
+                    # A run with no number to text is guaranteed to fail at the
+                    # Twilio send, but only *after* scraping the site and paying
+                    # for a round of Gemini topic generation — and it leaves an
+                    # errored workflow row behind every single day. Rows can
+                    # legitimately reach onboarding_complete without a usable
+                    # phone (the primary-client backfill in main.py, or an
+                    # admin upsert), so filter them out here rather than
+                    # trusting onboarding_complete alone.
+                    BusinessProfile.whatsapp_phone.isnot(None),
+                    func.length(BusinessProfile.whatsapp_phone) >= 8,
                 )
                 .all()
             )
@@ -198,6 +210,38 @@ def db_get_business_profile_by_public_slug(public_slug: str) -> Optional[dict]:
             return _bp_to_dict(rec) if rec else None
     except Exception as exc:
         logger.error("db_get_business_profile_by_public_slug(%s): %s", public_slug, exc)
+        return None
+
+
+def db_get_business_profile_by_phone(
+    whatsapp_phone: str, exclude_clerk_user_id: str = "",
+) -> Optional[dict]:
+    """
+    Find the client that owns a WhatsApp number, optionally ignoring one
+    clerk_user_id (so a client re-saving their own unchanged number doesn't
+    collide with itself).
+
+    Exists because inbound WhatsApp replies are matched to a workflow by
+    phone number alone (wf_find_active_by_phone) — and to a pending ad
+    campaign the same way (db_find_pending_by_phone). Two clients sharing a
+    number makes "2" or "APPROVE" genuinely ambiguous: the reply resolves to
+    whichever row the query happens to return, so one client's approval can
+    publish the other client's content. Callers use this to keep numbers
+    unique per client.
+    """
+    if not DB_AVAILABLE or not whatsapp_phone:
+        return None
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            q = db.query(BusinessProfile).filter_by(whatsapp_phone=whatsapp_phone)
+            if exclude_clerk_user_id:
+                q = q.filter(BusinessProfile.clerk_user_id != exclude_clerk_user_id)
+            rec = q.first()
+            return _bp_to_dict(rec) if rec else None
+    except Exception as exc:
+        logger.error("db_get_business_profile_by_phone(%s): %s", whatsapp_phone, exc)
         return None
 
 

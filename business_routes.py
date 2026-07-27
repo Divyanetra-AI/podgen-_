@@ -3,20 +3,28 @@ Business Routes — isolated FastAPI router for plan selection and onboarding.
 
 Routes:
   POST /api/business/plan     — set the client's chosen plan (starter/growth/pro)
-  POST /api/business/onboard  — capture business profile: either scrape a
-                                 submitted website (reusing the Topic Research
-                                 Agent's niche/audience agents) or accept
-                                 manually-typed details, plus the WhatsApp
-                                 number the scheduler will message. Gated on
-                                 approval_status == "approved" — see below.
+  POST /api/business/onboard  — capture business profile: the contact's name,
+                                 the WhatsApp number the scheduler will
+                                 message, and either a website to scrape
+                                 (reusing the Topic Research Agent's
+                                 niche/audience agents) or manually-typed
+                                 business details.
   GET  /api/business/me       — current profile + plan, for frontend routing
 
-No payment integration — picking a plan just sets posting cadence/features
-(see business_profiles_db.PLAN_CADENCE and the PLAN_FEATURES gate in
-whatsapp_workflow_routes.py). Instead, a super admin (admin_routes.py's
-/api/admin/clients/{id}/review) manually reviews each plan selection before
-the client can reach the onboarding form — this is the real security
-boundary, the frontend's pendingScreen is UX only.
+Signup flow:  sign up → /onboard (collect details) → admin review → dashboard
+
+No payment integration — the plan just sets posting cadence (see
+business_profiles_db.PLAN_CADENCE; the PLAN_FEATURES gate in
+whatsapp_workflow_routes.py is currently disabled, every approved client
+gets everything). New profiles default to "starter"/weekly because the
+frontend no longer has a plan picker.
+
+A super admin (admin_routes.py's /api/admin/clients/{id}/review) reviews
+each client AFTER they submit their details — that review is the real
+security boundary, the frontend's pendingScreen is UX only. Review
+deliberately does not gate the onboarding form itself: doing so meant a
+brand-new user, who by definition has no profile row and therefore no
+approval_status, could never submit the form they'd just been routed to.
 """
 from __future__ import annotations
 
@@ -34,6 +42,7 @@ from business_profiles_db import (
     PLAN_CADENCE,
     db_generate_unique_public_slug,
     db_get_business_profile,
+    db_get_business_profile_by_phone,
     db_upsert_business_profile,
 )
 import business_profiles_db  # noqa: F401 — registers BusinessProfile with Base.metadata
@@ -53,11 +62,28 @@ class PlanRequest(BaseModel):
 
 class OnboardRequest(BaseModel):
     mode:           str  # "scraped" | "manual"
+    contact_name:   str
     website_url:    Optional[str] = None
     business_name:  Optional[str] = None
     niche_summary:  Optional[str] = None
-    whatsapp_phone: str
+    whatsapp_phone: str 
     api_key:        Optional[str] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Partial update for the dashboard's Settings/WhatsApp Flow sections —
+    unlike /api/business/onboard, this never re-scrapes or calls Gemini, so
+    it's safe to call as often as a user tweaks a field. Only an explicit
+    allow-list of client-editable columns; plan/approval_status/public_slug
+    etc. are deliberately not settable here."""
+    contact_name:    Optional[str] = None
+    business_name:   Optional[str] = None
+    website_url:     Optional[str] = None
+    niche_summary:   Optional[str] = None
+    whatsapp_phone:  Optional[str] = None
+    timezone:        Optional[str] = None
+    run_hour_local:  Optional[int] = None
+    anchor_weekday:  Optional[int] = None
 
 
 def _clerk_id(session: dict) -> str:
@@ -65,6 +91,34 @@ def _clerk_id(session: dict) -> str:
     if not cid:
         raise HTTPException(status_code=401, detail="Could not identify user.")
     return cid
+
+
+def _require_unclaimed_phone(phone: str, clerk_user_id: str) -> None:
+    """
+    Refuse a WhatsApp number that already belongs to a different client.
+
+    Inbound replies are matched to a workflow by phone number alone
+    (wf_find_active_by_phone), and to a pending ad campaign the same way
+    (db_find_pending_by_phone) — neither carries a client identity. If two
+    accounts shared a number, a bare "2" or "APPROVE" would resolve to
+    whichever row the query returned first, so one client's approval could
+    publish the other client's content to the other client's channels. The
+    one-active-workflow-per-number rule in whatsapp_workflow_routes.py
+    already assumes a number maps to exactly one client; this enforces it.
+
+    Passing clerk_user_id lets a client re-save their own unchanged number.
+    """
+    owner = db_get_business_profile_by_phone(phone, exclude_clerk_user_id=clerk_user_id)
+    if owner:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "That WhatsApp number is already linked to another account"
+                + (f" ({owner['business_name']})" if owner.get("business_name") else "")
+                + ". Each account needs its own number, because WhatsApp replies "
+                "are matched by number alone. Use a different number."
+            ),
+        )
 
 
 def _compute_first_next_run(run_hour_local: int, tz_name: str) -> datetime:
@@ -99,21 +153,47 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         current = db_get_business_profile(clerk_user_id) or {}
-        if current.get("approval_status") != "approved":
-            raise HTTPException(status_code=403, detail="Your plan is pending admin approval.")
+
+        # Onboarding itself is deliberately NOT gated on approval — the review
+        # happens *after* these details are submitted, not before. Gating it
+        # up front (as this used to) made every new signup a dead end: a
+        # brand-new user has no business_profiles row at all, so
+        # current.get("approval_status") was None, never "approved", and the
+        # form they'd just been routed to could only ever 403. Nothing else
+        # created that row either, since the plan-picker that used to call
+        # /api/business/plan no longer exists in the frontend. The real gate
+        # is now approval_status below, enforced on the way *out* of this
+        # endpoint and re-checked by every /api/business/me fetch.
+        # Re-onboarding an already-rejected account stays blocked, though —
+        # otherwise resubmitting the form would silently reset it to pending.
+        if current.get("approval_status") == "rejected":
+            raise HTTPException(
+                status_code=403,
+                detail="This account was not approved. Contact support if you think that's a mistake.",
+            )
+
         mode = (req.mode or "").strip().lower()
         if mode not in ("scraped", "manual"):
             raise HTTPException(status_code=400, detail="mode must be 'scraped' or 'manual'.")
 
+        contact_name = (req.contact_name or "").strip()
+        if len(contact_name) < 2:
+            raise HTTPException(status_code=400, detail="Your name is required.")
+
         phone = _normalize_phone((req.whatsapp_phone or "").strip())
         if len(phone) < 8:
             raise HTTPException(status_code=400, detail="A valid WhatsApp number is required.")
+        _require_unclaimed_phone(phone, clerk_user_id)
 
         api_key = (req.api_key or session.get("api_key") or _GEMINI_KEY)
         if mode == "scraped" and not api_key:
             raise HTTPException(status_code=400, detail="Gemini API key required to auto-detect a business profile.")
 
-        fields: dict = {"onboarding_mode": mode, "whatsapp_phone": phone}
+        fields: dict = {
+            "onboarding_mode": mode,
+            "whatsapp_phone":  phone,
+            "contact_name":    contact_name,
+        }
 
         if mode == "scraped":
             url = (req.website_url or "").strip()
@@ -161,12 +241,34 @@ def create_router(verify_session: Callable) -> APIRouter:
             public_slug         = db_generate_unique_public_slug(clerk_user_id, fields.get("business_name", "")),
         )
 
+        # Plan is assigned here rather than picked by the user: the pricing
+        # screen that used to call /api/business/plan was removed from the
+        # frontend, leaving choosePlan() unreachable, so nothing set a plan
+        # or a cadence at all. Default to the most conservative tier —
+        # weekly cadence means one scheduled pipeline run (and one round of
+        # Gemini spend) per client per week until an admin upgrades them.
+        # An existing plan is never downgraded by re-onboarding.
+        if not current.get("plan"):
+            fields["plan"]    = "starter"
+            fields["cadence"] = PLAN_CADENCE["starter"]
+
+        # The review gate, moved to the way out. Admins have no one above
+        # them to approve them, so they skip it — same rule set_plan() used.
+        if is_super_admin(clerk_user_id):
+            fields["approval_status"] = "approved"
+        elif not current.get("approval_status") or current.get("approval_status") == "pending":
+            fields["approval_status"] = "pending"
+
         ok = db_upsert_business_profile(clerk_user_id, **fields)
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to save business profile.")
 
-        logger.info("Onboarding complete — user %s (%s mode)", clerk_user_id[:14], mode)
-        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
+        saved = db_get_business_profile(clerk_user_id)
+        logger.info(
+            "Onboarding complete — user %s (%s mode, approval=%s)",
+            clerk_user_id[:14], mode, saved.get("approval_status") if saved else "?",
+        )
+        return {"success": True, "profile": saved}
 
     @router.get("/api/business/me")
     async def get_me(session: dict = Depends(verify_session)):
@@ -183,6 +285,79 @@ def create_router(verify_session: Callable) -> APIRouter:
         if is_super_admin(clerk_user_id) and profile.get("approval_status") != "approved":
             db_upsert_business_profile(clerk_user_id, approval_status="approved")
             profile["approval_status"] = "approved"
+
+        # Self-heal a second impossible state: onboarding_complete=True with no
+        # usable WhatsApp number. onboard() can't produce that (it validates the
+        # phone first), but two other writers can — the primary-client backfill
+        # in main.py, and any db_upsert_business_profile() call that sets
+        # approval/plan fields on a row that was never really filled in. Such a
+        # profile is stranded: the frontend only routes to the onboarding form
+        # when onboarding_complete is false, so the one screen that could
+        # supply the missing number is unreachable, and the account instead
+        # sits on the review screen looking like it submitted details it never
+        # submitted. Correcting the flag here sends them back to the form.
+        if profile.get("onboarding_complete") and len(profile.get("whatsapp_phone") or "") < 8:
+            db_upsert_business_profile(clerk_user_id, onboarding_complete=False)
+            profile["onboarding_complete"] = False
+            logger.info(
+                "Profile %s marked incomplete — complete but no usable WhatsApp number",
+                clerk_user_id[:14],
+            )
         return profile
+
+    @router.patch("/api/business/profile")
+    async def update_profile(req: ProfileUpdateRequest, session: dict = Depends(verify_session)):
+        clerk_user_id = _clerk_id(session)
+        current = db_get_business_profile(clerk_user_id)
+        if not current:
+            raise HTTPException(status_code=404, detail="Complete onboarding before editing your profile.")
+
+        fields: dict = {}
+        if req.contact_name is not None:
+            fields["contact_name"] = req.contact_name.strip()
+        if req.business_name is not None:
+            fields["business_name"] = req.business_name.strip()
+        if req.website_url is not None:
+            fields["website_url"] = req.website_url.strip()
+        if req.niche_summary is not None:
+            fields["niche_summary"] = req.niche_summary.strip()
+        if req.whatsapp_phone is not None:
+            phone = _normalize_phone(req.whatsapp_phone.strip())
+            if len(phone) < 8:
+                raise HTTPException(status_code=400, detail="A valid WhatsApp number is required.")
+            _require_unclaimed_phone(phone, clerk_user_id)
+            fields["whatsapp_phone"] = phone
+        if req.timezone is not None:
+            try:
+                ZoneInfo(req.timezone)
+            except Exception:
+                raise HTTPException(status_code=400, detail=f"Unknown timezone: {req.timezone}")
+            fields["timezone"] = req.timezone
+        if req.run_hour_local is not None:
+            if not 0 <= req.run_hour_local <= 23:
+                raise HTTPException(status_code=400, detail="run_hour_local must be 0-23.")
+            fields["run_hour_local"] = req.run_hour_local
+        if req.anchor_weekday is not None:
+            if not 0 <= req.anchor_weekday <= 6:
+                raise HTTPException(status_code=400, detail="anchor_weekday must be 0-6 (0=Monday).")
+            fields["anchor_weekday"] = req.anchor_weekday
+
+        if not fields:
+            return {"success": True, "profile": current}
+
+        # Re-anchor next_run_at whenever the schedule itself changes, same
+        # calculation onboarding uses — otherwise a changed run_hour_local
+        # wouldn't take effect until whatever run was already queued fires.
+        if {"run_hour_local", "anchor_weekday", "timezone"} & fields.keys():
+            run_hour_local = fields.get("run_hour_local", current.get("run_hour_local", 8))
+            tz_name = fields.get("timezone", current.get("timezone", "Asia/Kolkata"))
+            fields["next_run_at"] = _compute_first_next_run(run_hour_local, tz_name)
+
+        ok = db_upsert_business_profile(clerk_user_id, **fields)
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to save profile.")
+
+        logger.info("Profile updated — user %s: %s", clerk_user_id[:14], list(fields.keys()))
+        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     return router

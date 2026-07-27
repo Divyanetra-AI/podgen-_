@@ -1062,11 +1062,14 @@ def create_router(verify_session: Callable) -> APIRouter:
                 status_code=400,
                 detail="Twilio not configured. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM to .env"
             )
-        if not _TMPL_TOPIC_SID:
-            raise HTTPException(
-                status_code=400,
-                detail="TWILIO_TEMPLATE_TOPIC_SID not configured. Add the consent-ping template SID to .env"
-            )
+        # NOTE: deliberately no _TMPL_TOPIC_SID check. That template was the
+        # old consent ping, and research_and_send_topics() stopped sending it
+        # once the topic-list template proved sufficient to open the 24h
+        # window on its own — but this guard was left behind, so an unset
+        # TWILIO_TEMPLATE_TOPIC_SID still hard-blocked every pipeline start
+        # over a template nothing sends. The real requirement is
+        # _TMPL_TOPICS_LIST, and that one already degrades gracefully to a
+        # free-form message, so it is not gated here either.
 
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None

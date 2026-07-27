@@ -313,6 +313,10 @@ def _run_migrations() -> None:
             "add business_profiles.approval_status",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) DEFAULT 'pending'",
         ),
+        (
+            "add business_profiles.contact_name",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS contact_name VARCHAR(120) DEFAULT ''",
+        ),
     ]
 
     for label, sql in migrations:

@@ -1,3 +1,17 @@
 .env
 __pycache__/
 *.pyc
+
+# Virtualenvs — never commit; recreate with
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/
+venv/
+env/
+
+# Runtime logs. These were previously tracked; they are per-run output, they
+# churn on every boot, and they can capture phone numbers and request bodies.
+*.log
+
+# Built frontend bundles are deliberately NOT ignored — static/landing and
+# static/dashboard are committed so the deploy host serves them without
+# needing a Node build step (see each vite.config.ts).

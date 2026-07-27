@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { MessageSquare, Sparkles, ArrowRight, Menu, X, CheckCircle2 } from 'lucide-react';
+import { smoothScrollTo } from '../lib/smoothScroll';
 
 interface NavbarProps {
   onStartApp: () => void;
@@ -59,6 +60,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
               <a
                 key={link.label}
                 href={link.href}
+                onClick={(e) => {
+                  e.preventDefault();
+                  smoothScrollTo(link.href);
+                }}
                 className="text-sm font-semibold text-slate-600 hover:text-emerald-700 transition-colors duration-200 relative group"
               >
                 {link.label}
@@ -115,7 +120,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
               <a
                 key={link.label}
                 href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setMobileMenuOpen(false);
+                  smoothScrollTo(link.href);
+                }}
                 className="text-sm font-semibold text-slate-700 hover:text-emerald-700 py-1.5"
               >
                 {link.label}

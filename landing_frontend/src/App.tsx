@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { ProblemSection } from './components/ProblemSection';
@@ -11,6 +11,7 @@ import { SocialAdaptationDesk } from './components/SocialAdaptationDesk';
 import { LiveWhatsappSimulator } from './components/LiveWhatsappSimulator';
 import { SecuritySection } from './components/SecuritySection';
 import { Footer } from './components/Footer';
+import { initSmoothScroll, smoothScrollTo } from './lib/smoothScroll';
 
 // static/index.html defines this globally (non-module <script>): openApp()
 // routes to sign-in/setup/dashboard based on Clerk auth state.
@@ -23,11 +24,12 @@ declare global {
 const startApp = () => window.openApp?.();
 
 export default function App() {
+  useEffect(() => {
+    initSmoothScroll();
+  }, []);
+
   const scrollToSimulator = () => {
-    const el = document.getElementById('simulator');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
+    smoothScrollTo('#simulator');
   };
 
   return (

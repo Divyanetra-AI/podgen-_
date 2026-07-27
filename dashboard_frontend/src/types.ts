@@ -1,0 +1,187 @@
+export interface BusinessProfile {
+  clerk_user_id: string;
+  contact_name: string;
+  website_url: string;
+  business_name: string;
+  public_slug: string;
+  niche_summary: string;
+  niche_json: Record<string, unknown>;
+  audience_json: Record<string, unknown>;
+  onboarding_mode: string;
+  whatsapp_phone: string;
+  plan: '' | 'starter' | 'growth' | 'pro';
+  approval_status: 'pending' | 'approved' | 'rejected';
+  cadence: string;
+  timezone: string;
+  run_hour_local: number;
+  anchor_weekday: number;
+  onboarding_complete: boolean;
+  last_run_at: string;
+  next_run_at: string;
+  max_ad_budget_daily: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminClient extends BusinessProfile {
+  email: string;
+}
+
+export interface Topic {
+  title: string;
+  description: string;
+  category: string;
+}
+
+export interface BlogResult {
+  meta_title: string;
+  meta_description: string;
+  slug: string;
+  focus_keyword: string;
+  secondary_keywords: string[];
+  semantic_keywords: string[];
+  estimated_read_time: string;
+  blog_content: string;
+  faq: Array<{ question: string; answer: string }>;
+  internal_links: Array<{ anchor_text: string; suggested_url: string; placement_hint: string }>;
+  tags: string[];
+  seo_score_tips: string[];
+  social_snippet: string;
+}
+
+export interface PodcastResult {
+  episode_title: string;
+  episode_description: string;
+  duration_estimate: string;
+  segments: Array<{ name: string; duration: string; tone: string; script: string }>;
+  show_notes: string;
+  social_media: { twitter: string; linkedin: string; instagram: string };
+  seo_keywords: string[];
+}
+
+export interface AudioResult {
+  audio: string;
+  format: 'wav' | 'mp3';
+  size_kb: number;
+  engine: string;
+  voice: string;
+}
+
+export interface CmsPost {
+  id: string;
+  title: string;
+  slug: string;
+  content?: string;
+  excerpt: string;
+  focus_keyword: string;
+  tags: string[];
+  status: 'draft' | 'approved' | 'published';
+  website_name: string;
+  word_count: number;
+  seo_score: number;
+  published_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface CmsCounts {
+  total: number;
+  draft: number;
+  approved: number;
+  published: number;
+}
+
+export interface LinkedInStatus {
+  connected: boolean;
+  person_name?: string;
+  person_email?: string;
+  expires_at?: string | null;
+}
+
+export type ZernioStatus =
+  | { connected: false; twitter_connected: boolean; instagram_connected: boolean }
+  | {
+      connected: true;
+      posting_as: 'organization';
+      organization_name: string;
+      twitter_connected: boolean;
+      instagram_connected: boolean;
+    }
+  | {
+      connected: true;
+      posting_as: 'personal';
+      organization_name: '';
+      awaiting_org_selection: false;
+      organizations: Array<Record<string, any>>;
+      twitter_connected: boolean;
+      instagram_connected: boolean;
+    };
+
+export interface AdAccount {
+  id: string;
+  clerk_user_id: string;
+  platform: 'metaads' | 'linkedinads';
+  account_id: string;
+  ad_account_id: string;
+  ad_account_name: string;
+  connected_at: string;
+}
+
+export interface AdCampaign {
+  id: string;
+  clerk_user_id: string;
+  workflow_id: string;
+  phone: string;
+  platform: 'metaads' | 'linkedinads';
+  zernio_ad_id: string;
+  name: string;
+  goal: 'awareness' | 'traffic' | 'engagement' | 'conversions';
+  budget_amount: number;
+  budget_type: string;
+  schedule_start: string;
+  schedule_end: string;
+  creative: {
+    headline: string;
+    body: string;
+    imageUrl: string;
+    landingPageUrl: string;
+    callToAction?: string;
+  };
+  targeting: { countries: string[]; age_min?: number; age_max?: number };
+  status: 'proposed' | 'rejected' | 'live' | 'error' | 'completed';
+  summary: string;
+  metrics: Record<string, unknown>;
+  proposed_at: string;
+  approved_at: string;
+  updated_at: string;
+}
+
+export type WorkflowStatus =
+  | 'submitted'
+  | 'researching_topics'
+  | 'waiting_selection'
+  | 'generating'
+  | 'preview_sent'
+  | 'waiting_approval'
+  | 'approved'
+  | 'rejected'
+  | 'error';
+
+export interface Workflow {
+  id: string;
+  user_phone: string;
+  url: string;
+  website_name: string;
+  page_title: string;
+  page_summary: string;
+  topics: Topic[];
+  selected_index: number;
+  selected_topic: string;
+  status: WorkflowStatus;
+  linkedin_post: string;
+  twitter_post: string;
+  instagram_post: string;
+  blog_cover_url: string;
+  created_at: string;
+  updated_at: string;
+}
