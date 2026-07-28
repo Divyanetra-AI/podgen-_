@@ -25,9 +25,12 @@ PyJWT>=2.8.0
 cryptography>=42.0.0
 
 # ── LinkedIn carousel rendering (WhatsApp pipeline) ───────────────────────────
-# playwright requires a one-time `playwright install chromium` after pip install
-playwright>=1.40.0
+# Slides are drawn directly with Pillow; numpy only paints the radial glow and
+# the renderer degrades to a flat background without it. Playwright was removed
+# here — Render's native Python runtime grants no root, so Chromium's OS
+# dependencies could not be installed and every carousel came back empty.
 pillow>=10.0.0
+numpy>=1.26.0
 
 # ── JSON repair (tolerates near-valid JSON from Gemini, e.g. unescaped quotes) ─
 json_repair>=0.30.0
