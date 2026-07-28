@@ -37,3 +37,9 @@ json_repair>=0.30.0
 
 # ── Scheduler (automated per-client pipeline runs, business_profiles cadence) ─
 apscheduler>=3.10.0
+
+# ── Podcast audio hosting (S3-compatible: Cloudflare R2, S3, B2, MinIO) ──────
+# Zernio's presign endpoint rejects audio (images/video/PDF only, verified
+# against the live API) and there is only one Strapi, which belongs to the
+# primary client — so multi-tenant audio needs its own object store.
+boto3>=1.34.0

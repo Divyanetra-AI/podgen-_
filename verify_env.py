@@ -192,6 +192,41 @@ def check_strapi() -> None:
         record("STRAPI", False, f"{type(exc).__name__}: {str(exc)[:110]}")
 
 
+def check_media_storage() -> None:
+    """Podcast audio host. Unset is a valid state — podcasts degrade and the
+    rest of the pipeline still publishes — so this reports SKIP, not FAIL."""
+    import media_storage
+
+    if not media_storage.is_configured():
+        missing = [
+            n for n, v in [
+                ("ENDPOINT", os.getenv("MEDIA_S3_ENDPOINT")),
+                ("BUCKET", os.getenv("MEDIA_S3_BUCKET")),
+                ("ACCESS_KEY", os.getenv("MEDIA_S3_ACCESS_KEY")),
+                ("SECRET_KEY", os.getenv("MEDIA_S3_SECRET_KEY")),
+                ("PUBLIC_BASE", os.getenv("MEDIA_S3_PUBLIC_BASE")),
+            ] if not v
+        ]
+        return record("MEDIA_S3 (podcasts)", None, f"not set — missing {', '.join(missing)}; podcasts will be skipped")
+    try:
+        import boto3
+        from botocore.config import Config
+
+        c = boto3.client(
+            "s3",
+            endpoint_url=os.getenv("MEDIA_S3_ENDPOINT"),
+            aws_access_key_id=os.getenv("MEDIA_S3_ACCESS_KEY"),
+            aws_secret_access_key=os.getenv("MEDIA_S3_SECRET_KEY"),
+            region_name=os.getenv("MEDIA_S3_REGION", "auto"),
+            config=Config(signature_version="s3v4"),
+        )
+        bucket = os.getenv("MEDIA_S3_BUCKET")
+        c.head_bucket(Bucket=bucket)
+        record("MEDIA_S3 (podcasts)", True, f"bucket '{bucket}' reachable, public base {os.getenv('MEDIA_S3_PUBLIC_BASE')}")
+    except Exception as exc:
+        record("MEDIA_S3 (podcasts)", False, f"{type(exc).__name__}: {str(exc)[:110]}")
+
+
 def check_identity_vars() -> None:
     """Not credentials, but wrong values here silently change who gets what."""
     primary = os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
@@ -216,6 +251,7 @@ def main() -> int:
     check_twilio()
     check_zernio()
     check_strapi()
+    check_media_storage()
     check_identity_vars()
     print("─" * 72)
 

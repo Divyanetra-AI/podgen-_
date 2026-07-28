@@ -45,6 +45,7 @@ from ai_content_service import run_content_generation
 from ai_research_service import generate_domain_insight, suggest_simple_topics
 from carousel_generator import generate_slide_content, render_carousel_pdf
 from database import DB_AVAILABLE
+from media_storage import upload_audio
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
 from published_content_db import db_upsert_published_content
@@ -329,6 +330,10 @@ def generate_and_send_blog(
     topic      = wf["selected_topic"]
     website    = wf["website_name"]
     phone      = wf["user_phone"]
+    # Same rule notify_publish_results() uses: only this client publishes into
+    # the single hardcoded Strapi CMS, because it is their own website's CMS.
+    is_primary_client = bool(wf.get("clerk_user_id")) and \
+        wf["clerk_user_id"] == os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
     eff_key    = api_key or _GEMINI_KEY
     eff_model  = gemini_model or _GEMINI_MODEL
 
@@ -486,20 +491,42 @@ def generate_and_send_blog(
                     audio_bytes = _b64.b64decode(audio_result["audio"])
                     mime = "audio/wav" if audio_result["format"] == "wav" else "audio/mpeg"
                     ext  = "wav" if audio_result["format"] == "wav" else "mp3"
-                    media = strapi_upload_media(audio_bytes, f"{workflow_id}.{ext}", mime)
-                    if media:
-                        podcast_script_json     = json.dumps(script)
-                        podcast_audio_url       = media["url"]
-                        podcast_audio_mime      = mime
-                        podcast_audio_strapi_id = media["id"]
-                        podcast_status          = "ready"
+
+                    # Object storage is the audio host for EVERY client. This
+                    # used to upload to Strapi, but there is one Strapi and it
+                    # belongs to the primary client — so every tenant's audio
+                    # landed in one client's CMS, and when that host was
+                    # unreachable from the deploy box the whole podcast leg
+                    # errored. Every audio_url written before this change reads
+                    # "http://localhost:1337/...", i.e. unplayable.
+                    podcast_audio_url = upload_audio(audio_bytes, f"{workflow_id}.{ext}", mime) or ""
+
+                    # Strapi is still needed, but only for the primary client,
+                    # and only to attach the file to their own CMS entry. It no
+                    # longer gates whether the podcast counts as ready.
+                    if is_primary_client:
+                        media = strapi_upload_media(audio_bytes, f"{workflow_id}.{ext}", mime)
+                        if media:
+                            podcast_audio_strapi_id = media["id"]
+                            podcast_audio_url = podcast_audio_url or media["url"]
+
+                    if podcast_audio_url:
+                        podcast_script_json = json.dumps(script)
+                        podcast_audio_mime  = mime
+                        podcast_status      = "ready"
 
                         try:
                             cover_result = generate_social_image(
                                 eff_key, "podcast", topic,
                                 post_text=script.get("episode_description", ""), website_name=website,
                             )
-                            if cover_result:
+                            if cover_result and is_primary_client:
+                                # Cover art only goes to Strapi, and only for
+                                # the primary client's CMS entry. Every other
+                                # client's podcast reuses the blog cover via
+                                # publish_workflow_to_public_api — giving the
+                                # podcast its own art needs a new column, which
+                                # doesn't belong in the audio-hosting fix.
                                 cb64, cmime = cover_result
                                 cover_media = strapi_upload_media(
                                     _b64.b64decode(cb64), f"{workflow_id}-podcast-cover.png", cmime,
@@ -509,6 +536,10 @@ def generate_and_send_blog(
                         except Exception as cover_exc:
                             logger.warning("generate_and_send_blog: podcast cover generation failed: %s", cover_exc)
                     else:
+                        logger.warning(
+                            "generate_and_send_blog: no audio host available for WF %s "
+                            "(media_storage unconfigured and not the primary client)", workflow_id,
+                        )
                         podcast_status = "error"
                 else:
                     podcast_status = "error"
