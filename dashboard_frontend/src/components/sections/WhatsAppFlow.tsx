@@ -134,7 +134,7 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
 
   return (
     <div>
-      <PageHeader title="WhatsApp Flow" sub="How and when Verblet reaches you over WhatsApp." />
+      <PageHeader title="WhatsApp Flow" sub="How and when NetraSocial reaches you over WhatsApp." />
       {error && (
         <div className="mb-5">
           <ErrorBanner message={error} />

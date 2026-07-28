@@ -44,7 +44,7 @@ _FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 # "DivyaNetra AI" wordmark when the file failed to load). Both are gone. These
 # carousels publish to the CLIENT's own LinkedIn account via
 # publish_workflow_to_linkedin(), so any agency or platform mark on them is
-# somebody else's branding on the client's feed — putting the Verblet mark
+# somebody else's branding on the client's feed — putting the NetraSocial mark
 # there instead would repeat the same mistake. The footer now carries the
 # client's own brand name, which the caller already has to hand.
 

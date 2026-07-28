@@ -137,7 +137,7 @@ export const ConnectSocials: React.FC = () => {
 
   return (
     <div>
-      <PageHeader title="Connect Socials" sub="Every platform Verblet can publish to on your behalf." />
+      <PageHeader title="Connect Socials" sub="Every platform NetraSocial can publish to on your behalf." />
       {error && <div className="mb-4">
         <ErrorBanner message={error} />
       </div>}

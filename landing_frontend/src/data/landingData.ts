@@ -8,7 +8,7 @@ export const operationsWorkflow = [
     time: '08:00 AM',
     from: 'podgen' as const,
     title: 'Autonomous Morning Briefing',
-    description: 'Verblet crawls your industry, identifies high-intent keyword opportunities, and sends 3 researched topic proposals to WhatsApp.',
+    description: 'NetraSocial crawls your industry, identifies high-intent keyword opportunities, and sends 3 researched topic proposals to WhatsApp.',
     action: '⚡ 3 Topic Briefs Ready: 1. Serverless Ops, 2. AI Cost Reduction, 3. Multi-Cloud Strategy. Reply 1, 2, or 3.',
   },
   {
@@ -24,7 +24,7 @@ export const operationsWorkflow = [
     time: '08:10 AM',
     from: 'podgen' as const,
     title: 'Multi-Channel Autonomous Fanout',
-    description: 'Verblet generates the full SEO article, synthesizes the audio podcast, formats LinkedIn carousels & tweets, and dispatches across all channels.',
+    description: 'NetraSocial generates the full SEO article, synthesizes the audio podcast, formats LinkedIn carousels & tweets, and dispatches across all channels.',
     action: '🚀 Published! Article live on Blog, Podcast synced to Spotify, LinkedIn carousel scheduled.',
   },
 ];

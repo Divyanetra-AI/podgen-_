@@ -15,10 +15,10 @@ export const Footer: React.FC<FooterProps> = ({ onStartApp }) => {
           {/* Brand & Tagline */}
           <div className="md:col-span-6 space-y-3">
             <div className="flex items-center gap-2">
-              {/* Decorative: the wordmark beside it already says "Verblet",
+              {/* Decorative: the wordmark beside it already says "NetraSocial",
                   so alt text here made screen readers announce it twice. */}
               <img
-                src="/static/brand/verblet-mark.png"
+                src="/static/brand/netrasocial-mark.png"
                 alt=""
                 aria-hidden="true"
                 className="h-[30px] w-auto object-contain"
@@ -27,7 +27,7 @@ export const Footer: React.FC<FooterProps> = ({ onStartApp }) => {
                   "OPERATIONS ENGINE v2.5" while the navbar said v2.4 — two
                   different versions on one page. */}
               <span className="text-[37px] font-black text-white tracking-[-0.035em] leading-none">
-                Verblet
+                NetraSocial
               </span>
             </div>
             <p className="text-slate-400 text-sm max-w-sm">
@@ -56,7 +56,7 @@ export const Footer: React.FC<FooterProps> = ({ onStartApp }) => {
           </div>
 
           <div className="flex items-center gap-6">
-            <span>© 2026 Verblet</span>
+            <span>© 2026 NetraSocial</span>
             <span>Privacy Policy</span>
             <span>Terms of Service</span>
           </div>

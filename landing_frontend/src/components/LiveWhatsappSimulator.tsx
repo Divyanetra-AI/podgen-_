@@ -288,7 +288,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
                     P
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-white">Verblet Agent Node</h4>
+                    <h4 className="text-xs font-bold text-white">NetraSocial Agent Node</h4>
                     <p className="text-[10px] text-emerald-100 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
                       Online • Autonomous Ops

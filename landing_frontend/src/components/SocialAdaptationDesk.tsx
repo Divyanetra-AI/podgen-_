@@ -19,7 +19,7 @@ export const SocialAdaptationDesk: React.FC = () => {
             One Brief, Every Social Channel
           </h2>
           <p className="mt-4 text-base sm:text-lg text-slate-600">
-            Verblet doesn't just cross-post; it reformats every piece of content according to platform-native engagement algorithms.
+            NetraSocial doesn't just cross-post; it reformats every piece of content according to platform-native engagement algorithms.
           </p>
         </div>
 

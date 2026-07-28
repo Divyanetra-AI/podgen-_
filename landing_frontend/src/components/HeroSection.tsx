@@ -170,7 +170,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h5 className="text-xs font-bold text-white truncate">Verblet Agent</h5>
+                          <h5 className="text-xs font-bold text-white truncate">NetraSocial Agent</h5>
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
                         </div>
                         <p className="text-[10px] text-emerald-100">Autonomous Content Desk</p>

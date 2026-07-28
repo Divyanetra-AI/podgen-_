@@ -980,7 +980,7 @@ def send_performance_digest(phone: str, days: int = 7) -> bool:
     published_linkedin = [r for r in approved if r.get("linkedin_urn")]
 
     lines = [
-        f"📊 *Your last {days} days on Verblet*",
+        f"📊 *Your last {days} days on NetraSocial*",
         f"",
         f"Pipeline runs: {len(recent)}  |  Approved & published: {len(approved)}",
         f"🌐 Blog posts live: {len(published_blogs)}",

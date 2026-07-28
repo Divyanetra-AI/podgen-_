@@ -46,7 +46,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
           {/* Brand Logo */}
           <a href="#" className="flex items-center gap-2 group justify-self-start">
-            {/* verblet-mark.png is cropped to the artwork with no square
+            {/* netrasocial-mark.png is cropped to the artwork with no square
                 padding, and sized by HEIGHT with width auto. The square
                 asset (used for favicons) pads 500x410 artwork into a 560x560
                 canvas, so at 40x40 the visible ink was only ~29px tall with
@@ -55,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                 Here the element box is the ink, so the gap in the markup is
                 the gap you see. */}
             <img
-              src="/static/brand/verblet-mark.png"
+              src="/static/brand/netrasocial-mark.png"
               alt=""
               aria-hidden="true"
               className="h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                 32/15 is close to a 2:1 step and the lockup keeps its internal
                 proportion, so the name is still the largest thing here. */}
             <span className="text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none">
-              Verblet
+              NetraSocial
             </span>
           </a>
 

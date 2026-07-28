@@ -59,10 +59,10 @@ def init_topic_tables() -> None:
         from database import engine  # type: ignore[attr-defined]
         GeneratedTopics.__table__.create(bind=engine, checkfirst=True)
         logger.info("generated_topics table verified / created.")
-        print("[Verblet] generated_topics table ready.")
+        print("[NetraSocial] generated_topics table ready.")
     except Exception as exc:
         logger.warning("init_topic_tables (non-fatal): %s", exc)
-        print(f"[Verblet] init_topic_tables note: {exc}")
+        print(f"[NetraSocial] init_topic_tables note: {exc}")
 
 
 # ── CRUD helpers ──────────────────────────────────────────────────────────────

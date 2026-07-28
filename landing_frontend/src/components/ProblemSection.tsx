@@ -24,7 +24,7 @@ const STEPS = [
     n: '02',
     when: '8:00 AM daily',
     title: 'Draft',
-    desc: 'Verblet writes the article, the audio script, and the carousel.',
+    desc: 'NetraSocial writes the article, the audio script, and the carousel.',
     icon: Cpu,
   },
   {
@@ -127,7 +127,7 @@ export const ProblemSection: React.FC = () => {
             <div className="flex items-center gap-2.5 mb-8">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-emerald-400">
-                Manual content ops → Verblet
+                Manual content ops → NetraSocial
               </span>
             </div>
 
