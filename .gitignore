@@ -1,4 +1,19 @@
+# ── Secrets ──────────────────────────────────────────────────────────────────
+# Every .env variant, not just ".env" — a bare ".env" entry does not cover
+# .env.local / .env.production / .env.backup, and this repo has already leaked
+# credentials once (see SECRET_ROTATION.md). The negations keep the
+# placeholder files that document which keys exist.
 .env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+*.pem
+*.key
+*credentials*.json
+service-account*.json
+
 __pycache__/
 *.pyc
 

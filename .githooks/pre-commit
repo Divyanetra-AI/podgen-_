@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+#
+# Blocks secrets from being committed.
+#
+# This repo already leaked once: .env was committed in 9872e95 and c9dd5fc and
+# pushed to GitHub, and 17 of those credentials were still live days later.
+# .gitignore alone did not prevent that — a `git add -f`, a rename, or a new
+# .env.<something> all slip past it. This checks what is actually STAGED.
+#
+# Two independent checks:
+#   1. filename  — any .env variant except the documented example files
+#   2. content   — high-confidence credential shapes in the staged diff
+#
+# Install (per clone — git does not share hooks automatically):
+#   git config core.hooksPath .githooks
+#
+# Genuine false positive? Commit with --no-verify, but read the match first:
+# every pattern below requires a realistic length, so a hit is rarely noise.
+
+set -uo pipefail
+
+RED=$'\033[31m'; YEL=$'\033[33m'; OFF=$'\033[0m'
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+fail=0
+
+# ── 1. Filenames ─────────────────────────────────────────────────────────────
+# .env.example / .env.sample / .env.template are intentionally tracked; they
+# hold placeholders and are how a new developer learns which keys exist.
+env_files=$(printf '%s\n' "$staged" \
+  | grep -E '(^|/)\.env($|\.)' \
+  | grep -vE '\.(example|sample|template|dist)$' || true)
+
+if [ -n "$env_files" ]; then
+  echo "${RED}BLOCKED: environment file staged${OFF}"
+  printf '  %s\n' $env_files
+  echo "  These hold live credentials. Un-stage with:  git restore --staged <file>"
+  echo
+  fail=1
+fi
+
+# ── 2. Content ───────────────────────────────────────────────────────────────
+# Each pattern demands a realistic length so placeholders ("AIzaSy...",
+# "user:password@") do not trip it.
+scan=$(printf '%s\n' "$staged" | grep -vE '\.(example|sample|template|dist)$' || true)
+
+if [ -n "$scan" ]; then
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    hits=$(git diff --cached -U0 -- "$f" | grep '^+' | grep -nE \
+      -e 'AIza[0-9A-Za-z_-]{35}' \
+      -e 'sk_(live|test)_[A-Za-z0-9]{24,}' \
+      -e 'SK[0-9a-f]{32}' \
+      -e '(^|[^A-Za-z0-9])[0-9a-f]{32}([^A-Za-z0-9]|$).*(auth[_-]?token|AUTH_TOKEN)' \
+      -e 'postgres(ql)?://[^:/@[:space:]]+:[^@[:space:]]{10,}@' \
+      -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+      -e 'xox[baprs]-[A-Za-z0-9-]{10,}' \
+      -e 'ghp_[A-Za-z0-9]{30,}' \
+      || true)
+    if [ -n "$hits" ]; then
+      echo "${RED}BLOCKED: credential-shaped string in ${f}${OFF}"
+      # Show only the matched shape, never the value itself.
+      printf '%s\n' "$hits" | sed -E 's/(.{0,18}).*/  \1…(redacted)/' | head -4
+      echo
+      fail=1
+    fi
+  done <<< "$scan"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "${YEL}Nothing was committed.${OFF}"
+  echo "If a secret has ALREADY been pushed, removing it from the working tree"
+  echo "is not enough — it stays in history. Rotate it. See SECRET_ROTATION.md"
+  exit 1
+fi
+
+exit 0
