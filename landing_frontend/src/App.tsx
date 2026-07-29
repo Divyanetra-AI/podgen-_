@@ -4,6 +4,7 @@ import { HeroSection } from './components/HeroSection';
 import { ProblemSection } from './components/ProblemSection';
 import { OperationsLayer } from './components/OperationsLayer';
 import { SocialAdaptationDesk } from './components/SocialAdaptationDesk';
+import { AdsDesk } from './components/AdsDesk';
 import { LiveWhatsappSimulator } from './components/LiveWhatsappSimulator';
 import { SecuritySection } from './components/SecuritySection';
 import { Footer } from './components/Footer';
@@ -42,6 +43,7 @@ export default function App() {
         <ProblemSection />
         <OperationsLayer />
         <SocialAdaptationDesk />
+        <AdsDesk />
         <LiveWhatsappSimulator />
         <SecuritySection />
       </main>
