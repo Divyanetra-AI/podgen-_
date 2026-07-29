@@ -45,7 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
             regardless of what the sides weigh. */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
           {/* Brand Logo */}
-          <a href="#" className="flex items-center gap-2 group justify-self-start">
+          <a href="#" className="flex items-center gap-1.5 group justify-self-start">
             {/* netrasocial-mark.png is cropped to the artwork with no square
                 padding, and sized by HEIGHT with width auto. The square
                 asset (used for favicons) pads 500x410 artwork into a 560x560
@@ -58,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
               src="/static/brand/netrasocial-mark.png"
               alt=""
               aria-hidden="true"
-              className="h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
+              className="h-[16px] sm:h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
             />
             {/* One line, set in the same display sans as every heading on the
                 page. It was previously font-mono — a terminal face beside a
@@ -76,7 +76,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                 which is what made the bar feel top-heavy rather than scaled.
                 32/15 is close to a 2:1 step and the lockup keeps its internal
                 proportion, so the name is still the largest thing here. */}
-            <span className="text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none">
+            {/* Scales down below sm. "NetraSocial" at 32px needs 229px, but
+                the grid's first column is only 181px on a phone — the wordmark
+                overflowed 16px into the column holding the Start button and
+                sat underneath it. 24px keeps the same 1.15-ish mark-to-cap
+                ratio and fits with room to spare. */}
+            {/* Hidden under 380px rather than shrunk further. "NetraSocial"
+                is 11 characters — chasing font-size down to fit sub-360px
+                phones (many Android devices are 360px, some 320px) meant
+                type too small to read comfortably. Logo-only below that
+                width is a standard pattern and removes the overflow risk
+                entirely instead of tuning against it. */}
+            <span className="hidden min-[380px]:inline text-[19px] sm:text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none whitespace-nowrap">
               NetraSocial
             </span>
           </a>

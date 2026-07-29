@@ -64,10 +64,21 @@ export const Sidebar: React.FC<{
   siteName: string;
   userName: string;
   onLogout: () => void;
-}> = ({ active, onNavigate, isAdmin, siteName, userName, onLogout }) => {
+  /** Mobile drawer state. Ignored at lg and above, where the sidebar is
+      always a static column. */
+  open?: boolean;
+}> = ({ active, onNavigate, isAdmin, siteName, userName, onLogout, open = false }) => {
   const groups = buildNavGroups(isAdmin);
   return (
-    <aside className="w-64 shrink-0 h-full flex flex-col border-r border-slate-200 bg-white">
+    // Off-canvas below lg, static column above it. The dashboard had no
+    // responsive classes at all: a fixed w-64 sidebar took roughly 60% of a
+    // phone screen and squeezed the content into an unreadable strip — stat
+    // labels wrapped onto three lines and card values collapsed.
+    <aside
+      className={`w-64 shrink-0 h-full flex flex-col border-r border-slate-200 bg-white
+        fixed inset-y-0 left-0 z-40 transition-transform duration-300 lg:static lg:translate-x-0
+        ${open ? 'translate-x-0 shadow-2xl' : '-translate-x-full'}`}
+    >
       <div className="flex items-center gap-2.5 px-5 py-5 border-b border-slate-100">
         <img
           src="/static/brand/netrasocial-mark.png"

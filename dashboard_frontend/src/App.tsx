@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Menu } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { useHashRoute } from './hooks/useHashRoute';
 import { getBusinessProfile } from './api';
@@ -35,6 +36,7 @@ export default function App() {
   const [loading, setLoading] = useState(!profile);
   const [loadError, setLoadError] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,15 +133,51 @@ export default function App() {
     <div className="flex h-screen w-full bg-[#FAFAF8] text-slate-900 font-sans antialiased">
       <Sidebar
         active={section}
-        onNavigate={navigate}
+        onNavigate={(id) => {
+          navigate(id);
+          setNavOpen(false); // a drawer that stays open over the page it just navigated to is worse than no drawer
+        }}
         isAdmin={isAdmin}
         siteName={siteName}
         userName={userName}
         onLogout={handleLogout}
+        open={navOpen}
       />
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto px-8 py-8">{content}</div>
-      </main>
+
+      {/* Backdrop — only while the drawer is open, and only below lg. */}
+      {navOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          onClick={() => setNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Mobile top bar. The sidebar is off-canvas below lg, so without this
+            there is no way to reach navigation on a phone at all. */}
+        <header className="lg:hidden flex items-center gap-3 px-4 h-14 border-b border-slate-200 bg-white shrink-0">
+          <button
+            onClick={() => setNavOpen(true)}
+            aria-label="Open navigation"
+            className="p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <img
+            src="/static/brand/netrasocial-mark.png"
+            alt=""
+            aria-hidden="true"
+            className="h-5 w-auto object-contain"
+          />
+          <span className="text-sm font-black tracking-tight truncate">{siteName || 'NetraSocial'}</span>
+        </header>
+
+        <main className="flex-1 overflow-y-auto">
+          {/* px-4 on phones — px-8 left almost no room once the viewport is 390px. */}
+          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">{content}</div>
+        </main>
+      </div>
     </div>
   );
 }
