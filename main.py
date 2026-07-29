@@ -213,7 +213,7 @@ class BlogRequest(BaseModel):
 class PodcastRequest(BaseModel):
     website_name:     str
     topic:            str
-    duration_minutes: int = 10
+    duration_minutes: int = 5   # TTS bills per second of audio — see podcast_generator
     blog_content:     Optional[str] = ""
     api_key:          Optional[str] = None
 

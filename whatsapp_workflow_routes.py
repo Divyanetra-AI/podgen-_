@@ -482,7 +482,14 @@ def generate_and_send_blog(
         if features["podcast"]:
             try:
                 script = generate_podcast_script(
-                    li_model, topic, website, duration_minutes=10,  # matches the Podcast tab's "Standard" default
+                    # 5 minutes, not 10. TTS is billed per second of synthesised
+                    # audio (25 tokens/sec), which made it the single largest
+                    # line in a pipeline run — larger than the article, every
+                    # social post and both images combined. Halving it takes
+                    # roughly a quarter off the cost of every scheduled run,
+                    # and a 5-minute companion episode is the better format for
+                    # a daily brief anyway.
+                    li_model, topic, website, duration_minutes=5,
                     blog_content=blog.get("article_content", ""),
                 )
                 audio_result = generate_audio(script_to_speech_text(script), eff_key)

@@ -24,7 +24,9 @@ const VOICES = [
 
 export const Podcast: React.FC<{ profile: BusinessProfile }> = ({ profile }) => {
   const [topic, setTopic] = useState('');
-  const [duration, setDuration] = useState(10);
+  // Matches the automated pipeline's 5-minute default — TTS is billed per
+  // second of audio, so this is the field that most moves cost per episode.
+  const [duration, setDuration] = useState(5);
   const [voice, setVoice] = useState('Aoede');
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
