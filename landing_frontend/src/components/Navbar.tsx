@@ -38,12 +38,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Three equal-weight tracks, not justify-between. With flex the nav
-            sat wherever the logo and CTA widths left it — the CTA is ~230px
-            and the lockup ~150px, so the links landed well left of centre.
-            A [1fr auto 1fr] grid centres the middle track on the page
-            regardless of what the sides weigh. */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+        {/* grid-cols-[1fr_auto_1fr] only from lg up — that's the first
+            breakpoint where all three columns actually hold something. Below
+            it, grid-template-columns still reserves a full 1fr track for the
+            CTA column even while the CTA div is display:none (an empty
+            explicit track still takes its fr-share of the free space; unlike
+            an implicit 'auto' track, it does NOT collapse to zero just
+            because nothing occupies it). At 390px that phantom column ate
+            ~111px that should have gone to the logo, so "NetraSocial" was
+            squeezed into a box narrower than the text — the span (nowrap)
+            can't shrink, so it visibly overflowed its own container by
+            ~19px, overlapping the Start/menu buttons. flex+justify-between
+            below lg gives the two items that are actually visible there
+            (logo, mobile-button-group) their natural width with nothing
+            phantom to steal from either. */}
+        <div className="flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-4">
           {/* Brand Logo */}
           <a href="#" className="flex items-center gap-1.5 group justify-self-start">
             {/* netrasocial-mark.png is cropped to the artwork with no square
