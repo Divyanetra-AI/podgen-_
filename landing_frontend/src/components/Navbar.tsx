@@ -63,11 +63,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                 sitting apart from the wordmark rather than locked to it.
                 Here the element box is the ink, so the gap in the markup is
                 the gap you see. */}
+            {/* Three different heights: hamburger button ~40px, Start button
+                ~28px, this icon 16px — the icon was the odd one out, sized to
+                pair with a 19px wordmark that isn't even shown below 380px.
+                In icon-only mode (base, <380px) it now matches the Start/
+                hamburger row height (h-9, 36px) so the three controls read as
+                one set. From 380px, where the wordmark reappears, it steps
+                back down to pair with the text at the tuned 1.15 mark:cap
+                ratio — a lockup with text doesn't need to match button height
+                the way a lone icon badge does. */}
             <img
               src="/static/brand/netrasocial-mark.png"
               alt=""
               aria-hidden="true"
-              className="h-[16px] sm:h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
+              className="h-9 min-[380px]:h-5 sm:h-[26px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
             />
             {/* One line, set in the same display sans as every heading on the
                 page. It was previously font-mono — a terminal face beside a
@@ -96,7 +105,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
                 type too small to read comfortably. Logo-only below that
                 width is a standard pattern and removes the overflow risk
                 entirely instead of tuning against it. */}
-            <span className="hidden min-[380px]:inline text-[19px] sm:text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none whitespace-nowrap">
+            {/* 24px, up from 19px — the flex layout (fixed in the previous
+                commit) gives this pairing 82-334px of clear space before the
+                Start/menu buttons at every width from 380px up, so there was
+                headroom to size it for better balance against the icon
+                without reopening the overlap this component has twice shipped
+                with. 20px icon / 24px text keeps the same ~1.15 mark:cap
+                ratio used at every other size in this lockup. */}
+            <span className="hidden min-[380px]:inline text-[24px] sm:text-[32px] font-black tracking-[-0.03em] text-slate-900 leading-none whitespace-nowrap">
               NetraSocial
             </span>
           </a>
@@ -131,19 +147,25 @@ export const Navbar: React.FC<NavbarProps> = ({ onStartApp }) => {
             </button>
           </div>
 
-          {/* Mobile menu button */}
+          {/* Mobile menu button. Both controls set to an explicit h-9 (36px)
+              rather than letting padding derive the height — that's what let
+              them drift to two different sizes (Start ~28px via py-1.5 text-xs,
+              hamburger ~40px via p-2 around a 24px icon) despite sitting in
+              the same row. h-9 also matches the icon-only logo badge below
+              380px, so the whole row reads as one set instead of three
+              mismatched sizes. */}
           <div className="flex md:hidden items-center gap-2">
             <button
               onClick={onStartApp}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs"
+              className="h-9 px-4 inline-flex items-center justify-center rounded-lg bg-emerald-600 text-white font-bold text-sm cursor-pointer"
             >
               Start
             </button>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-lg text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-700 hover:text-slate-900 bg-slate-100 border border-slate-200 cursor-pointer"
             >
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
