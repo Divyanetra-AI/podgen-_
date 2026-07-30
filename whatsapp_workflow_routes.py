@@ -45,7 +45,7 @@ from ai_content_service import run_content_generation
 from ai_research_service import generate_domain_insight, suggest_simple_topics
 from carousel_generator import generate_slide_content, render_carousel_pdf
 from database import DB_AVAILABLE
-from media_storage import upload_audio
+from media_storage import upload_audio, upload_image as media_upload_image
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
 from published_content_db import db_list_published_content, db_upsert_published_content
@@ -374,21 +374,28 @@ def generate_and_send_blog(
             internal_links = internal_links,
         )
 
-        # Cover image for the blog post — generated once here, uploaded to
-        # Zernio's temp media host for the WhatsApp preview (same reuse
-        # pattern as the carousel/podcast).
+        # Cover image for the blog post — generated once here. Uploaded to
+        # durable object storage first (the same store podcast audio uses;
+        # this is what published_content.cover_image_url serves forever, so
+        # it needs to still resolve months later). Zernio's presign flow is
+        # only a fallback for when that store isn't configured — its own
+        # storage path is literally named "temp" and isn't meant for a URL a
+        # public website embeds indefinitely.
         blog_cover_url = ""
         try:
             img_result = generate_social_image(
                 eff_key, "blog", topic,
                 post_text=blog.get("meta_description", ""), website_name=website,
             )
-            if img_result and _ZERNIO_API_KEY:
+            if img_result:
                 b64, mime = img_result
                 import base64 as _b64
-                blog_cover_url = upload_media(
-                    _ZERNIO_API_KEY, _b64.b64decode(b64), f"{workflow_id}-cover.png", mime,
-                ) or ""
+                cover_bytes = _b64.b64decode(b64)
+                blog_cover_url = media_upload_image(cover_bytes, f"{workflow_id}-cover.png", mime) or ""
+                if not blog_cover_url and _ZERNIO_API_KEY:
+                    blog_cover_url = upload_media(
+                        _ZERNIO_API_KEY, cover_bytes, f"{workflow_id}-cover.png", mime,
+                    ) or ""
         except Exception as exc:
             logger.warning("generate_and_send_blog: cover image generation failed: %s", exc)
 

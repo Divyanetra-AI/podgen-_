@@ -1,5 +1,5 @@
 """
-Media Storage — public hosting for generated podcast audio.
+Media Storage — public hosting for generated podcast audio and cover images.
 
 Podcast audio needs a public URL that three things read from: the WhatsApp
 preview Twilio fetches, published_content.audio_url that every client's own
@@ -13,11 +13,18 @@ tenant's audio at it would put one client's files inside another client's
 CMS. It was also unreachable from the deploy host, which is why every
 podcast so far has an audio_url of "http://localhost:1337/...".
 
-So audio goes to S3-compatible object storage. Written against the S3 API
-rather than a vendor SDK, so Cloudflare R2, AWS S3, Backblaze B2 and MinIO
-all work with nothing but different env values. R2 is the recommendation:
-zero egress fees, which matters because podcast files are large and streamed
-repeatedly — the one workload where S3 bandwidth bills bite.
+So audio (and, since it has the exact same requirement, the blog/podcast
+cover image written into published_content.cover_image_url) goes to
+S3-compatible object storage instead of Zernio's presign flow — that flow's
+own storage path is literally named "temp" (media.zernio.com/temp/...) and
+was only ever meant for the one-shot WhatsApp preview / social-post upload,
+not for a URL a public website embeds indefinitely.
+
+Written against the S3 API rather than a vendor SDK, so Cloudflare R2, AWS
+S3, Backblaze B2 and MinIO all work with nothing but different env values.
+R2 is the recommendation: zero egress fees, which matters because podcast
+files are large and streamed repeatedly — the one workload where S3
+bandwidth bills bite.
 
 Configuration (all optional — unset means "no audio hosting", and callers
 degrade rather than fail):
@@ -75,40 +82,51 @@ def _client():
     )
 
 
-def upload_audio(data: bytes, filename: str, content_type: str = "audio/mpeg") -> Optional[str]:
-    """Upload bytes and return their public URL, or None.
+def _upload(prefix: str, data: bytes, filename: str, content_type: str, warn_label: str) -> Optional[str]:
+    """Shared PUT + public-URL logic behind upload_audio/upload_image.
 
-    Never raises. Callers treat None as "no audio this run" and continue —
-    a podcast that fails to upload must not take the blog, carousel and
-    social posts down with it.
+    Never raises. Callers treat None as "nothing to link to this run" and
+    continue — a failed upload must not take the rest of the pipeline down.
     """
     global _warned
     if not is_configured():
         if not _warned:
             logger.warning(
-                "media_storage not configured — podcast audio has nowhere to live. "
-                "Set MEDIA_S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/PUBLIC_BASE."
+                "media_storage not configured — %s has nowhere to live. "
+                "Set MEDIA_S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/PUBLIC_BASE.",
+                warn_label,
             )
             _warned = True
         return None
     if not data:
         return None
 
-    key = f"audio/{filename.lstrip('/')}"
+    key = f"{prefix}/{filename.lstrip('/')}"
     try:
         _client().put_object(
             Bucket=_BUCKET,
             Key=key,
             Body=data,
             ContentType=content_type,
-            # Podcast players and browsers seek within the file; without a
-            # long cache the same audio is re-fetched on every scrub.
+            # Players/browsers seek within audio, and a cover image never
+            # changes once generated — either way, re-fetching on every
+            # scrub/page-load without a long cache is wasted bandwidth.
             CacheControl="public, max-age=31536000, immutable",
         )
     except Exception as exc:
-        logger.error("upload_audio(%s): %s", key, exc)
+        logger.error("_upload(%s): %s", key, exc)
         return None
 
     url = f"{_PUBLIC_BASE}/{key}"
-    logger.info("upload_audio: %s (%d bytes) -> %s", key, len(data), url)
+    logger.info("_upload: %s (%d bytes) -> %s", key, len(data), url)
     return url
+
+
+def upload_audio(data: bytes, filename: str, content_type: str = "audio/mpeg") -> Optional[str]:
+    """Upload podcast audio bytes and return their public URL, or None."""
+    return _upload("audio", data, filename, content_type, "podcast audio")
+
+
+def upload_image(data: bytes, filename: str, content_type: str = "image/png") -> Optional[str]:
+    """Upload a cover image's bytes and return their public URL, or None."""
+    return _upload("images", data, filename, content_type, "a cover image")
