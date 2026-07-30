@@ -8,6 +8,20 @@ No verify_session usage — these are intentionally public, CORS-open routes
 still accepted in create_router() to match every other route module's
 factory signature/convention.
 
+Unauthenticated is correct here, not a shortcut: every row this API can
+return is already published, unauthenticated content on the client's own
+website (that's the entire point — a client's site fetches it to display
+publicly). Requiring an API key would not protect anything additional, and
+would break the embed widget, since a visitor's browser has nowhere to hold
+a secret. This is the same shape as RSS/Atom feeds, oEmbed, or a Disqus
+widget — public read data, unauthenticated by design.
+
+What auth WOULDN'T have stopped but rate limiting does: this endpoint has no
+volume cap otherwise, so an unthrottled scraper or accidental infinite-retry
+loop can drive up hosting cost / DB load with no attacker needing anything
+more than a slug. RATE_LIMIT below caps that per client IP without touching
+real visitors, who never come close to 60 req/min on a content feed.
+
 Routes:
   GET /api/public/{slug}/posts               — paginated blog post list
   GET /api/public/{slug}/posts/{post_slug}    — single blog post
@@ -24,7 +38,9 @@ from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from business_profiles_db import db_get_business_profile_by_public_slug
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
@@ -36,6 +52,24 @@ from published_content_db import (
 
 _DEFAULT_LIMIT = 12
 _MAX_LIMIT = 50
+RATE_LIMIT = "60/minute"
+
+# Keyed by remote IP, not by slug — a scraper hitting many different clients'
+# feeds from one IP should still be throttled, and a shared office/NAT IP
+# hitting one client's feed heavily is the actual abuse case worth catching.
+# main.py registers this on the FastAPI app (app.state.limiter) and adds the
+# exception handler + SlowAPIMiddleware; it must be the same instance these
+# routes decorate with, so it lives here and main.py imports it back.
+#
+# IMPORTANT: slowapi's plain @limiter.limit() defaults to key_style="url",
+# meaning its scope is the literal request path — /posts for slug "a" and
+# /posts for slug "b" get SEPARATE 60/minute buckets even from the same IP.
+# That silently defeats the "one IP, many slugs" abuse case above. Use
+# @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE) instead so every
+# route shares one bucket keyed purely by IP (verified empirically: without
+# this, exhausting one slug's budget left a second slug's requests at 200).
+limiter = Limiter(key_func=get_remote_address)
+PUBLIC_API_SCOPE = "public_content_api"
 
 
 def _resolve_owner(slug: str) -> dict:
@@ -79,8 +113,14 @@ def _podcast_out(rec: dict) -> dict:
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
+    # slowapi reads the client IP off a `request: Request` argument by name,
+    # so it must be present on every decorated endpoint even though the
+    # handler body never touches it — slowapi's FastAPI integration inspects
+    # the call signature, not just the decorator.
     @router.get("/api/public/{slug}/posts")
+    @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
     async def list_posts(
+        request: Request,
         slug: str,
         page: int = Query(1, ge=1),
         limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
@@ -92,7 +132,8 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"posts": [_blog_out(r) for r in recs], "total": total, "page": page, "limit": limit}
 
     @router.get("/api/public/{slug}/posts/{post_slug}")
-    async def get_post(slug: str, post_slug: str):
+    @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
+    async def get_post(request: Request, slug: str, post_slug: str):
         owner = _resolve_owner(slug)
         rec = db_get_published_content_by_slug(owner["clerk_user_id"], "blog", post_slug)
         if not rec:
@@ -100,7 +141,9 @@ def create_router(verify_session: Callable) -> APIRouter:
         return _blog_out(rec)
 
     @router.get("/api/public/{slug}/podcasts")
+    @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
     async def list_podcasts(
+        request: Request,
         slug: str,
         page: int = Query(1, ge=1),
         limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
@@ -112,7 +155,8 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"podcasts": [_podcast_out(r) for r in recs], "total": total, "page": page, "limit": limit}
 
     @router.get("/api/public/{slug}/podcasts/{podcast_slug}")
-    async def get_podcast(slug: str, podcast_slug: str):
+    @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
+    async def get_podcast(request: Request, slug: str, podcast_slug: str):
         owner = _resolve_owner(slug)
         rec = db_get_published_content_by_slug(owner["clerk_user_id"], "podcast", podcast_slug)
         if not rec:

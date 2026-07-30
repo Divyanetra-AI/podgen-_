@@ -43,3 +43,6 @@ apscheduler>=3.10.0
 # against the live API) and there is only one Strapi, which belongs to the
 # primary client — so multi-tenant audio needs its own object store.
 boto3>=1.34.0
+
+# ── Rate limiting (public content API — see public_content_routes.py) ───────
+slowapi>=0.1.9

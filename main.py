@@ -152,6 +152,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Rate limiting for the public content API (/api/public/*) — the only
+# unauthenticated read surface in the app, and the only one with no volume
+# cap otherwise. The Limiter instance is created in public_content_routes.py
+# (not here) because the @limiter.limit(...) decorators on those endpoints
+# need the exact same instance; importing it back keeps there being only one.
+from public_content_routes import limiter as _public_content_limiter
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+
+app.state.limiter = _public_content_limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
+
 
 @app.middleware("http")
 async def _no_cache_built_bundles(request, call_next):
