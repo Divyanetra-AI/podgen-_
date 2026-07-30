@@ -453,7 +453,12 @@ def _enrich_seo_fields(result: dict, topic: str, focus_kw: str, model) -> dict:
 
 @app.get("/api/status")
 async def status():
-    return {"ok": True, "has_api_key": bool(SERVER_KEY)}
+    from media_storage import is_configured as _media_storage_configured
+    return {
+        "ok": True,
+        "has_api_key": bool(SERVER_KEY),
+        "media_storage_configured": _media_storage_configured(),
+    }
 
 
 @app.get("/api/clerk-config")
