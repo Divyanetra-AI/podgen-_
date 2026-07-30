@@ -30,6 +30,13 @@ logger = logging.getLogger("contentai.strapi_service")
 _STRAPI_URL   = os.getenv("STRAPI_URL", "http://localhost:1337").rstrip("/")
 _STRAPI_TOKEN = os.getenv("STRAPI_API_TOKEN", "")
 
+# STRAPI_URL has shown up in the wild set to a bare placeholder like "unused"
+# rather than left empty — requests then raises a raw MissingSchema error
+# ("Invalid URL 'unused/api/blog-posts': No scheme supplied...") that was
+# leaking verbatim into a client-facing WhatsApp publish-results message.
+# Treat anything without a real scheme as "not configured" up front instead.
+_STRAPI_CONFIGURED = _STRAPI_URL.startswith(("http://", "https://"))
+
 _TIMEOUT = 30
 
 
@@ -168,6 +175,8 @@ def publish_blog_to_strapi(
     """
     if not _STRAPI_TOKEN:
         return {"ok": False, "error": "STRAPI_API_TOKEN not configured."}
+    if not _STRAPI_CONFIGURED:
+        return {"ok": False, "error": "STRAPI_URL not configured."}
 
     title = (title or "").strip()
     if not title:
@@ -244,6 +253,8 @@ def publish_podcast_to_strapi(
     """
     if not _STRAPI_TOKEN:
         return {"ok": False, "error": "STRAPI_API_TOKEN not configured."}
+    if not _STRAPI_CONFIGURED:
+        return {"ok": False, "error": "STRAPI_URL not configured."}
 
     title = (title or "").strip()
     if not title:

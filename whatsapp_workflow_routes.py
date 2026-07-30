@@ -896,12 +896,20 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
     li_result = publish_workflow_to_linkedin(workflow_id)
     public_api_result = publish_workflow_to_public_api(workflow_id)
     strapi_blog_result = publish_workflow_blog_to_strapi(workflow_id) if is_primary else None
-    blog_result = strapi_blog_result if is_primary else (public_api_result.get("blog") or {"success": False, "error": "not generated"})
+    public_blog_result = public_api_result.get("blog") or {"success": False, "error": "not generated"}
+    # The primary client's own site now also reads live from the public API
+    # (its blog/podcast pages embed static/embed.js), so a failed legacy
+    # Strapi push — e.g. Strapi simply isn't reachable from this deploy host —
+    # shouldn't be reported as a failed publish when the post is genuinely
+    # live through that path instead. Strapi still wins when it succeeds, to
+    # keep the primary client's existing CMS-driven pages in sync too.
+    blog_result = strapi_blog_result if (strapi_blog_result and strapi_blog_result.get("success")) else public_blog_result
 
     podcast_result = None
     if wf.get("podcast_generation_status") == "ready":
         strapi_podcast_result = publish_workflow_podcast_to_strapi(workflow_id) if is_primary else None
-        podcast_result = strapi_podcast_result if is_primary else (public_api_result.get("podcast") or {"success": False, "error": "not generated"})
+        public_podcast_result = public_api_result.get("podcast") or {"success": False, "error": "not generated"}
+        podcast_result = strapi_podcast_result if (strapi_podcast_result and strapi_podcast_result.get("success")) else public_podcast_result
     zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
     twitter_result   = publish_workflow_to_twitter(workflow_id)   if zr_profile and zr_profile.get("twitter_account_id")   else None
     instagram_result = publish_workflow_to_instagram(workflow_id) if zr_profile and zr_profile.get("instagram_account_id") else None
