@@ -24,6 +24,7 @@ import { Overview } from './components/sections/Overview';
 import { Blog } from './components/sections/Blog';
 import { Podcast } from './components/sections/Podcast';
 import { ContentLibrary } from './components/sections/ContentLibrary';
+import { ConnectWebsite } from './components/sections/ConnectWebsite';
 import { ConnectSocials } from './components/sections/ConnectSocials';
 import { AdCampaigns } from './components/sections/AdCampaigns';
 import { WhatsAppFlow } from './components/sections/WhatsAppFlow';
@@ -108,6 +109,9 @@ export default function App() {
         break;
       case 'library':
         content = <ContentLibrary />;
+        break;
+      case 'website':
+        content = <ConnectWebsite profile={profile} />;
         break;
       case 'socials':
         content = <ConnectSocials />;

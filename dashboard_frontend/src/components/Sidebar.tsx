@@ -5,6 +5,7 @@ import {
   Mic,
   LibraryBig,
   Share2,
+  Globe,
   Megaphone,
   MessageCircle,
   Settings as SettingsIcon,
@@ -38,6 +39,7 @@ export function buildNavGroups(isAdmin: boolean): NavGroup[] {
       label: 'Publish',
       items: [
         { id: 'library', label: 'Content Library', icon: LibraryBig },
+        { id: 'website', label: 'Connect Website', icon: Globe },
         { id: 'socials', label: 'Connect Socials', icon: Share2 },
         { id: 'ads', label: 'Ad Campaigns', icon: Megaphone },
       ],
