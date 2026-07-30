@@ -48,11 +48,9 @@ from database import DB_AVAILABLE
 from media_storage import upload_audio
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
-from published_content_db import db_upsert_published_content
+from published_content_db import db_list_published_content, db_upsert_published_content
 from social_generator import generate_social_post
 from social_image_generator import generate_social_image
-from strapi_service import list_recent_blog_posts, publish_blog_to_strapi, publish_podcast_to_strapi
-from strapi_service import upload_media as strapi_upload_media
 from twilio_utils import _normalize_wa
 from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 from whatsapp_workflow_db import (
@@ -330,10 +328,6 @@ def generate_and_send_blog(
     topic      = wf["selected_topic"]
     website    = wf["website_name"]
     phone      = wf["user_phone"]
-    # Same rule notify_publish_results() uses: only this client publishes into
-    # the single hardcoded Strapi CMS, because it is their own website's CMS.
-    is_primary_client = bool(wf.get("clerk_user_id")) and \
-        wf["clerk_user_id"] == os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
     eff_key    = api_key or _GEMINI_KEY
     eff_model  = gemini_model or _GEMINI_MODEL
 
@@ -360,7 +354,7 @@ def generate_and_send_blog(
     content_angle = topic_card.get("content_angle", "")
 
     try:
-        internal_links = list_recent_blog_posts(limit=8)
+        internal_links = db_list_published_content(wf.get("clerk_user_id", ""), "blog", limit=8)
     except Exception as exc:
         logger.warning("generate_and_send_blog: internal-link lookup failed: %s", exc)
         internal_links = []
@@ -381,8 +375,8 @@ def generate_and_send_blog(
         )
 
         # Cover image for the blog post — generated once here, uploaded to
-        # Zernio's temp media host for both the WhatsApp preview and the
-        # later Strapi publish (same reuse pattern as the carousel/podcast).
+        # Zernio's temp media host for the WhatsApp preview (same reuse
+        # pattern as the carousel/podcast).
         blog_cover_url = ""
         try:
             img_result = generate_social_image(
@@ -469,15 +463,11 @@ def generate_and_send_blog(
                 logger.warning("generate_and_send_blog: carousel generation failed: %s", exc)
 
         # Generate a companion podcast episode from the same blog — script,
-        # then TTS audio. The audio is uploaded to Strapi's media library now
-        # (not waiting for approval) — Strapi accepts audio uploads (Zernio
-        # doesn't), and reusing the same uploaded file at publish time avoids
-        # a second upload. Its URL doubles as the WhatsApp preview media_url.
+        # then TTS audio, hosted in shared object storage so its URL doubles
+        # as the WhatsApp preview media_url for every client (not just one).
         podcast_script_json     = ""
         podcast_audio_url       = ""
         podcast_audio_mime      = ""
-        podcast_audio_strapi_id = None
-        podcast_cover_strapi_id = None
         podcast_status          = "skipped"
         if features["podcast"]:
             try:
@@ -499,53 +489,16 @@ def generate_and_send_blog(
                     mime = "audio/wav" if audio_result["format"] == "wav" else "audio/mpeg"
                     ext  = "wav" if audio_result["format"] == "wav" else "mp3"
 
-                    # Object storage is the audio host for EVERY client. This
-                    # used to upload to Strapi, but there is one Strapi and it
-                    # belongs to the primary client — so every tenant's audio
-                    # landed in one client's CMS, and when that host was
-                    # unreachable from the deploy box the whole podcast leg
-                    # errored. Every audio_url written before this change reads
-                    # "http://localhost:1337/...", i.e. unplayable.
                     podcast_audio_url = upload_audio(audio_bytes, f"{workflow_id}.{ext}", mime) or ""
-
-                    # Strapi is still needed, but only for the primary client,
-                    # and only to attach the file to their own CMS entry. It no
-                    # longer gates whether the podcast counts as ready.
-                    if is_primary_client:
-                        media = strapi_upload_media(audio_bytes, f"{workflow_id}.{ext}", mime)
-                        if media:
-                            podcast_audio_strapi_id = media["id"]
-                            podcast_audio_url = podcast_audio_url or media["url"]
 
                     if podcast_audio_url:
                         podcast_script_json = json.dumps(script)
                         podcast_audio_mime  = mime
                         podcast_status      = "ready"
-
-                        try:
-                            cover_result = generate_social_image(
-                                eff_key, "podcast", topic,
-                                post_text=script.get("episode_description", ""), website_name=website,
-                            )
-                            if cover_result and is_primary_client:
-                                # Cover art only goes to Strapi, and only for
-                                # the primary client's CMS entry. Every other
-                                # client's podcast reuses the blog cover via
-                                # publish_workflow_to_public_api — giving the
-                                # podcast its own art needs a new column, which
-                                # doesn't belong in the audio-hosting fix.
-                                cb64, cmime = cover_result
-                                cover_media = strapi_upload_media(
-                                    _b64.b64decode(cb64), f"{workflow_id}-podcast-cover.png", cmime,
-                                )
-                                if cover_media:
-                                    podcast_cover_strapi_id = cover_media["id"]
-                        except Exception as cover_exc:
-                            logger.warning("generate_and_send_blog: podcast cover generation failed: %s", cover_exc)
                     else:
                         logger.warning(
                             "generate_and_send_blog: no audio host available for WF %s "
-                            "(media_storage unconfigured and not the primary client)", workflow_id,
+                            "(media_storage unconfigured)", workflow_id,
                         )
                         podcast_status = "error"
                 else:
@@ -567,8 +520,6 @@ def generate_and_send_blog(
             podcast_script             = podcast_script_json,
             podcast_audio_path         = podcast_audio_url,
             podcast_audio_mime         = podcast_audio_mime,
-            podcast_audio_strapi_id    = podcast_audio_strapi_id,
-            podcast_cover_strapi_id    = podcast_cover_strapi_id,
             podcast_generation_status  = podcast_status,
             status                     = "preview_sent",
         )
@@ -735,75 +686,6 @@ def publish_workflow_to_instagram(workflow_id: str) -> dict:
     )
 
 
-def publish_workflow_blog_to_strapi(workflow_id: str) -> dict:
-    """
-    Publish an approved workflow's blog to the client website's Strapi CMS.
-    Never raises — returns {"success": bool, "error"/"id": str}.
-    """
-    wf = wf_get(workflow_id)
-    if not wf:
-        return {"success": False, "error": "workflow not found"}
-
-    blog = wf.get("blog_json") or {}
-    article_content = blog.get("article_content", "")
-    if not article_content:
-        return {"success": False, "error": "no blog content generated for this workflow"}
-
-    cover_bytes = None
-    if wf.get("blog_cover_url"):
-        try:
-            cover_resp = _req.get(wf["blog_cover_url"], timeout=30)
-            cover_resp.raise_for_status()
-            cover_bytes = cover_resp.content
-        except Exception as exc:
-            logger.warning("publish_workflow_blog_to_strapi: cover fetch failed: %s", exc)
-
-    result = publish_blog_to_strapi(
-        title              = blog.get("seo_title") or wf.get("selected_topic", ""),
-        article_content_md = article_content,
-        excerpt            = blog.get("meta_description", ""),
-        website_name       = wf.get("website_name", ""),
-        cover_bytes        = cover_bytes,
-    )
-    if result.get("ok"):
-        wf_update(workflow_id, strapi_blog_id=result.get("strapi_document_id", ""))
-        return {"success": True, "id": result.get("strapi_document_id", "")}
-    return {"success": False, "error": result.get("error", "unknown error")}
-
-
-def publish_workflow_podcast_to_strapi(workflow_id: str) -> dict:
-    """
-    Publish the approved workflow's podcast to the client website's Strapi
-    CMS, reusing the audio file already uploaded to Strapi at generation
-    time (see generate_and_send_blog) instead of uploading it again.
-    Never raises — returns {"success": bool, "error"/"id": str}.
-    """
-    wf = wf_get(workflow_id)
-    if not wf:
-        return {"success": False, "error": "workflow not found"}
-    if wf.get("podcast_generation_status") != "ready" or not wf.get("podcast_audio_strapi_id"):
-        return {"success": False, "error": "no podcast was generated for this workflow"}
-
-    script = {}
-    try:
-        script = json.loads(wf.get("podcast_script") or "{}")
-    except Exception:
-        pass
-
-    result = publish_podcast_to_strapi(
-        title          = script.get("episode_title") or wf.get("selected_topic", ""),
-        description    = script.get("episode_description", ""),
-        duration       = script.get("duration_estimate", ""),
-        audio_media_id = wf.get("podcast_audio_strapi_id"),
-        cover_media_id = wf.get("podcast_cover_strapi_id"),
-        website_name   = wf.get("website_name", ""),
-    )
-    if result.get("ok"):
-        wf_update(workflow_id, strapi_podcast_id=result.get("strapi_document_id", ""))
-        return {"success": True, "id": result.get("strapi_document_id", "")}
-    return {"success": False, "error": result.get("error", "unknown error")}
-
-
 def _estimate_read_time(text: str) -> str:
     words = len((text or "").split())
     minutes = max(1, round(words / 200))
@@ -815,9 +697,7 @@ def publish_workflow_to_public_api(workflow_id: str) -> dict:
     Write the approved workflow's blog (and podcast, if generated) into the
     shared published_content table — this is what every client's own website
     fetch() and the embed widget (static/embed.js) read from. Unconditional
-    for ALL clients (unlike the Strapi path below, which stays gated to the
-    one primary client's own CMS) — this is the multi-tenant replacement for
-    "connect your own website — coming soon".
+    for every client — this is the "connect your own website" delivery path.
     Never raises — returns {"success": bool, "blog": ..., "podcast": ...}.
     """
     wf = wf_get(workflow_id)
@@ -877,39 +757,21 @@ def publish_workflow_to_public_api(workflow_id: str) -> dict:
 def notify_publish_results(workflow_id: str, phone: str) -> None:
     """
     Background task: publish the approved workflow everywhere it's configured
-    to go — LinkedIn company page (Zernio), the shared multi-tenant public
-    content API (every client), and additionally the primary client's own
-    Strapi CMS — then send one consolidated WhatsApp summary. Runs after the
-    immediate "Blog approved!" reply so the webhook itself stays fast.
+    to go — LinkedIn company page (Zernio) and the shared multi-tenant public
+    content API (every client, read by their own site's fetch()/embed widget)
+    — then send one consolidated WhatsApp summary. Runs after the immediate
+    "Blog approved!" reply so the webhook itself stays fast.
     """
     wf = wf_get(workflow_id) or {}
     clerk_user_id = wf.get("clerk_user_id", "")
 
-    # The primary client also gets a direct Strapi publish to their own
-    # existing website (strapi_service.py points at ONE hardcoded CMS) — this
-    # stays exactly as before, additive. Every client (including primary) now
-    # also gets written into the shared published_content table, which is
-    # what their own site's fetch()/the embed widget reads from — this is
-    # the multi-tenant replacement for the old "coming soon" placeholder.
-    is_primary = bool(clerk_user_id) and clerk_user_id == os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
-
     li_result = publish_workflow_to_linkedin(workflow_id)
     public_api_result = publish_workflow_to_public_api(workflow_id)
-    strapi_blog_result = publish_workflow_blog_to_strapi(workflow_id) if is_primary else None
-    public_blog_result = public_api_result.get("blog") or {"success": False, "error": "not generated"}
-    # The primary client's own site now also reads live from the public API
-    # (its blog/podcast pages embed static/embed.js), so a failed legacy
-    # Strapi push — e.g. Strapi simply isn't reachable from this deploy host —
-    # shouldn't be reported as a failed publish when the post is genuinely
-    # live through that path instead. Strapi still wins when it succeeds, to
-    # keep the primary client's existing CMS-driven pages in sync too.
-    blog_result = strapi_blog_result if (strapi_blog_result and strapi_blog_result.get("success")) else public_blog_result
+    blog_result = public_api_result.get("blog") or {"success": False, "error": "not generated"}
 
     podcast_result = None
     if wf.get("podcast_generation_status") == "ready":
-        strapi_podcast_result = publish_workflow_podcast_to_strapi(workflow_id) if is_primary else None
-        public_podcast_result = public_api_result.get("podcast") or {"success": False, "error": "not generated"}
-        podcast_result = strapi_podcast_result if (strapi_podcast_result and strapi_podcast_result.get("success")) else public_podcast_result
+        podcast_result = public_api_result.get("podcast") or {"success": False, "error": "not generated"}
     zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
     twitter_result   = publish_workflow_to_twitter(workflow_id)   if zr_profile and zr_profile.get("twitter_account_id")   else None
     instagram_result = publish_workflow_to_instagram(workflow_id) if zr_profile and zr_profile.get("instagram_account_id") else None
@@ -1021,8 +883,8 @@ def send_performance_digest(phone: str, days: int = 7) -> bool:
         return False
 
     approved = [r for r in recent if r["status"] == "approved"]
-    published_blogs    = [r for r in approved if r.get("strapi_blog_id")]
-    published_podcasts = [r for r in approved if r.get("strapi_podcast_id")]
+    published_blogs    = [r for r in approved if (r.get("blog_json") or {}).get("article_content")]
+    published_podcasts = [r for r in approved if r.get("podcast_generation_status") == "ready"]
     published_linkedin = [r for r in approved if r.get("linkedin_urn")]
 
     lines = [

@@ -174,24 +174,6 @@ def check_zernio() -> None:
         record("ZERNIO_API_KEY", False, f"{type(exc).__name__}: {str(exc)[:110]}")
 
 
-def check_strapi() -> None:
-    url = os.getenv("STRAPI_URL", "")
-    token = os.getenv("STRAPI_API_TOKEN", "")
-    if not (url and token):
-        return record("STRAPI", None, "not set — only the primary client's CMS publish needs it")
-    try:
-        import requests
-
-        r = requests.get(
-            f"{url.rstrip('/')}/api/blog-posts?pagination[limit]=1",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=20,
-        )
-        record("STRAPI", r.ok, f"{url} — HTTP {r.status_code}")
-    except Exception as exc:
-        record("STRAPI", False, f"{type(exc).__name__}: {str(exc)[:110]}")
-
-
 def check_media_storage() -> None:
     """Podcast audio host. Unset is a valid state — podcasts degrade and the
     rest of the pipeline still publishes — so this reports SKIP, not FAIL."""
@@ -234,7 +216,7 @@ def check_identity_vars() -> None:
     record(
         "PRIMARY_CLIENT",
         bool(primary),
-        f"{primary[:18]}… (only this client auto-publishes to STRAPI_URL)" if primary else "unset",
+        f"{primary[:18]}… (seeded once at startup, skips the onboarding flow)" if primary else "unset",
     )
     record(
         "SUPER_ADMIN_EMAILS",
@@ -250,7 +232,6 @@ def main() -> int:
     check_clerk()
     check_twilio()
     check_zernio()
-    check_strapi()
     check_media_storage()
     check_identity_vars()
     print("─" * 72)

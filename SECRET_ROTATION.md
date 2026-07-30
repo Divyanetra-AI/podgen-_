@@ -28,7 +28,7 @@ scheduler's connection pool. Plan a short restart around it.
 | 3 | `CLERK_SECRET_KEY` | [dashboard.clerk.com](https://dashboard.clerk.com) → your app → API Keys → Secret keys → regenerate | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is public by design (it ships in the browser bundle) — no action needed. |
 | 4 | `META_WA_TOKEN` | developers.facebook.com → your app → WhatsApp → API Setup | Only used by the optional Meta Cloud API path. |
 | 5 | `ZERNIO_API_KEY` | [zernio.com](https://zernio.com) → API Keys | Revoking this drops LinkedIn/Twitter/Instagram publishing and ads until the new key is in place. |
-| 6 | `STRAPI_API_TOKEN` | Strapi admin → Settings → API Tokens → regenerate | Also fix `STRAPI_URL` — it is currently `http://localhost:1337`, which cannot work on a deploy host. |
+| 6 | `STRAPI_API_TOKEN` | Strapi admin → Settings → API Tokens → regenerate (if the Strapi instance still exists) | The Strapi integration itself was removed from the app — this is only about revoking a credential that was previously exposed. |
 | 7 | `TWILIO_TEMPLATE_*` SIDs | Twilio Console → Messaging → Content Template Builder | Identifiers, not secrets. No rotation needed; listed only because they were in the leaked file. |
 | 8 | `DATABASE_URL` | [console.neon.tech](https://console.neon.tech) → your project → Roles → reset password | **Do this last.** Copy the new pooled connection string, keep `?sslmode=require`. |
 

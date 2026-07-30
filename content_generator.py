@@ -76,9 +76,9 @@ def generate_article(
     the actual writing instead of getting written generically.
 
     internal_links: [{"title": ..., "slug": ...}, ...] of the client's own
-    recently-published posts (from strapi_service.list_recent_blog_posts) —
-    offered as candidates for the writer to link to naturally where genuinely
-    relevant, not forced into every article.
+    recently-published posts (from published_content_db.db_list_published_content)
+    — offered as candidates for the writer to link to naturally where
+    genuinely relevant, not forced into every article.
     """
     kw_str = ", ".join(keywords[:8]) if keywords else "identify the most relevant keywords"
     print(f"[Content] building Gemini prompt for topic: {topic!r}")

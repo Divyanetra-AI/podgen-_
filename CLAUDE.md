@@ -83,8 +83,14 @@ show/hide panels toggled by `swTab()`. Clerk JS is loaded dynamically at
 runtime from a CDN URL derived from the publishable key fetched via
 `/api/clerk-config`.
 
-**Known gap:** `main.py`'s `/api/publish/podcast` does `from strapi_service
-import publish_podcast_to_strapi`, but `strapi_service.py` does not exist
-anywhere in this repo or its history — that endpoint will raise `ImportError`
-if called. `cms_content_db.py`/`internal_cms_routes.py` appear to be the
-in-progress replacement CMS path.
+**No Strapi integration.** The pipeline used to additionally push the
+primary client's blog/podcast into a separate Strapi CMS
+(`strapi_service.py`, gated to one hardcoded client) — this was removed.
+Every client, including the former primary one, now publishes exclusively
+through the multi-tenant `published_content` table
+(`publish_workflow_to_public_api` in `whatsapp_workflow_routes.py`), which
+is what each client's own website (via `static/embed.js` or a direct fetch
+against `public_content_routes.py`) reads from. `cms_content_db.py`/
+`internal_cms_routes.py` are a separate, unrelated internal CMS dashboard
+(its own `cms_posts` table with a draft → approved → published workflow) —
+not a Strapi replacement.

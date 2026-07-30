@@ -79,10 +79,6 @@ services:
         sync: false
       - key: ZERNIO_REDIRECT_URI
         sync: false
-      - key: STRAPI_URL
-        sync: false
-      - key: STRAPI_API_TOKEN
-        sync: false
       - key: PRIMARY_CLIENT_CLERK_USER_ID
         sync: false
       - key: SUPER_ADMIN_EMAILS

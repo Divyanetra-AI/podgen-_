@@ -37,12 +37,11 @@ app = FastAPI(title="NetraSocial")
 def _backfill_primary_client_business_profile() -> None:
     """
     One-time seed: the developer's own existing client (identified by the
-    PRIMARY_CLIENT_CLERK_USER_ID env var — the only client allowed to
-    auto-publish blog/podcast to a CMS today, see notify_publish_results())
-    predates the business_profiles table. Seed a row for them from their
-    existing session/workflow history so they aren't forced through the new
-    onboarding flow and their pipeline keeps working exactly as before.
-    No-op if already seeded, or if the env var isn't set.
+    PRIMARY_CLIENT_CLERK_USER_ID env var) predates the business_profiles
+    table. Seed a row for them from their existing session/workflow history
+    so they aren't forced through the new onboarding flow and their pipeline
+    keeps working exactly as before. No-op if already seeded, or if the env
+    var isn't set.
     """
     primary_id = os.getenv("PRIMARY_CLIENT_CLERK_USER_ID", "")
     if not primary_id:
@@ -674,18 +673,6 @@ class AudioRequest(BaseModel):
     voice: str = "Kore"
 
 
-class PodcastPublishRequest(BaseModel):
-    title:        str
-    description:  str          = ""
-    duration:     str          = ""           # e.g. "5 min"
-    audio_b64:    str                         # base64 audio from /api/generate/audio
-    audio_format: str          = "wav"        # "wav" or "mp3" — drives MIME type
-    cover_b64:    str          = ""           # optional base64 cover image
-    cover_mime:   str          = "image/png"
-    as_draft:     bool         = False
-    api_key:      Optional[str] = None
-
-
 @app.post("/api/generate/audio")
 async def generate_audio(req: AudioRequest, session: dict = Depends(verify_session)):
     api_key = session.get("api_key") or SERVER_KEY
@@ -693,63 +680,6 @@ async def generate_audio(req: AudioRequest, session: dict = Depends(verify_sessi
     if not result:
         raise HTTPException(status_code=500, detail="Audio generation failed.")
     return result
-
-
-@app.post("/api/publish/podcast")
-async def publish_podcast(req: PodcastPublishRequest, session: dict = Depends(verify_session)):
-    """
-    Decode the base64 audio returned by /api/generate/audio, upload it to the
-    Strapi media library, and create a Podcast entry at /api/podcasts.
-
-    The cover image is optional — the podcast publishes without one if omitted
-    or if decoding fails. Mirrors the non-fatal cover-image pattern used for blogs.
-    """
-    from strapi_service import publish_podcast_to_strapi
-
-    if not (req.audio_b64 or "").strip():
-        raise HTTPException(status_code=400, detail="audio_b64 is required.")
-    title = (req.title or "").strip() 
-    if not title:
-        raise HTTPException(status_code=400, detail="title is required.")
-
-    try:
-        audio_bytes = base64.b64decode(req.audio_b64)
-    except Exception:
-        raise HTTPException(status_code=400, detail="audio_b64 is not valid base64.")
-
-    audio_mime = "audio/wav" if req.audio_format.lower() == "wav" else "audio/mpeg"
-
-    cover_bytes: Optional[bytes] = None
-    if req.cover_b64:
-        try:
-            cover_bytes = base64.b64decode(req.cover_b64)
-        except Exception:
-            cover_bytes = None  # non-fatal — publish without cover
-
-    result = publish_podcast_to_strapi(
-        title        = title,
-        description  = req.description,
-        duration     = req.duration,
-        audio_bytes  = audio_bytes,
-        audio_mime   = audio_mime,
-        cover_bytes  = cover_bytes,
-        cover_mime   = req.cover_mime or "image/png",
-        as_draft     = req.as_draft,
-        website_name = session.get("website_name", ""),
-    )
-
-    if not result["ok"]:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Podcast publish failed: {result.get('error', 'Unknown error')}",
-        )
-
-    return {
-        "success":            True,
-        "strapi_document_id": result.get("strapi_document_id", ""),
-        "strapi_id":          result.get("strapi_id"),
-        "message":            "Podcast published to website successfully!",
-    }
 
 
 from twilio_utils import _normalize_wa  # shared with whatsapp_workflow_routes
