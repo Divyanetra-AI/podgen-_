@@ -176,49 +176,75 @@ For each story, give: the real headline, the exact date, the source publication,
     research_text = (research.text or "").strip() if research.candidates else ""
 
     # ── Step 2: select + structure from that pool (no tools needed) ──
-    # Selection, not just formatting: picks {count} from the whole pool with
-    # an explicit cap on any one category (funding stories especially — the
-    # most numerous, least differentiated type) and requires varied headline
-    # phrasing, since even a category-diverse set still read as a templated
-    # batch when every title used the identical "X Just Did Y" sentence shape.
+    # A batch that's ALL news-reactive still reads as one-note even once the
+    # news itself is category-diverse — every title is still "event happened,
+    # here's what it means." A real content calendar mixes formats, not just
+    # news categories: this asks for a genuine blend of news-reactive pieces,
+    # evergreen domain explainers, and deep dives on things already popular
+    # in the space (not this week's news, just genuinely current interest).
+    # Explainers/popular-topic picks don't need search grounding — they're
+    # stable domain knowledge, not "as of today" claims — so they're written
+    # here directly rather than requiring a `based_on` news anchor.
+    niche_pillars_line = ""
+    if niche_profile and niche_profile.get("content_pillars"):
+        niche_pillars_line = f"\nThis client's content pillars (for explainer/popular-topic ideas): {', '.join(niche_profile['content_pillars'])}."
+    audience_questions_line = ""
+    if audience_profile and audience_profile.get("top_questions"):
+        audience_questions_line = f"\nQuestions this audience actually asks: {', '.join(audience_profile['top_questions'])}."
+
     structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:
 {research_text}
+{niche_pillars_line}{audience_questions_line}
 
-From this pool, select the {count} BEST stories for blog topics — optimizing for reader engagement (a recognizable name, a clear stake for the reader, genuine curiosity) AND category diversity. No more than 1 of your {count} selections may be a funding/acquisition story — prioritize variety across product launches, research findings, executive statements, partnerships, and regulatory news. Do not pick two stories that are essentially the same shape (e.g. two different funding rounds, two different product launches from unrelated companies with no other angle).
+Build a genuinely DIVERSE batch of {count} blog topics — mix these three formats, don't make them all the same kind of piece:
 
-Turn each selected story into a blog topic for readers who click on timely, specific stories — not a corporate blog writer producing generic evergreen advice. Name the real entity and event in the title, but VARY your phrasing across the {count} titles — do not use the identical sentence structure for every one. Mix framings like "X Just Did Y — What It Means for Z", "Why X's Y Should Worry/Excite Z", "X Just Proved/Warned/Found Y", "The Real Story Behind X's Y" — so the batch reads as distinct pieces, not a templated list. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
+1. NEWS-REACTIVE (roughly half of the {count}): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 of these may be a funding/acquisition story — prioritize variety across product launches, research findings, executive statements, partnerships, and regulatory news. Don't pick two stories that are essentially the same shape.
+
+2. DOMAIN EXPLAINER (at least 1): a fundamental "What is X, and why does it matter" piece — a real term, concept, or practice from this industry that a newcomer would genuinely need explained. Evergreen, not tied to any specific news event.
+
+3. POPULAR-IN-THE-DOMAIN DEEP DIVE (at least 1): a specific technique, framework, tool category, or practice that's widely discussed and searched for in this space right now — not this week's news specifically, just genuine current interest in the field.
+
+For every topic, name something real and specific — a real company/event for type 1, a real concept/practice for types 2 and 3 — never vague or generic. VARY your phrasing across all {count} titles so the batch doesn't read as templated: mix framings like "X Just Did Y — What It Means for Z", "Why X's Y Should Worry/Excite Z", "What Is X, and Why Does It Matter", "The Real Story Behind X's Y", "Everything You Need to Know About X". Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
   "topics": [
     {{
       "title": "Specific, click-worthy blog post title (under 70 chars)",
-      "description": "One sentence: the real news this is based on, and why it matters to {website_name}'s audience",
-      "category": "News",
-      "based_on": "The real headline/story from the research above",
-      "event_date": "YYYY-MM-DD of that real story",
-      "source": "Publication named in the research above"
+      "description": "One sentence: what this covers and why it matters to {website_name}'s audience",
+      "category": "News, Explainer, or Deep Dive",
+      "topic_type": "news | explainer | popular_topic",
+      "based_on": "For news: the real headline/story from the pool above. For explainer/popular_topic: the concept or practice this covers.",
+      "event_date": "YYYY-MM-DD if this is a news topic, else empty string",
+      "source": "Publication named in the pool above if this is a news topic, else empty string"
     }}
   ]
 }}
 
-Return exactly {count} topic objects, each based on a DIFFERENT story from the pool above, covering a genuine mix of categories."""
+Return exactly {count} topic objects: roughly half news-reactive (each based on a DIFFERENT story from the pool above), at least 1 explainer, at least 1 popular-topic deep dive."""
 
     response = client.models.generate_content(model=gemini_model, contents=structure_prompt)
     result = _safe_parse(response.text, {"topics": []})
     topics = result.get("topics", []) if isinstance(result, dict) else []
 
-    # Thread the real event into content_angle — generate_and_send_blog()
-    # already reads topic_card["content_angle"] and passes it to the writer
-    # (see run_content_generation), so this alone makes the selected
-    # article reference the specific real story instead of writing generically.
+    # Thread the angle into content_angle — generate_and_send_blog() already
+    # reads topic_card["content_angle"] and passes it to the writer (see
+    # run_content_generation), so this alone makes the selected article
+    # follow through on whichever format was picked, instead of writing
+    # generically regardless of what kind of piece this was meant to be.
     for t in topics:
-        if t.get("based_on"):
+        if t.get("topic_type") == "news" and t.get("based_on"):
             t["content_angle"] = (
                 f"This piece is a direct response to real, current news: "
                 f"{t['based_on']} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
                 f"Reference this specific event explicitly early in the article and explain "
                 f"concretely what it means for the reader — do not write generic evergreen advice."
+            )
+        elif t.get("based_on"):
+            t["content_angle"] = (
+                f"This is an evergreen explainer on: {t['based_on']}. Write clear, educational "
+                f"content that teaches the reader this concept from first principles — do not "
+                f"frame it as a reaction to a news event, there isn't one."
             )
 
     print(
