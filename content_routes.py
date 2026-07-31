@@ -20,7 +20,7 @@ from content_db import db_save_article
 
 logger = logging.getLogger("contentai.content_routes")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
 class ContentRequest(BaseModel):

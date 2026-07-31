@@ -87,7 +87,7 @@ _TWILIO_MESSAGES_URL = (
 )
 
 # ── Gemini config ─────────────────────────────────────────────────────────────
-_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 _GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
 
 

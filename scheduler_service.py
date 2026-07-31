@@ -78,7 +78,7 @@ def _trigger_pipeline_for_profile(profile: dict) -> None:
 
     import os
     api_key      = os.getenv("GEMINI_API_KEY", "")
-    gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
     url = profile.get("website_url", "")
     page = _scrape_url(url) if url else {"title": "", "summary": "", "headings": [], "body_text": ""}

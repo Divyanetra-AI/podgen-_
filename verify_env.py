@@ -65,7 +65,7 @@ def check_database() -> None:
 
 def check_gemini() -> None:
     key = os.getenv("GEMINI_API_KEY", "")
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
     if not key:
         return record("GEMINI_API_KEY", False, "not set — all generation will fail")
     try:

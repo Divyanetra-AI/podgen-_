@@ -54,7 +54,7 @@ from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
 logger = logging.getLogger("contentai.business_routes")
 
 _GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
-_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
 class PlanRequest(BaseModel):

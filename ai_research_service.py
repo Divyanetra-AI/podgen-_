@@ -22,7 +22,7 @@ from research_agent import (
 
 logger = logging.getLogger("contentai.ai_research_service")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
 def suggest_simple_topics(

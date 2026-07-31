@@ -25,7 +25,7 @@ from research_agent import _safe_parse
 
 logger = logging.getLogger("contentai.ads_agent_service")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 _ALLOWED_GOALS = {"awareness", "traffic", "engagement", "conversions"}
 

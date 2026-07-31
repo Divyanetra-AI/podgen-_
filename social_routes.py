@@ -23,7 +23,7 @@ from social_generator import generate_social_post
 
 logger = logging.getLogger("contentai.social_routes")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 _VALID_PLATFORMS = {"linkedin", "twitter", "instagram"}
 
 

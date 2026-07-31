@@ -16,7 +16,7 @@ from content_generator import generate_article
 
 logger = logging.getLogger("contentai.ai_content_service")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
 def run_content_generation(

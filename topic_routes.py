@@ -22,7 +22,7 @@ import topic_db  # noqa: F401 — side-effect import registers GeneratedTopics
 logger = logging.getLogger("contentai.topic_routes")
 
 _SERVER_KEY   = os.getenv("GEMINI_API_KEY", "")
-_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
 class ResearchRequest(BaseModel):
