@@ -253,20 +253,38 @@ def research_and_send_topics(
     number" override is used, and scoping by phone previously let one
     client's recent topics leak into a completely different client's avoid
     list, measurably biasing Gemini into blending both businesses' topics.
+
+    clerk_user_id is also used to fetch this client's onboarding-time domain
+    profile (business_profiles.niche_json/audience_json) and pass it into
+    suggest_simple_topics() — scopes real-news search to what this specific
+    client's audience actually cares about, not just their raw homepage
+    text. Empty/absent for manually-onboarded clients (that flow never ran
+    NicheAnalyzerAgent/AudienceProfilerAgent), which is fine — topics fall
+    back to context-only grounding same as before.
     """
     eff_key   = api_key or _GEMINI_KEY
     eff_model = gemini_model or _GEMINI_MODEL
     brand     = website_name or "the website"
 
+    niche_profile    = None
+    audience_profile = None
+    if clerk_user_id:
+        from business_profiles_db import db_get_business_profile
+        profile = db_get_business_profile(clerk_user_id) or {}
+        niche_profile    = profile.get("niche_json") or None
+        audience_profile = profile.get("audience_json") or None
+
     try:
         avoid_titles = wf_get_recent_topic_titles(clerk_user_id, limit=5)
         topics = suggest_simple_topics(
-            website_name = brand,
-            api_key      = eff_key,
-            gemini_model = eff_model,
-            count        = 5,
-            avoid_titles = avoid_titles,
-            context      = page_summary,
+            website_name     = brand,
+            api_key          = eff_key,
+            gemini_model     = eff_model,
+            count            = 5,
+            avoid_titles     = avoid_titles,
+            context          = page_summary,
+            niche_profile    = niche_profile,
+            audience_profile = audience_profile,
         )
         if not topics:
             raise ValueError("Topic suggestion returned no topics")

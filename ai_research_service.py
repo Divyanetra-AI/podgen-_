@@ -32,6 +32,8 @@ def suggest_simple_topics(
     count: int = 10,
     avoid_titles: Optional[list] = None,
     context: str = "",
+    niche_profile: Optional[dict] = None,
+    audience_profile: Optional[dict] = None,
 ) -> list:
     """
     The single shared topic-suggestion prompt — originally only in main.py's
@@ -39,16 +41,50 @@ def suggest_simple_topics(
     Blog tab and the WhatsApp pipeline call, so they always produce the same
     style/quality of topics instead of two prompts drifting apart.
 
-    `context` is optional real-world grounding for the brand — e.g. the
-    scraped page title/summary from the WhatsApp pipeline's URL-analysis
-    step. Without it, the model has only a bare brand name to go on, which
-    for short/ambiguous names (an acronym like "FICS") produces generic,
-    off-domain topics instead of ones actually about the client's business.
+    Grounded in real, current news via Google Search — not Gemini's own
+    training-data guesses. Each topic must anchor to a specific real event,
+    company, or person found from a live search, in the shape "X just did
+    Y — what it means for {{audience}}", rather than a generic evergreen
+    theme. This requires the newer `google-genai` SDK: the legacy
+    `google.generativeai` SDK used elsewhere in this codebase does not
+    support the Search tool at all (verified — it raises a proto ValueError
+    on `tools=[{{"google_search": {{}}}}]`).
 
-    Returns a list of {title, description, category} dicts.
+    A loosely-worded "what's trending" prompt was tested and produced
+    unreliable grounding (sometimes no real search fired at all, sometimes
+    a stale multi-year-old story cited as current) — the explicit
+    date/source-anchored structure below is what made grounding reliable
+    across every model tested in a 2026-07 comparison.
+
+    `context` is the scraped page title/summary from the WhatsApp
+    pipeline's URL-analysis step — still used to understand what the
+    business does. `niche_profile` / `audience_profile` are the client's
+    onboarding-time domain profile (NicheAnalyzerAgent / AudienceProfilerAgent
+    output, business_profiles.niche_json/audience_json) — used to scope
+    which real news actually matters to THIS client rather than searching
+    blind. Both are optional and empty for manually-onboarded clients;
+    topics then fall back to context-only grounding.
+
+    Returns a list of {{title, description, category, based_on, event_date,
+    source, content_angle}} dicts. `content_angle` is populated so the real
+    event survives into the actual article — generate_and_send_blog() reads
+    the selected topic's `content_angle` and threads it into the writer
+    prompt, an existing mechanism this reuses rather than duplicates.
+
+    Implemented as TWO calls, not one — verified necessary, not just extra
+    caution: asking Gemini for both Search grounding AND JSON output in the
+    same call silently breaks grounding (the model fabricates plausible-
+    looking fake headlines/dates instead of searching), and in one config
+    variant (tools + response_mime_type="application/json") the API call
+    returns no candidates at all. Splitting into a plain-text grounded
+    research call, then a separate tool-free call that structures that
+    already-real text into JSON, avoids the conflict entirely and was
+    confirmed reliable in testing.
     """
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(gemini_model)
+    from google import genai as ng
+    from google.genai import types as gt
+
+    client = ng.Client(api_key=api_key)
 
     avoid = "\n".join(f"  - {t}" for t in (avoid_titles or [])[:15])
     avoid_block = (
@@ -61,38 +97,101 @@ def suggest_simple_topics(
         f"\n\nRaw scraped text from {website_name}'s website (this is often messy — "
         f"nav labels, feature-name fragments, or run-together phrases from page "
         f"formatting, not clean prose). Use it ONLY to understand what this business "
-        f"actually does and who it serves. Do NOT quote, rephrase, or lightly reword "
-        f"any nav item, product/feature name, or tagline from it as a topic title — "
-        f"that produces topics that just parrot the site's own marketing copy back at "
-        f"it, which is not useful to the client:\n{context[:1500]}\n"
+        f"actually does and who it serves:\n{context[:1500]}\n"
         if context else ""
     )
 
-    prompt = f"""You are an expert content strategist and blog editor for {website_name}, writing for readers who are NOT already familiar with {website_name}'s internal product names or vocabulary.
-{context_block}
-Suggest exactly {count} high-value, SEO-driven blog topics that will attract organic traffic and genuinely interest {website_name}'s target audience — pitched the way a smart, accessible trade publication would pitch reader-facing stories a curious prospect would click on, never the way a company describes its own product internally.
+    niche_block = ""
+    if niche_profile:
+        pillars = ", ".join(niche_profile.get("content_pillars") or [])
+        niche_name = niche_profile.get("niche", "")
+        if niche_name or pillars:
+            niche_block = f"\n\nThis client's niche: {niche_name}. Content pillars to prioritize when searching for relevant news: {pillars}."
 
-Write every title and description in plain, everyday language a first-time visitor would understand and search for — think "What is X and why does it matter", "How to do Y", "X vs Y, explained" — NOT the specialised terminology, coined product names, or internal jargon from the site itself. If the scraped text uses a term like "Decision Intelligence Platform" or "Agentic AI", translate it into the plain-English problem or question a reader actually has, rather than using that term as-is in a title.
+    audience_block = ""
+    if audience_profile:
+        pains = ", ".join(audience_profile.get("pain_points") or [])
+        primary = audience_profile.get("primary_audience", "")
+        if primary or pains:
+            audience_block = f"\n\nTheir actual audience: {primary}. What this audience cares about: {pains}."
 
-Mix of: evergreen how-tos, trending industry news, comparison posts, beginner guides, and strategy pieces — all specific to {website_name}'s actual industry/niche, never generic or off-topic, and never a copy or light rewrite of the website's own feature names, product names, or navigation labels.{avoid_block}
+    # ── Step 1: grounded research, plain text (JSON here would kill grounding) ──
+    research_prompt = f"""You are researching real, current news for {website_name}, a business in this space.
+{context_block}{niche_block}{audience_block}
+Search for {count} real, specific news stories from the last 7-14 days relevant to {website_name}'s industry — named companies, products, people, funding, launches, research findings. Never something generic that could have been written any time in the last year.{avoid_block}
+
+For each story, give: the real headline, the exact date, the source publication. Write as a plain numbered list — no JSON, no markdown formatting."""
+
+    research = client.models.generate_content(
+        model=gemini_model,
+        contents=research_prompt,
+        config=gt.GenerateContentConfig(
+            tools=[gt.Tool(google_search=gt.GoogleSearch())],
+        ),
+    )
+
+    # NOTE on chunk_count: verified by hand-checking real output against live
+    # web search (twice, different niches) that gemini-3.6-flash performs
+    # genuine, accurate grounded search here even when grounding_chunks comes
+    # back empty — the SDK doesn't reliably populate grounding_metadata for
+    # this call shape, but the results themselves check out as real. So this
+    # is logged as a diagnostic only, never treated as proof the research is
+    # fake — don't wire this into any logic that discards results on it.
+    cand = research.candidates[0] if research.candidates else None
+    gm = getattr(cand, "grounding_metadata", None) if cand else None
+    chunk_count = len(getattr(gm, "grounding_chunks", None) or []) if gm else 0
+    if chunk_count == 0:
+        logger.info(
+            "suggest_simple_topics: grounding_metadata empty for %r (known SDK "
+            "reporting gap, not a reliability signal — see note above)", website_name,
+        )
+    research_text = (research.text or "").strip() if research.candidates else ""
+
+    # ── Step 2: structure that already-real research into topics (no tools needed) ──
+    structure_prompt = f"""Here is real, verified news research for {website_name}'s industry:
+{research_text}
+
+Turn each story into a blog topic for readers who click on timely, specific stories — not a corporate blog writer producing generic evergreen advice.
+
+For each story, write a title in this exact framing: "<Named entity/event> Just Did X — What It Means for <the reader's actual stake>". Rank by hook strength: a recognizable name, a clear stake for the reader, genuine curiosity. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
   "topics": [
     {{
-      "title": "Specific, click-worthy blog post title (under 70 chars)",
-      "description": "One sentence explaining the value and who this helps",
-      "category": "One of: Tutorial, Trends, Guide, Case Study, Comparison, Tips, News, Strategy"
+      "title": "Specific, click-worthy blog post title (under 70 chars), following the framing pattern above",
+      "description": "One sentence: the real news this is based on, and why it matters to {website_name}'s audience",
+      "category": "News",
+      "based_on": "The real headline/story from the research above",
+      "event_date": "YYYY-MM-DD of that real story",
+      "source": "Publication named in the research above"
     }}
   ]
 }}
 
-Return exactly {count} topic objects."""
+Return exactly {count} topic objects, each based on a DIFFERENT story from the research above."""
 
-    response = model.generate_content(prompt)
+    response = client.models.generate_content(model=gemini_model, contents=structure_prompt)
     result = _safe_parse(response.text, {"topics": []})
     topics = result.get("topics", []) if isinstance(result, dict) else []
-    print(f"[Topics] suggest_simple_topics — {len(topics)} topics generated for {website_name!r}")
+
+    # Thread the real event into content_angle — generate_and_send_blog()
+    # already reads topic_card["content_angle"] and passes it to the writer
+    # (see run_content_generation), so this alone makes the selected
+    # article reference the specific real story instead of writing generically.
+    for t in topics:
+        if t.get("based_on"):
+            t["content_angle"] = (
+                f"This piece is a direct response to real, current news: "
+                f"{t['based_on']} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
+                f"Reference this specific event explicitly early in the article and explain "
+                f"concretely what it means for the reader — do not write generic evergreen advice."
+            )
+
+    print(
+        f"[Topics] suggest_simple_topics — {len(topics)} topics generated for "
+        f"{website_name!r} (grounding chunks: {chunk_count})"
+    )
     return topics
 
 
@@ -109,8 +208,21 @@ def generate_domain_insight(
     pipeline's opening greeting template (research_and_send_topics), sent
     just before the topic list itself. Never raises; returns "" on failure so
     a broken greeting never blocks the actual pipeline.
+
+    If the topics already carry `based_on` (suggest_simple_topics' real,
+    grounded news anchor), this builds the sentence directly from that data
+    locally — no extra Gemini call, and no risk of re-introducing an
+    ungrounded guess on top of an already-real topic. Falls back to the old
+    ungrounded Gemini call only for topics without it (e.g. from the
+    unrelated Blog-tab research pipeline, which doesn't set `based_on`).
     """
-    titles = ", ".join(t.get("title", "") for t in (topics or [])[:5])
+    topics = topics or []
+    based_on_list = [t.get("based_on", "") for t in topics[:3] if t.get("based_on")]
+    if based_on_list:
+        first = based_on_list[0]
+        return f"In the news right now: {first}."[:300]
+
+    titles = ", ".join(t.get("title", "") for t in topics[:5])
     if not titles:
         return ""
     try:
