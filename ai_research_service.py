@@ -56,6 +56,17 @@ def suggest_simple_topics(
     date/source-anchored structure below is what made grounding reliable
     across every model tested in a 2026-07 comparison.
 
+    Research widens to a pool of up to 100 stories before narrowing to
+    `count`, rather than asking for `count` directly — tested asking
+    directly, and it reliably converged on whichever story type is most
+    numerous in the news cycle (funding-round press releases, which get
+    wire-syndicated constantly): the model's own search queries narrowed to
+    "funding OR launch" and spent search budget re-confirming stories it
+    already found instead of covering other categories. A large, explicitly
+    category-diverse pool gives the selection step (Step 2) actual variety
+    to choose from, plus an enforced cap on any one category, instead of
+    trying to force diversity out of an already-skewed set of 5.
+
     `context` is the scraped page title/summary from the WhatsApp
     pipeline's URL-analysis step — still used to understand what the
     business does. `niche_profile` / `audience_profile` are the client's
@@ -116,11 +127,28 @@ def suggest_simple_topics(
             audience_block = f"\n\nTheir actual audience: {primary}. What this audience cares about: {pains}."
 
     # ── Step 1: grounded research, plain text (JSON here would kill grounding) ──
+    # Deliberately asks for a large pool (up to 100), not just `count` — asking
+    # for exactly 5 directly was tested and reliably converged on whichever
+    # story type is most numerous in the news cycle (funding-round press
+    # releases, which get wire-syndicated constantly), because the model's own
+    # search queries narrowed onto "funding OR launch" and then spent search
+    # budget re-confirming those same stories instead of covering other
+    # categories. Explicitly naming categories and asking for breadth across
+    # them, over a much larger pool, gives Step 2 actual variety to select
+    # from instead of forcing diversity out of a too-small, already-skewed set.
     research_prompt = f"""You are researching real, current news for {website_name}, a business in this space.
 {context_block}{niche_block}{audience_block}
-Search for {count} real, specific news stories from the last 7-14 days relevant to {website_name}'s industry — named companies, products, people, funding, launches, research findings. Never something generic that could have been written any time in the last year.{avoid_block}
+Search broadly and thoroughly for real, specific news from the last 7-14 days relevant to {website_name}'s industry. Actively cover a genuine MIX of these categories — do not let any single one dominate:
+  - Product launches and feature releases
+  - Funding rounds, acquisitions, and M&A
+  - Research findings, studies, and industry reports
+  - Executive statements, warnings, and predictions
+  - Partnerships and integrations
+  - Regulatory, policy, or compliance developments
 
-For each story, give: the real headline, the exact date, the source publication. Write as a plain numbered list — no JSON, no markdown formatting."""
+Find as many distinct real stories as you can, up to 100 — but only ones you can actually verify from search. Do NOT invent or pad the list to hit a number; if you can only verify 30, return 30.{avoid_block}
+
+For each story, give: the real headline, the exact date, the source publication, and which category above it falls into. Write as a plain numbered list — no JSON, no markdown formatting."""
 
     research = client.models.generate_content(
         model=gemini_model,
@@ -147,19 +175,24 @@ For each story, give: the real headline, the exact date, the source publication.
         )
     research_text = (research.text or "").strip() if research.candidates else ""
 
-    # ── Step 2: structure that already-real research into topics (no tools needed) ──
-    structure_prompt = f"""Here is real, verified news research for {website_name}'s industry:
+    # ── Step 2: select + structure from that pool (no tools needed) ──
+    # Selection, not just formatting: picks {count} from the whole pool with
+    # an explicit cap on any one category (funding stories especially — the
+    # most numerous, least differentiated type) and requires varied headline
+    # phrasing, since even a category-diverse set still read as a templated
+    # batch when every title used the identical "X Just Did Y" sentence shape.
+    structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:
 {research_text}
 
-Turn each story into a blog topic for readers who click on timely, specific stories — not a corporate blog writer producing generic evergreen advice.
+From this pool, select the {count} BEST stories for blog topics — optimizing for reader engagement (a recognizable name, a clear stake for the reader, genuine curiosity) AND category diversity. No more than 1 of your {count} selections may be a funding/acquisition story — prioritize variety across product launches, research findings, executive statements, partnerships, and regulatory news. Do not pick two stories that are essentially the same shape (e.g. two different funding rounds, two different product launches from unrelated companies with no other angle).
 
-For each story, write a title in this exact framing: "<Named entity/event> Just Did X — What It Means for <the reader's actual stake>". Rank by hook strength: a recognizable name, a clear stake for the reader, genuine curiosity. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
+Turn each selected story into a blog topic for readers who click on timely, specific stories — not a corporate blog writer producing generic evergreen advice. Name the real entity and event in the title, but VARY your phrasing across the {count} titles — do not use the identical sentence structure for every one. Mix framings like "X Just Did Y — What It Means for Z", "Why X's Y Should Worry/Excite Z", "X Just Proved/Warned/Found Y", "The Real Story Behind X's Y" — so the batch reads as distinct pieces, not a templated list. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
   "topics": [
     {{
-      "title": "Specific, click-worthy blog post title (under 70 chars), following the framing pattern above",
+      "title": "Specific, click-worthy blog post title (under 70 chars)",
       "description": "One sentence: the real news this is based on, and why it matters to {website_name}'s audience",
       "category": "News",
       "based_on": "The real headline/story from the research above",
@@ -169,7 +202,7 @@ Return ONLY raw JSON (no markdown fences, no extra text):
   ]
 }}
 
-Return exactly {count} topic objects, each based on a DIFFERENT story from the research above."""
+Return exactly {count} topic objects, each based on a DIFFERENT story from the pool above, covering a genuine mix of categories."""
 
     response = client.models.generate_content(model=gemini_model, contents=structure_prompt)
     result = _safe_parse(response.text, {"topics": []})
