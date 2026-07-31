@@ -178,16 +178,19 @@ For each story, give: the real headline, the exact date, the source publication,
     # ── Step 2: select + structure from that pool (no tools needed) ──
     # A batch that's ALL news-reactive still reads as one-note even once the
     # news itself is category-diverse — every title is still "event happened,
-    # here's what it means." A real content calendar mixes formats, not just
-    # news categories: this asks for a genuine blend of news-reactive pieces,
-    # evergreen domain explainers, and deep dives on things already popular
-    # in the space (not this week's news, just genuinely current interest).
-    # Explainers/popular-topic picks don't need search grounding — they're
-    # stable domain knowledge, not "as of today" claims — so they're written
-    # here directly rather than requiring a `based_on` news anchor.
+    # here's what it means." And fixing the remaining slots to always be the
+    # same 2 formats (explainer + popular-topic) isn't real diversity either
+    # — that's just two buckets padded out. Non-news slots now draw from a
+    # pool of 6 distinct formats, 1 of each required per batch — so the mix
+    # varies batch to batch, not just within one day's send. Only the news
+    # slots need the research pool/grounding; the rest are stable domain
+    # knowledge, not "as of today" claims, so they're written directly.
+    news_count = 2
+    other_count = max(0, count - news_count)
+
     niche_pillars_line = ""
     if niche_profile and niche_profile.get("content_pillars"):
-        niche_pillars_line = f"\nThis client's content pillars (for explainer/popular-topic ideas): {', '.join(niche_profile['content_pillars'])}."
+        niche_pillars_line = f"\nThis client's content pillars (for non-news ideas): {', '.join(niche_profile['content_pillars'])}."
     audience_questions_line = ""
     if audience_profile and audience_profile.get("top_questions"):
         audience_questions_line = f"\nQuestions this audience actually asks: {', '.join(audience_profile['top_questions'])}."
@@ -196,15 +199,19 @@ For each story, give: the real headline, the exact date, the source publication,
 {research_text}
 {niche_pillars_line}{audience_questions_line}
 
-Build a genuinely DIVERSE batch of {count} blog topics — mix these three formats, don't make them all the same kind of piece:
+Build a genuinely DIVERSE batch of {count} blog topics: exactly {news_count} NEWS-REACTIVE topics, and {other_count} more topics each from a DIFFERENT one of the non-news formats below — never repeat a format within one batch.
 
-1. NEWS-REACTIVE (roughly half of the {count}): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 of these may be a funding/acquisition story — prioritize variety across product launches, research findings, executive statements, partnerships, and regulatory news. Don't pick two stories that are essentially the same shape.
+NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking 2, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape.
 
-2. DOMAIN EXPLAINER (at least 1): a fundamental "What is X, and why does it matter" piece — a real term, concept, or practice from this industry that a newcomer would genuinely need explained. Evergreen, not tied to any specific news event.
+Non-news formats — pick {other_count} DIFFERENT ones from this list:
+  - EXPLAINER: "What is X, and why does it matter" — a real term/concept/practice a newcomer would need explained. Evergreen.
+  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular/searched-for in this space right now — not this week's news, just current interest.
+  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, a genuine decision the reader is trying to make, with real tradeoffs, not a wishy-washy "it depends."
+  - HOW-TO: a practical, actionable guide — concrete steps the reader can actually execute, not abstract advice.
+  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception or mistake in this space — confident, not hedging.
+  - PREDICTION: a genuine, specific forward-looking view on where something in this space is heading — commit to a real stance, not a safe hedge.
 
-3. POPULAR-IN-THE-DOMAIN DEEP DIVE (at least 1): a specific technique, framework, tool category, or practice that's widely discussed and searched for in this space right now — not this week's news specifically, just genuine current interest in the field.
-
-For every topic, name something real and specific — a real company/event for type 1, a real concept/practice for types 2 and 3 — never vague or generic. VARY your phrasing across all {count} titles so the batch doesn't read as templated: mix framings like "X Just Did Y — What It Means for Z", "Why X's Y Should Worry/Excite Z", "What Is X, and Why Does It Matter", "The Real Story Behind X's Y", "Everything You Need to Know About X". Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
+For every topic, name something real and specific — never vague or generic. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
@@ -212,16 +219,16 @@ Return ONLY raw JSON (no markdown fences, no extra text):
     {{
       "title": "Specific, click-worthy blog post title (under 70 chars)",
       "description": "One sentence: what this covers and why it matters to {website_name}'s audience",
-      "category": "News, Explainer, or Deep Dive",
-      "topic_type": "news | explainer | popular_topic",
-      "based_on": "For news: the real headline/story from the pool above. For explainer/popular_topic: the concept or practice this covers.",
+      "category": "News, Explainer, Deep Dive, Comparison, How-To, Myth-Bust, or Prediction",
+      "topic_type": "news | explainer | popular_topic | comparison | how_to | mythbust | prediction",
+      "based_on": "For news: the real headline/story from the pool above. For others: the concept, comparison, technique, misconception, or trend this covers.",
       "event_date": "YYYY-MM-DD if this is a news topic, else empty string",
       "source": "Publication named in the pool above if this is a news topic, else empty string"
     }}
   ]
 }}
 
-Return exactly {count} topic objects: roughly half news-reactive (each based on a DIFFERENT story from the pool above), at least 1 explainer, at least 1 popular-topic deep dive."""
+Return exactly {count} topic objects: {news_count} news-reactive (each based on a DIFFERENT story from the pool above), and {other_count} more, each a DIFFERENT non-news format from the list above."""
 
     response = client.models.generate_content(model=gemini_model, contents=structure_prompt)
     result = _safe_parse(response.text, {"topics": []})
@@ -232,20 +239,45 @@ Return exactly {count} topic objects: roughly half news-reactive (each based on 
     # run_content_generation), so this alone makes the selected article
     # follow through on whichever format was picked, instead of writing
     # generically regardless of what kind of piece this was meant to be.
+    _ANGLE_BY_TYPE = {
+        "news": lambda t: (
+            f"This piece is a direct response to real, current news: "
+            f"{t.get('based_on', '')} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
+            f"Reference this specific event explicitly early in the article and explain "
+            f"concretely what it means for the reader — do not write generic evergreen advice."
+        ),
+        "explainer": lambda t: (
+            f"This is an evergreen explainer on: {t.get('based_on', '')}. Write clear, educational "
+            f"content that teaches the reader this concept from first principles — do not "
+            f"frame it as a reaction to a news event, there isn't one."
+        ),
+        "popular_topic": lambda t: (
+            f"This is a deep dive on {t.get('based_on', '')}, a topic genuinely popular and widely "
+            f"discussed in this space right now. Assume the reader has heard the term but wants real "
+            f"depth and nuance — not a beginner's first-principles explainer."
+        ),
+        "comparison": lambda t: (
+            f"This is a comparison piece: {t.get('based_on', '')}. Give the reader a genuinely useful "
+            f"decision framework with real tradeoffs — do not hedge with a wishy-washy 'it depends'; "
+            f"help them actually decide by the end of the article."
+        ),
+        "how_to": lambda t: (
+            f"This is a practical how-to guide on: {t.get('based_on', '')}. Give concrete, actionable "
+            f"steps the reader can actually follow — real specifics, not abstract advice."
+        ),
+        "mythbust": lambda t: (
+            f"This piece corrects a common misconception or mistake: {t.get('based_on', '')}. Take a "
+            f"clear, confident stance on what's actually true — do not hedge or both-sides it."
+        ),
+        "prediction": lambda t: (
+            f"This is a forward-looking prediction piece on: {t.get('based_on', '')}. Commit to a "
+            f"genuine, specific stance on where this is heading — avoid vague, safe hedging."
+        ),
+    }
     for t in topics:
-        if t.get("topic_type") == "news" and t.get("based_on"):
-            t["content_angle"] = (
-                f"This piece is a direct response to real, current news: "
-                f"{t['based_on']} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
-                f"Reference this specific event explicitly early in the article and explain "
-                f"concretely what it means for the reader — do not write generic evergreen advice."
-            )
-        elif t.get("based_on"):
-            t["content_angle"] = (
-                f"This is an evergreen explainer on: {t['based_on']}. Write clear, educational "
-                f"content that teaches the reader this concept from first principles — do not "
-                f"frame it as a reaction to a news event, there isn't one."
-            )
+        builder = _ANGLE_BY_TYPE.get(t.get("topic_type", ""))
+        if builder and t.get("based_on"):
+            t["content_angle"] = builder(t)
 
     print(
         f"[Topics] suggest_simple_topics — {len(topics)} topics generated for "
