@@ -7,6 +7,9 @@ gTTS==2.5.3
 google-genai>=1.0.0
 twilio>=9.0.0
 
+# ── Social image generation (gpt-image-2) ────────────────────────────────────
+openai>=2.0.0
+
 # ── Neon PostgreSQL ──────────────────────────────────────────────────────────
 sqlalchemy>=2.0.0
 psycopg2-binary>=2.9.0

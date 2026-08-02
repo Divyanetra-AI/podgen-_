@@ -29,7 +29,6 @@ class SocialImageRequest(BaseModel):
     topic:        str
     post_text:    Optional[str] = ""
     website_name: Optional[str] = ""
-    api_key:      Optional[str] = None
 
 
 # ── Router factory ────────────────────────────────────────────────────────────
@@ -57,16 +56,14 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not topic:
             raise HTTPException(status_code=400, detail="topic is required.")
 
-        # Resolve API key: request body → session cache → env
-        api_key = (
-            (req.api_key or "").strip()
-            or session.get("api_key", "")
-            or os.getenv("GEMINI_API_KEY", "")
-        )
+        # Image generation runs on OpenAI's gpt-image-2, a platform-level key
+        # (like ZERNIO_API_KEY/TWILIO_*) rather than the per-tenant Gemini key
+        # used for text — there's no per-tenant OpenAI key on the account yet.
+        api_key = os.getenv("OPENAI_API_KEY", "")
         if not api_key:
             raise HTTPException(
                 status_code=400,
-                detail="An AI API key is required for image generation.",
+                detail="OPENAI_API_KEY is not configured for image generation.",
             )
 
         website = (
@@ -95,8 +92,8 @@ def create_router(verify_session: Callable) -> APIRouter:
                 status_code=503,
                 detail=(
                     "Image generation is unavailable. "
-                    "All Gemini image models were tried and none returned an image. "
-                    "Check your API key permissions or retry in a moment."
+                    "gpt-image-2 did not return an image. "
+                    "Check the OpenAI API key/billing or retry in a moment."
                 ),
             )
 

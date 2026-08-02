@@ -76,6 +76,11 @@ _TWILIO_FROM  = os.getenv("TWILIO_WHATSAPP_FROM", "")        # whatsapp:+NNNN
 # ── Zernio config (LinkedIn company-page publishing) ──────────────────────────
 _ZERNIO_API_KEY = os.getenv("ZERNIO_API_KEY", "")
 
+# ── OpenAI config (social image generation — gpt-image-2) ────────────────────
+# Platform-level key, like Zernio/Twilio above — not the per-tenant Gemini key
+# used for text generation below.
+_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+
 
 _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # consent ping (unused — see research_and_send_topics)
 _TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
@@ -402,7 +407,7 @@ def generate_and_send_blog(
         blog_cover_url = ""
         try:
             img_result = generate_social_image(
-                eff_key, "blog", topic,
+                _OPENAI_API_KEY, "blog", topic,
                 post_text=blog.get("meta_description", ""), website_name=website,
             )
             if img_result:
@@ -461,7 +466,7 @@ def generate_and_send_blog(
         if instagram_post:
             try:
                 ig_result = generate_social_image(
-                    eff_key, "instagram", topic,
+                    _OPENAI_API_KEY, "instagram", topic,
                     post_text=instagram_post, website_name=website,
                 )
                 if ig_result and _ZERNIO_API_KEY:
