@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Loader2, PlayCircle, StopCircle, Save } from 'lucide-react';
+import { Check, Loader2, PlayCircle, StopCircle, Save, RotateCcw } from 'lucide-react';
 import { Card, CardHeader, Button, Field, Input, Select, ErrorBanner, PageHeader, Badge } from '../ui';
-import { patchBusinessProfile, startWorkflow, getWorkflow, abandonWorkflow } from '../../api';
+import { patchBusinessProfile, startWorkflow, getWorkflow, abandonWorkflow, ApiError } from '../../api';
 import type { BusinessProfile, Workflow } from '../../types';
 
 const TIMEZONES = [
@@ -66,6 +66,13 @@ export const WhatsAppFlow: React.FC<{
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const pollRef = useRef<number | null>(null);
 
+  // Set when a start attempt hits the "already has an active pipeline" 409 —
+  // happens whenever a prior run is stuck on this number from an earlier
+  // session/tab, so `workflow` here is still null and the normal Abandon
+  // button (which only shows once `workflow` is populated) never appears.
+  const [conflict, setConflict] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+
   useEffect(
     () => () => {
       if (pollRef.current) window.clearInterval(pollRef.current);
@@ -118,6 +125,7 @@ export const WhatsAppFlow: React.FC<{
       return;
     }
     setError('');
+    setConflict(false);
     setStarting(true);
     try {
       const d = await startWorkflow({ url, user_phone: activePhone });
@@ -126,6 +134,7 @@ export const WhatsAppFlow: React.FC<{
       pollWorkflow(d.workflow_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to start pipeline.');
+      setConflict(e instanceof ApiError && e.status === 409);
     } finally {
       setStarting(false);
     }
@@ -141,6 +150,20 @@ export const WhatsAppFlow: React.FC<{
     setWorkflow(null);
   };
 
+  const handleDiscardAndRetry = async () => {
+    setDiscarding(true);
+    setError('');
+    try {
+      await abandonWorkflow(activePhone);
+      setConflict(false);
+      await handleStart();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to discard the stuck pipeline.');
+    } finally {
+      setDiscarding(false);
+    }
+  };
+
   const active = stepIndex(workflow?.status ?? 'submitted');
 
   return (
@@ -154,8 +177,13 @@ export const WhatsAppFlow: React.FC<{
         }
       />
       {error && (
-        <div className="mb-5">
+        <div className="mb-5 space-y-3">
           <ErrorBanner message={error} />
+          {conflict && (
+            <Button variant="danger" onClick={handleDiscardAndRetry} loading={discarding}>
+              <RotateCcw className="w-4 h-4" /> Discard stuck pipeline & retry
+            </Button>
+          )}
         </div>
       )}
 
@@ -164,7 +192,14 @@ export const WhatsAppFlow: React.FC<{
           <CardHeader title="WhatsApp number & schedule" />
           <div className="p-6 space-y-4">
             <Field label="WhatsApp number" hint="This is where topic previews and approvals arrive.">
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91XXXXXXXXXX" />
+              <Input
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setConflict(false);
+                }}
+                placeholder="+91XXXXXXXXXX"
+              />
             </Field>
             <div className="grid grid-cols-3 gap-4">
               <Field label="Time of day">
@@ -224,7 +259,10 @@ export const WhatsAppFlow: React.FC<{
             <Field label="Client WhatsApp number" hint="The demo's topic previews and approvals arrive on this number.">
               <Input
                 value={demoPhone}
-                onChange={(e) => setDemoPhone(e.target.value)}
+                onChange={(e) => {
+                  setDemoPhone(e.target.value);
+                  setConflict(false);
+                }}
                 placeholder="+91XXXXXXXXXX"
                 disabled={!!workflow && active < 4}
               />
@@ -233,7 +271,10 @@ export const WhatsAppFlow: React.FC<{
           <div className="flex gap-3">
             <Input
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setConflict(false);
+              }}
               placeholder="https://example.com/some-page"
               className="flex-1"
               disabled={!!workflow && active < 4}
