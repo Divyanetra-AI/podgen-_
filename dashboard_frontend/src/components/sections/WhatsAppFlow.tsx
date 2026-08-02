@@ -42,10 +42,11 @@ function stepIndex(status: Workflow['status']): number {
   }
 }
 
-export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange: () => Promise<void> }> = ({
-  profile,
-  onProfileChange,
-}) => {
+export const WhatsAppFlow: React.FC<{
+  profile: BusinessProfile;
+  onProfileChange: () => Promise<void>;
+  isAdmin?: boolean;
+}> = ({ profile, onProfileChange, isAdmin = false }) => {
   const [phone, setPhone] = useState(profile.whatsapp_phone || '');
   const [timezone, setTimezone] = useState(profile.timezone || 'Asia/Kolkata');
   const [hour, setHour] = useState(profile.run_hour_local ?? 8);
@@ -53,6 +54,12 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSaved, setScheduleSaved] = useState(false);
   const [error, setError] = useState('');
+
+  // Admins run one-off demos for whichever client they're presenting to, on
+  // that client's own number — a fresh value every run, never the admin's
+  // own saved schedule number, so it's kept fully separate from `phone`.
+  const [demoPhone, setDemoPhone] = useState('');
+  const activePhone = isAdmin ? demoPhone : phone;
 
   const [url, setUrl] = useState('');
   const [starting, setStarting] = useState(false);
@@ -102,6 +109,10 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
   };
 
   const handleStart = async () => {
+    if (isAdmin && !demoPhone.trim()) {
+      setError("Enter the client's WhatsApp number to demo.");
+      return;
+    }
     if (!url.trim()) {
       setError('Enter a page URL to analyse.');
       return;
@@ -109,7 +120,7 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
     setError('');
     setStarting(true);
     try {
-      const d = await startWorkflow({ url, user_phone: phone });
+      const d = await startWorkflow({ url, user_phone: activePhone });
       const wf = await getWorkflow(d.workflow_id);
       setWorkflow(wf);
       pollWorkflow(d.workflow_id);
@@ -123,7 +134,7 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
   const handleAbandon = async () => {
     if (pollRef.current) window.clearInterval(pollRef.current);
     try {
-      await abandonWorkflow(phone);
+      await abandonWorkflow(activePhone);
     } catch {
       /* ignore */
     }
@@ -134,65 +145,91 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
 
   return (
     <div>
-      <PageHeader title="WhatsApp Flow" sub="How and when NetraSocial reaches you over WhatsApp." />
+      <PageHeader
+        title="WhatsApp Flow"
+        sub={
+          isAdmin
+            ? 'Run a live demo of the pipeline on any client’s own WhatsApp number.'
+            : 'How and when NetraSocial reaches you over WhatsApp.'
+        }
+      />
       {error && (
         <div className="mb-5">
           <ErrorBanner message={error} />
         </div>
       )}
 
-      <Card className="mb-5">
-        <CardHeader title="WhatsApp number & schedule" />
-        <div className="p-6 space-y-4">
-          <Field label="WhatsApp number" hint="This is where topic previews and approvals arrive.">
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91XXXXXXXXXX" />
-          </Field>
-          <div className="grid grid-cols-3 gap-4">
-            <Field label="Time of day">
-              <Select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
-                  </option>
-                ))}
-              </Select>
+      {!isAdmin && (
+        <Card className="mb-5">
+          <CardHeader title="WhatsApp number & schedule" />
+          <div className="p-6 space-y-4">
+            <Field label="WhatsApp number" hint="This is where topic previews and approvals arrive.">
+              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91XXXXXXXXXX" />
             </Field>
-            <Field label="Timezone">
-              <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-                {TIMEZONES.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Weekly anchor day" hint={profile.cadence === 'daily' ? 'Not used on daily cadence' : undefined}>
-              <Select
-                value={weekday}
-                onChange={(e) => setWeekday(Number(e.target.value))}
-                disabled={profile.cadence === 'daily'}
-              >
-                {WEEKDAYS.map((d, i) => (
-                  <option key={d} value={i}>
-                    {d}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            <div className="grid grid-cols-3 gap-4">
+              <Field label="Time of day">
+                <Select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Timezone">
+                <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tz}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Weekly anchor day" hint={profile.cadence === 'daily' ? 'Not used on daily cadence' : undefined}>
+                <Select
+                  value={weekday}
+                  onChange={(e) => setWeekday(Number(e.target.value))}
+                  disabled={profile.cadence === 'daily'}
+                >
+                  {WEEKDAYS.map((d, i) => (
+                    <option key={d} value={i}>
+                      {d}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <div className="flex items-center gap-3">
+              <Badge>{profile.cadence === 'daily' ? 'Daily cadence' : 'Weekly cadence'} (from your plan)</Badge>
+            </div>
+            <Button onClick={saveSchedule} loading={savingSchedule}>
+              {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+              {scheduleSaved ? 'Saved' : 'Save schedule'}
+            </Button>
           </div>
-          <div className="flex items-center gap-3">
-            <Badge>{profile.cadence === 'daily' ? 'Daily cadence' : 'Weekly cadence'} (from your plan)</Badge>
-          </div>
-          <Button onClick={saveSchedule} loading={savingSchedule}>
-            {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-            {scheduleSaved ? 'Saved' : 'Save schedule'}
-          </Button>
-        </div>
-      </Card>
+        </Card>
+      )}
 
       <Card>
-        <CardHeader title="Run the pipeline now" sub="Analyse a URL, select a topic via WhatsApp, and approve the generated blog." />
+        <CardHeader
+          title="Run the pipeline now"
+          sub={
+            isAdmin
+              ? "Enter the client's number, analyse a URL, and the demo runs on their own WhatsApp."
+              : 'Analyse a URL, select a topic via WhatsApp, and approve the generated blog.'
+          }
+        />
         <div className="p-6 space-y-5">
+          {isAdmin && (
+            <Field label="Client WhatsApp number" hint="The demo's topic previews and approvals arrive on this number.">
+              <Input
+                value={demoPhone}
+                onChange={(e) => setDemoPhone(e.target.value)}
+                placeholder="+91XXXXXXXXXX"
+                disabled={!!workflow && active < 4}
+              />
+            </Field>
+          )}
           <div className="flex gap-3">
             <Input
               value={url}
@@ -250,7 +287,7 @@ export const WhatsAppFlow: React.FC<{ profile: BusinessProfile; onProfileChange:
               </div>
               {workflow.topics?.length > 0 && workflow.status === 'waiting_selection' && (
                 <div className="mt-3 text-sm text-slate-500">
-                  Topics were texted to {phone || 'your WhatsApp number'} — reply with a number to pick one.
+                  Topics were texted to {activePhone || (isAdmin ? "the client's number" : 'your WhatsApp number')} — reply with a number to pick one.
                 </div>
               )}
             </div>

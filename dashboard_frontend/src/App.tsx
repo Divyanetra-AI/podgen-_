@@ -120,7 +120,7 @@ export default function App() {
         content = <AdCampaigns profile={profile} />;
         break;
       case 'whatsapp':
-        content = <WhatsAppFlow profile={profile} onProfileChange={refreshProfile} />;
+        content = <WhatsAppFlow profile={profile} onProfileChange={refreshProfile} isAdmin={isAdmin} />;
         break;
       case 'settings':
         content = <Settings profile={profile} onProfileChange={refreshProfile} />;
