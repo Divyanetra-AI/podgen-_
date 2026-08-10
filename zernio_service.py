@@ -167,6 +167,7 @@ def publish_post(
     document_url:       str = "",
     document_title:     str = "",
     image_url:          str = "",
+    cta_type:            str = "",
 ) -> dict:
     """
     Publish post_text to a connected account on the given platform.
@@ -174,7 +175,9 @@ def publish_post(
     organization_urn/document_url/document_title are LinkedIn-specific (company
     page + swipeable carousel attachment). image_url attaches a single image —
     required for Instagram (text-only posts aren't allowed there), optional
-    elsewhere.
+    elsewhere. cta_type is Google Business Profile-specific — one of
+    LEARN_MORE/CALL/BOOK/ORDER_ONLINE/SIGN_UP, the fixed button Google shows
+    on the post; ignored for every other platform.
 
     Returns {"success": True, "post_id": ...} or {"success": False, "error": ...}.
     """
@@ -188,6 +191,8 @@ def publish_post(
         platform_data["organizationUrn"] = organization_urn
     if document_url:
         platform_data["documentTitle"] = document_title or "Read more"
+    if cta_type:
+        platform_data["callToAction"] = {"actionType": cta_type}
     if platform_data:
         platform_entry["platformSpecificData"] = platform_data
 
@@ -226,11 +231,13 @@ def publish_to_linkedin(
     post_text:          str,
     document_url:       str = "",
     document_title:     str = "",
+    image_url:          str = "",
 ) -> dict:
     """Backward-compatible LinkedIn-only wrapper around publish_post()."""
     return publish_post(
         api_key, "linkedin", account_id, post_text,
         organization_urn=organization_urn, document_url=document_url, document_title=document_title,
+        image_url=image_url,
     )
 
 

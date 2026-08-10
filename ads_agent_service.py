@@ -19,13 +19,13 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import google.generativeai as genai
+import openai_text_client as genai
 
 from research_agent import _safe_parse
 
 logger = logging.getLogger("contentai.ads_agent_service")
 
-_GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+_OPENAI_MODEL_DEFAULT = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
 
 _ALLOWED_GOALS = {"awareness", "traffic", "engagement", "conversions"}
 
@@ -45,7 +45,7 @@ def propose_ad_campaign(
     max_daily_budget: float,
     connected_platforms: list,
     api_key: str,
-    gemini_model: str = _GEMINI_MODEL_DEFAULT,
+    gemini_model: str = _OPENAI_MODEL_DEFAULT,
     duration_days: int = 7,
 ) -> Optional[dict]:
     """

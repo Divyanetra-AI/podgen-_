@@ -1,6 +1,6 @@
 """
-Content Generator — single-responsibility module that builds the Gemini prompt
-and parses the structured full-article response.
+Content Generator — single-responsibility module that builds the article
+prompt and parses the structured full-article response.
 
 No imports from main.py, database.py, or any route file.
 """
@@ -39,7 +39,7 @@ def _safe_parse(text: str) -> dict:
             return json.loads(candidate)
         except Exception:
             pass
-        # Gemini's JSON mode still occasionally leaves an unescaped quote or
+        # The model's JSON mode still occasionally leaves an unescaped quote or
         # similar inside a long string value — repair_json tolerates exactly
         # this class of near-valid JSON rather than giving up entirely.
         try:
@@ -64,7 +64,7 @@ def generate_article(
     internal_links: List[dict] | None = None,
 ) -> dict:
     """
-    Call Gemini to produce a fully-structured SEO article.
+    Call the model to produce a fully-structured SEO article.
     Returns a dict with keys:
       seo_title, meta_description, primary_keyword, keywords,
       reading_time, word_count, table_of_contents,
@@ -81,7 +81,7 @@ def generate_article(
     genuinely relevant, not forced into every article.
     """
     kw_str = ", ".join(keywords[:8]) if keywords else "identify the most relevant keywords"
-    print(f"[Content] building Gemini prompt for topic: {topic!r}")
+    print(f"[Content] building prompt for topic: {topic!r}")
 
     angle_line = f"\nContent angle (the hook that makes this topic timely/distinct — build the article around it): {content_angle}" if content_angle else ""
 
@@ -101,8 +101,8 @@ a slug not listed here:
     # article_content is deliberately requested OUTSIDE the JSON object, as
     # raw Markdown after a plain-text delimiter — not as a JSON string value.
     # Long free-text with embedded quotes/apostrophes is exactly what breaks
-    # JSON escaping in practice (reproduced directly: Gemini's own JSON mode
-    # still emits occasional unescaped quotes inside long string fields).
+    # JSON escaping in practice (reproduced directly: the model's own JSON
+    # mode still emits occasional unescaped quotes inside long string fields).
     # Keeping metadata (short fields) as JSON and the article as plain text
     # eliminates that whole failure class rather than hoping escaping works.
     prompt = f"""You are a senior SEO content writer creating a publication-ready article for {website_name}.
@@ -171,7 +171,7 @@ special characters in the article are fine to use naturally — this part is pla
     except Exception as exc:
         logger.warning("generate_article: request failed (%s), retrying", exc)
         raw = model.generate_content(prompt).text
-    print(f"[Content] Gemini response received ({len(raw)} chars)")
+    print(f"[Content] response received ({len(raw)} chars)")
 
     if _ARTICLE_DELIM in raw:
         meta_part, article_part = raw.split(_ARTICLE_DELIM, 1)

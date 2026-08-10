@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, CheckCircle2, Rocket, FileText, RotateCcw } from 'lucide-react';
+import { Trash2, CheckCircle2, Rocket, FileText, RotateCcw, MessageCircle } from 'lucide-react';
 import { Card, PageHeader, Badge, Spinner, EmptyState, ErrorBanner, Button } from '../ui';
 import { listCmsPosts, updateCmsPostStatus, deleteCmsPost } from '../../api';
 import type { CmsCounts, CmsPost } from '../../types';
@@ -75,7 +75,10 @@ export const ContentLibrary: React.FC = () => {
 
   return (
     <div>
-      <PageHeader title="Content Library" sub="Every blog post you've saved, approved, or published." />
+      <PageHeader
+        title="Content Library"
+        sub="Every blog post you've saved from the Blog tab, plus everything generated and approved through WhatsApp Flow."
+      />
 
       <div className="flex gap-2 mb-5">
         {FILTERS.map((f) => (
@@ -107,7 +110,7 @@ export const ContentLibrary: React.FC = () => {
           <EmptyState
             icon={<FileText className="w-8 h-8" />}
             title="Nothing here yet"
-            sub="Posts you save from the Blog tab will show up here."
+            sub="Posts you save from the Blog tab, and blogs approved through WhatsApp Flow, will show up here."
           />
         </Card>
       ) : (
@@ -118,44 +121,51 @@ export const ContentLibrary: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 mb-1.5">
                     <Badge color={statusColor[post.status]}>{post.status}</Badge>
+                    {post.source === 'whatsapp_flow' && (
+                      <Badge color="slate">
+                        <MessageCircle className="w-3 h-3" /> via WhatsApp Flow
+                      </Badge>
+                    )}
                     {post.seo_score > 0 && <Badge>SEO {post.seo_score}/100</Badge>}
                     {post.word_count > 0 && <Badge>{post.word_count} words</Badge>}
                   </div>
                   <div className="font-bold text-slate-900 truncate">{post.title}</div>
                   {post.excerpt && <p className="text-sm text-slate-500 mt-1 line-clamp-2">{post.excerpt}</p>}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {post.status === 'draft' && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => changeStatus(post, 'approved')}
-                      loading={busyId === post.id}
-                    >
-                      <CheckCircle2 className="w-4 h-4" /> Approve
+                {post.source === 'cms' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {post.status === 'draft' && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => changeStatus(post, 'approved')}
+                        loading={busyId === post.id}
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Approve
+                      </Button>
+                    )}
+                    {post.status === 'approved' && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => changeStatus(post, 'published')}
+                        loading={busyId === post.id}
+                      >
+                        <Rocket className="w-4 h-4" /> Publish
+                      </Button>
+                    )}
+                    {post.status === 'published' && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => changeStatus(post, 'approved')}
+                        loading={busyId === post.id}
+                      >
+                        <RotateCcw className="w-4 h-4" /> Unpublish
+                      </Button>
+                    )}
+                    <Button variant="danger" onClick={() => remove(post)} loading={busyId === post.id}>
+                      <Trash2 className="w-4 h-4" />
                     </Button>
-                  )}
-                  {post.status === 'approved' && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => changeStatus(post, 'published')}
-                      loading={busyId === post.id}
-                    >
-                      <Rocket className="w-4 h-4" /> Publish
-                    </Button>
-                  )}
-                  {post.status === 'published' && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => changeStatus(post, 'approved')}
-                      loading={busyId === post.id}
-                    >
-                      <RotateCcw className="w-4 h-4" /> Unpublish
-                    </Button>
-                  )}
-                  <Button variant="danger" onClick={() => remove(post)} loading={busyId === post.id}>
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
+                  </div>
+                )}
               </div>
             </Card>
           ))}

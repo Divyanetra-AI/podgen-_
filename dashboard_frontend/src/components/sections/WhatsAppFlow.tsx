@@ -19,6 +19,16 @@ const TIMEZONES = [
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
+// 'daily' is a legacy value kept for existing profiles created before the
+// 3_days/weekdays cadences existed — still shown correctly, just no longer
+// assigned to new plans.
+const CADENCE_LABELS: Record<string, string> = {
+  weekly: 'Weekly cadence',
+  '3_days': 'Every-3-days cadence',
+  weekdays: 'Weekday cadence',
+  daily: 'Daily cadence',
+};
+
 const STEPS = ['URL Analysed', 'Topics Sent', 'Blog Generated', 'Decision'];
 
 function stepIndex(status: Workflow['status']): number {
@@ -220,11 +230,11 @@ export const WhatsAppFlow: React.FC<{
                   ))}
                 </Select>
               </Field>
-              <Field label="Weekly anchor day" hint={profile.cadence === 'daily' ? 'Not used on daily cadence' : undefined}>
+              <Field label="Weekly anchor day" hint={profile.cadence === 'weekly' ? undefined : 'Not used on this cadence'}>
                 <Select
                   value={weekday}
                   onChange={(e) => setWeekday(Number(e.target.value))}
-                  disabled={profile.cadence === 'daily'}
+                  disabled={profile.cadence !== 'weekly'}
                 >
                   {WEEKDAYS.map((d, i) => (
                     <option key={d} value={i}>
@@ -235,7 +245,7 @@ export const WhatsAppFlow: React.FC<{
               </Field>
             </div>
             <div className="flex items-center gap-3">
-              <Badge>{profile.cadence === 'daily' ? 'Daily cadence' : 'Weekly cadence'} (from your plan)</Badge>
+              <Badge>{CADENCE_LABELS[profile.cadence] ?? 'Weekly cadence'} (from your plan)</Badge>
             </div>
             <Button onClick={saveSchedule} loading={savingSchedule}>
               {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}

@@ -41,6 +41,8 @@ export const Overview: React.FC<{ profile: BusinessProfile; onNavigate: (id: str
         if (zernio.status === 'fulfilled' && zernio.value.connected) connectedAccounts++;
         if (zernio.status === 'fulfilled' && zernio.value.twitter_connected) connectedAccounts++;
         if (zernio.status === 'fulfilled' && zernio.value.instagram_connected) connectedAccounts++;
+        if (zernio.status === 'fulfilled' && zernio.value.googlebusiness_connected) connectedAccounts++;
+        if (zernio.status === 'fulfilled' && zernio.value.facebook_connected) connectedAccounts++;
         if (linkedin.status === 'fulfilled' && linkedin.value.connected) connectedAccounts++;
         setStats({ posts, pendingCampaigns, connectedAccounts });
       }

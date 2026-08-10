@@ -90,7 +90,9 @@ if DB_AVAILABLE:
         token        = Column(String(128), unique=True, nullable=False, index=True)
         username     = Column(String(100), nullable=False)
         website_name = Column(String(255), default="")
-        api_key      = Column(Text, default="")   # user-supplied Gemini key, session-scoped
+        api_key      = Column(Text, default="")   # legacy user-supplied Gemini key — no
+        # longer read by any AI call as of the OpenAI migration (no per-tenant
+        # BYO-key path exists for OpenAI); column kept for now, unused
         is_active    = Column(Boolean, default=True)
         created_at   = Column(
             DateTime(timezone=True),
@@ -316,6 +318,46 @@ def _run_migrations() -> None:
         (
             "add business_profiles.contact_name",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS contact_name VARCHAR(120) DEFAULT ''",
+        ),
+        (
+            "add business_profiles.service_area",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS service_area VARCHAR(160) DEFAULT ''",
+        ),
+        (
+            "add zernio googlebusiness_account_id",
+            "ALTER TABLE zernio_profiles ADD COLUMN IF NOT EXISTS googlebusiness_account_id VARCHAR(64) DEFAULT ''",
+        ),
+        (
+            "add google_business_post",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS google_business_post TEXT DEFAULT ''",
+        ),
+        (
+            "add google_business_cta",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS google_business_cta VARCHAR(20) DEFAULT ''",
+        ),
+        (
+            "add google_business_image_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS google_business_image_url TEXT DEFAULT ''",
+        ),
+        (
+            "add google_business_post_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS google_business_post_id TEXT DEFAULT ''",
+        ),
+        (
+            "add zernio facebook_account_id",
+            "ALTER TABLE zernio_profiles ADD COLUMN IF NOT EXISTS facebook_account_id VARCHAR(64) DEFAULT ''",
+        ),
+        (
+            "add facebook_post",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS facebook_post TEXT DEFAULT ''",
+        ),
+        (
+            "add facebook_image_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS facebook_image_url TEXT DEFAULT ''",
+        ),
+        (
+            "add facebook_post_id",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS facebook_post_id TEXT DEFAULT ''",
         ),
     ]
 

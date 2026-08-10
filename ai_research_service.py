@@ -30,7 +30,7 @@ def suggest_simple_topics(
     api_key: str,
     gemini_model: str = _GEMINI_MODEL_DEFAULT,
     count: int = 10,
-    avoid_titles: Optional[list] = None,
+    avoid_history: Optional[list] = None,
     context: str = "",
     niche_profile: Optional[dict] = None,
     audience_profile: Optional[dict] = None,
@@ -97,11 +97,35 @@ def suggest_simple_topics(
 
     client = ng.Client(api_key=api_key)
 
-    avoid = "\n".join(f"  - {t}" for t in (avoid_titles or [])[:15])
-    avoid_block = (
-        f"\n\nTopics already suggested recently — do NOT repeat these or close variants of them:\n{avoid}"
-        if avoid else ""
-    )
+    # Dedup at the STORY level (based_on), not just the title level. A
+    # title-only avoid list only catches near-identical sentences — "EU AI
+    # Act Transparency Rules" vs "EU AI Act Article 50 Enforcement" read as
+    # unrelated strings even though they're the same underlying regulatory
+    # story reworded two days apart (confirmed happening in production).
+    # based_on is the real story/concept each past title was anchored to, so
+    # telling the model "this STORY was already covered" is a far stronger
+    # signal than "this SENTENCE was already used" — the model can't dodge
+    # it by just rephrasing the same event into a new headline.
+    avoid_history = avoid_history or []
+    seen_stories: list = []
+    for h in avoid_history:
+        story = (h.get("based_on") or "").strip()
+        if story and story not in seen_stories:
+            seen_stories.append(story)
+    seen_titles = [h["title"] for h in avoid_history if h.get("title")]
+
+    avoid_lines = []
+    if seen_stories:
+        avoid_lines.append(
+            "Stories/concepts already covered in recent posts — do NOT select these same "
+            "underlying stories again, even reworded into a new headline, unless something "
+            "materially NEW has happened since:"
+        )
+        avoid_lines += [f"  - {s}" for s in seen_stories[:20]]
+    if seen_titles:
+        avoid_lines.append("Exact titles already used — never repeat these or close paraphrases of them:")
+        avoid_lines += [f"  - {t}" for t in seen_titles[:20]]
+    avoid_block = ("\n\n" + "\n".join(avoid_lines)) if avoid_lines else ""
 
     context = (context or "").strip()
     context_block = (
@@ -195,13 +219,33 @@ For each story, give: the real headline, the exact date, the source publication,
     if audience_profile and audience_profile.get("top_questions"):
         audience_questions_line = f"\nQuestions this audience actually asks: {', '.join(audience_profile['top_questions'])}."
 
+    # Format history — this is the SELECTION step, so it's the one that
+    # actually needs to know which formats were used recently to rotate away
+    # from them. Cross-batch format variety was previously only enforced
+    # WITHIN one day's 5-topic batch (never repeat a format in the same
+    # send) — nothing stopped the same format (e.g. "how-to on security")
+    # from showing up again the very next day under a different headline.
+    recent_types_line = ""
+    if avoid_history:
+        type_counts: dict = {}
+        for h in avoid_history:
+            t = (h.get("topic_type") or "").strip()
+            if t:
+                type_counts[t] = type_counts.get(t, 0) + 1
+        overused = sorted(type_counts, key=type_counts.get, reverse=True)[:3]
+        if overused:
+            recent_types_line = (
+                f"\nFormats used most in recent posts — favor OTHER formats from the list "
+                f"below over these where the pool allows it: {', '.join(overused)}."
+            )
+
     structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:
 {research_text}
-{niche_pillars_line}{audience_questions_line}
+{niche_pillars_line}{audience_questions_line}{recent_types_line}{avoid_block}
 
 Build a genuinely DIVERSE batch of {count} blog topics: exactly {news_count} NEWS-REACTIVE topics, and {other_count} more topics each from a DIFFERENT one of the non-news formats below — never repeat a format within one batch.
 
-NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking 2, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape.
+NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking 2, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape. Skip any story listed above as already covered — if the pool's only strong stories are ones already covered, pick the non-news formats instead rather than rewording an old story into a "new" headline.
 
 Non-news formats — pick {other_count} DIFFERENT ones from this list:
   - EXPLAINER: "What is X, and why does it matter" — a real term/concept/practice a newcomer would need explained. Evergreen.

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Twitter, Instagram, Building2, User, CheckCircle2 } from 'lucide-react';
+import { Twitter, Instagram, Facebook, Building2, User, CheckCircle2, MapPin } from 'lucide-react';
 import { Card, CardHeader, Button, Badge, Select, ErrorBanner, PageHeader } from '../ui';
 import {
   getLinkedInAuthUrl,
@@ -97,7 +97,15 @@ export const ConnectSocials: React.FC = () => {
       .catch(() => setLi({ connected: false }));
     getZernioStatus()
       .then(setZernio)
-      .catch(() => setZernio({ connected: false, twitter_connected: false, instagram_connected: false }));
+      .catch(() =>
+        setZernio({
+          connected: false,
+          twitter_connected: false,
+          instagram_connected: false,
+          googlebusiness_connected: false,
+          facebook_connected: false,
+        })
+      );
   };
 
   useEffect(loadAll, []);
@@ -126,7 +134,7 @@ export const ConnectSocials: React.FC = () => {
       openOAuthPopup(url, 'ZERNIO_LINKEDIN_CONNECTED', loadAll, setError);
     });
 
-  const connectPlatform = (platform: 'twitter' | 'instagram') =>
+  const connectPlatform = (platform: 'twitter' | 'instagram' | 'googlebusiness' | 'facebook') =>
     withBusy(`zernio-${platform}`, async () => {
       const { url } = await connectZernioPlatform(platform);
       openOAuthPopup(url, 'ZERNIO_LINKEDIN_CONNECTED', loadAll, setError);
@@ -158,7 +166,7 @@ export const ConnectSocials: React.FC = () => {
           <PlatformRow
             icon={<Building2 className="w-5 h-5 text-slate-500" />}
             title="Company page"
-            sub="Post as your organization — also unlocks carousel posts."
+            sub="Post as your organization."
             connected={!!zernio?.connected}
             connectedLabel={
               zernio?.connected && zernio.posting_as === 'organization'
@@ -218,6 +226,24 @@ export const ConnectSocials: React.FC = () => {
             onConnect={() => connectPlatform('instagram')}
             onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
             busy={busy === 'zernio-instagram'}
+          />
+          <PlatformRow
+            icon={<MapPin className="w-5 h-5 text-slate-500" />}
+            title="Google Business Profile"
+            sub="Show up fresh on Google Search & Maps — a locally-grounded post every run, so your listing never goes stale."
+            connected={!!zernio?.googlebusiness_connected}
+            onConnect={() => connectPlatform('googlebusiness')}
+            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
+            busy={busy === 'zernio-googlebusiness'}
+          />
+          <PlatformRow
+            icon={<Facebook className="w-5 h-5 text-slate-500" />}
+            title="Facebook"
+            sub="Publish a dedicated feed graphic + caption to your Page after approval."
+            connected={!!zernio?.facebook_connected}
+            onConnect={() => connectPlatform('facebook')}
+            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
+            busy={busy === 'zernio-facebook'}
           />
         </div>
       </Card>

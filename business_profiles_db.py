@@ -19,7 +19,7 @@ from database import DB_AVAILABLE, get_db
 
 logger = logging.getLogger("contentai.business_profiles_db")
 
-PLAN_CADENCE = {"starter": "weekly", "growth": "daily", "pro": "daily"}
+PLAN_CADENCE = {"starter": "weekly", "growth": "3_days", "pro": "weekdays"}
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
@@ -38,13 +38,14 @@ if DB_AVAILABLE:
         business_name       = Column(String(255), default="")
         public_slug         = Column(String(80), unique=True, index=True, nullable=True)  # public content-API path segment, immutable once assigned
         niche_summary       = Column(Text, default="")        # synthesized, used as prompt context
+        service_area        = Column(String(160), default="")  # e.g. "Koramangala, Bengaluru" — grounds Google Business Profile posts locally
         niche_json          = Column(JSONB, default=dict)      # raw NicheAnalyzerAgent output
         audience_json       = Column(JSONB, default=dict)      # raw AudienceProfilerAgent output
         onboarding_mode     = Column(String(20), default="")   # "scraped" | "manual"
         whatsapp_phone      = Column(String(30), default="")   # +NNNNNNNNNN
         plan                = Column(String(20), default="")   # "starter" | "growth" | "pro"
         approval_status     = Column(String(20), default="pending")  # "pending" | "approved" | "rejected" — admin-reviewed before onboarding unlocks
-        cadence             = Column(String(10), default="")   # "weekly" | "daily"
+        cadence             = Column(String(10), default="")   # "weekly" | "3_days" | "weekdays" | "daily" (legacy value, still honored)
         timezone            = Column(String(50), default="Asia/Kolkata")
         run_hour_local      = Column(Integer, default=8)
         anchor_weekday      = Column(Integer, default=0)       # 0=Monday, keeps weekly cadence on the same day
@@ -72,6 +73,7 @@ def _bp_to_dict(rec) -> dict:
         "business_name":       rec.business_name or "",
         "public_slug":         rec.public_slug or "",
         "niche_summary":       rec.niche_summary or "",
+        "service_area":        rec.service_area or "",
         "niche_json":          rec.niche_json or {},
         "audience_json":       rec.audience_json or {},
         "onboarding_mode":     rec.onboarding_mode or "",
@@ -145,7 +147,7 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                     BusinessProfile.next_run_at <= now_utc,
                     # A run with no number to text is guaranteed to fail at the
                     # Twilio send, but only *after* scraping the site and paying
-                    # for a round of Gemini topic generation — and it leaves an
+                    # for a round of AI topic generation — and it leaves an
                     # errored workflow row behind every single day. Rows can
                     # legitimately reach onboarding_complete without a usable
                     # phone (the primary-client backfill in main.py, or an

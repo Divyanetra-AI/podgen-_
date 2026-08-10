@@ -6,8 +6,8 @@ import type { BusinessProfile } from '../../types';
 
 const PLANS: Array<{ id: 'starter' | 'growth' | 'pro'; label: string; sub: string }> = [
   { id: 'starter', label: 'Starter', sub: 'Weekly cadence' },
-  { id: 'growth', label: 'Growth', sub: 'Daily cadence' },
-  { id: 'pro', label: 'Pro', sub: 'Daily cadence' },
+  { id: 'growth', label: 'Growth', sub: 'Every-3-days cadence' },
+  { id: 'pro', label: 'Pro', sub: 'Weekday cadence' },
 ];
 
 export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () => Promise<void> }> = ({
@@ -18,6 +18,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
   const [businessName, setBusinessName] = useState(profile.business_name || '');
   const [websiteUrl, setWebsiteUrl] = useState(profile.website_url || '');
   const [niche, setNiche] = useState(profile.niche_summary || '');
+  const [serviceArea, setServiceArea] = useState(profile.service_area || '');
   const [apiKey, setApiKey] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -36,6 +37,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
         business_name: businessName,
         website_url: websiteUrl,
         niche_summary: niche,
+        service_area: serviceArea,
       });
       await onProfileChange();
       setProfileSaved(true);
@@ -100,6 +102,16 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
           </Field>
           <Field label="Niche / positioning summary">
             <Textarea rows={3} value={niche} onChange={(e) => setNiche(e.target.value)} />
+          </Field>
+          <Field
+            label="Service area"
+            hint="Neighborhood, city, or region you serve — grounds your Google Business Profile posts for local search."
+          >
+            <Input
+              value={serviceArea}
+              onChange={(e) => setServiceArea(e.target.value)}
+              placeholder="e.g. Koramangala, Bengaluru"
+            />
           </Field>
           <Button onClick={saveProfile} loading={savingProfile}>
             {profileSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}

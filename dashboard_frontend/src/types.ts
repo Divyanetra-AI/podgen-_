@@ -5,6 +5,7 @@ export interface BusinessProfile {
   business_name: string;
   public_slug: string;
   niche_summary: string;
+  service_area: string;
   niche_json: Record<string, unknown>;
   audience_json: Record<string, unknown>;
   onboarding_mode: string;
@@ -82,6 +83,7 @@ export interface CmsPost {
   published_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+  source: 'cms' | 'whatsapp_flow';
 }
 
 export interface CmsCounts {
@@ -99,13 +101,21 @@ export interface LinkedInStatus {
 }
 
 export type ZernioStatus =
-  | { connected: false; twitter_connected: boolean; instagram_connected: boolean }
+  | {
+      connected: false;
+      twitter_connected: boolean;
+      instagram_connected: boolean;
+      googlebusiness_connected: boolean;
+      facebook_connected: boolean;
+    }
   | {
       connected: true;
       posting_as: 'organization';
       organization_name: string;
       twitter_connected: boolean;
       instagram_connected: boolean;
+      googlebusiness_connected: boolean;
+      facebook_connected: boolean;
     }
   | {
       connected: true;
@@ -115,6 +125,8 @@ export type ZernioStatus =
       organizations: Array<Record<string, any>>;
       twitter_connected: boolean;
       instagram_connected: boolean;
+      googlebusiness_connected: boolean;
+      facebook_connected: boolean;
     };
 
 export interface AdAccount {

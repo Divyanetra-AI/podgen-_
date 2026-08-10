@@ -58,21 +58,42 @@ logger = logging.getLogger("contentai.zernio_routes")
 _API_KEY      = os.getenv("ZERNIO_API_KEY", "")
 _REDIRECT_URI = os.getenv("ZERNIO_REDIRECT_URI", "http://localhost:8000/api/zernio/callback")
 
-_CALLBACK_HTML = """<!DOCTYPE html>
+def _callback_html(success: bool, message: str = "") -> str:
+    """
+    Popup-closer page. Must always reflect the REAL outcome — Zernio's own
+    redirect tells us via ?error=... when the platform-side OAuth actually
+    failed (e.g. Google Business Profile rejecting for missing permissions
+    or no locations on the account), and this used to always render the same
+    "Connected" success page regardless, silently swallowing that error. The
+    popup would close looking successful while nothing was actually
+    persisted, and the frontend's onSuccess fired because the postMessage
+    never carried success:false to trigger onFail.
+
+    message is untrusted (echoed from a redirect query param), so it's
+    passed through json.dumps rather than interpolated directly into the
+    <script> body — that's what keeps a crafted error_message from breaking
+    out of the JS string literal.
+    """
+    import json as _json
+    icon  = "🔗" if success else "⚠️"
+    text  = "Connected — you can close this window." if success else (message or "Connection failed.")
+    title = "Connected — ContentAI" if success else "Connection Failed — ContentAI"
+    payload = _json.dumps({"type": "ZERNIO_LINKEDIN_CONNECTED", "success": success, "message": message})
+    return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<title>LinkedIn Connected — ContentAI</title>
+<title>{title}</title>
 <style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#060a0a;color:#f8fafc;
-       display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-  .card{text-align:center}
-  .icon{font-size:52px;margin-bottom:12px}
+  body{{font-family:system-ui,-apple-system,sans-serif;background:#060a0a;color:#f8fafc;
+       display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box}}
+  .card{{text-align:center;max-width:420px}}
+  .icon{{font-size:52px;margin-bottom:12px}}
 </style></head>
-<body><div class="card"><div class="icon">🔗</div><div>Connected — you can close this window.</div></div>
+<body><div class="card"><div class="icon">{icon}</div><div>{text}</div></div>
 <script>
-  try { if (window.opener && !window.opener.closed) {
-    window.opener.postMessage({type:"ZERNIO_LINKEDIN_CONNECTED"}, "*");
-  } } catch (e) {}
-  setTimeout(() => window.close(), 1200);
+  try {{ if (window.opener && !window.opener.closed) {{
+    window.opener.postMessage({payload}, "*");
+  }} }} catch (e) {{}}
+  setTimeout(() => window.close(), {"1200" if success else "4000"});
 </script>
 </body></html>"""
 
@@ -83,7 +104,7 @@ class SelectOrgRequest(BaseModel):
 
 
 class ConnectPlatformRequest(BaseModel):
-    platform: str  # "twitter" | "instagram"
+    platform: str  # "twitter" | "instagram" | "googlebusiness" | "facebook"
 
 
 class PublishRequest(BaseModel):
@@ -100,12 +121,15 @@ def _require_config() -> None:
 
 def _check_extra_platforms(clerk_user_id: str, profile: dict) -> dict:
     """
-    Lazily detect newly-connected Twitter/Instagram accounts (same pattern as
-    the LinkedIn account_id check above) and persist them once found.
+    Lazily detect newly-connected Twitter/Instagram/Google Business/Facebook
+    accounts (same pattern as the LinkedIn account_id check above) and
+    persist them once found.
     """
     result = {
-        "twitter_connected":   bool(profile.get("twitter_account_id")),
-        "instagram_connected": bool(profile.get("instagram_account_id")),
+        "twitter_connected":        bool(profile.get("twitter_account_id")),
+        "instagram_connected":      bool(profile.get("instagram_account_id")),
+        "googlebusiness_connected": bool(profile.get("googlebusiness_account_id")),
+        "facebook_connected":       bool(profile.get("facebook_account_id")),
     }
     if not _API_KEY:
         return result
@@ -121,6 +145,18 @@ def _check_extra_platforms(clerk_user_id: str, profile: dict) -> dict:
         if accounts:
             db_upsert_zernio_profile(clerk_user_id, instagram_account_id=accounts[0]["account_id"])
             result["instagram_connected"] = True
+
+    if not result["googlebusiness_connected"]:
+        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "googlebusiness")
+        if accounts:
+            db_upsert_zernio_profile(clerk_user_id, googlebusiness_account_id=accounts[0]["account_id"])
+            result["googlebusiness_connected"] = True
+
+    if not result["facebook_connected"]:
+        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "facebook")
+        if accounts:
+            db_upsert_zernio_profile(clerk_user_id, facebook_account_id=accounts[0]["account_id"])
+            result["facebook_connected"] = True
 
     return result
 
@@ -171,13 +207,17 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def zernio_connect_platform(req: ConnectPlatformRequest, session: dict = Depends(verify_session)):
         """
         Get-or-create this user's Zernio profile and return a connect URL for
-        an additional platform (Twitter or Instagram) — optional add-ons on
-        top of the required LinkedIn connection.
+        an additional platform (Twitter, Instagram, Google Business Profile,
+        or Facebook) — optional add-ons on top of the required LinkedIn
+        connection.
         """
         _require_config()
         platform = req.platform.lower().strip()
-        if platform not in ("twitter", "instagram"):
-            raise HTTPException(status_code=400, detail="platform must be 'twitter' or 'instagram'.")
+        if platform not in ("twitter", "instagram", "googlebusiness", "facebook"):
+            raise HTTPException(
+                status_code=400,
+                detail="platform must be 'twitter', 'instagram', 'googlebusiness', or 'facebook'.",
+            )
 
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
@@ -206,6 +246,7 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def zernio_callback(
         connected: str = "", profileId: str = "", accountId: str = "",
         adAccountId: str = "", adAccountName: str = "",
+        error: str = "", error_message: str = "", platform: str = "",
     ):
         """
         Popup-closer page. For twitter/instagram, Zernio hands back the
@@ -220,8 +261,19 @@ def create_router(verify_session: Callable) -> APIRouter:
         handled the same way, writing into ad_accounts_db instead — a
         separate table since a client can have many ad platforms connected,
         unlike the one-row-per-client zernio_profiles shape.
+
+        On failure (e.g. Google Business Profile rejecting for missing
+        permissions or no locations on the account), Zernio redirects here
+        with ?error=...&error_message=...&platform=... instead of
+        ?connected=... — this must render as a failure, not the same
+        "Connected" page, or the popup misreports success while nothing was
+        actually persisted.
         """
-        if connected in ("twitter", "instagram") and profileId and accountId:
+        if error:
+            logger.warning("Zernio callback error — platform=%s error=%s: %s", platform, error, error_message)
+            return HTMLResponse(_callback_html(False, error_message or f"Connection failed ({error})."))
+
+        if connected in ("twitter", "instagram", "googlebusiness", "facebook") and profileId and accountId:
             clerk_user_id = db_get_clerk_user_id_by_zernio_profile_id(profileId)
             if clerk_user_id:
                 db_upsert_zernio_profile(clerk_user_id, **{f"{connected}_account_id": accountId})
@@ -237,7 +289,7 @@ def create_router(verify_session: Callable) -> APIRouter:
                     ad_account_name=adAccountName,
                 )
                 logger.info("Zernio callback persisted %s ad account — user %s", connected, clerk_user_id[:14])
-        return HTMLResponse(_CALLBACK_HTML)
+        return HTMLResponse(_callback_html(True))
 
     @router.get("/api/zernio/status")
     async def zernio_status(session: dict = Depends(verify_session)):
@@ -251,7 +303,11 @@ def create_router(verify_session: Callable) -> APIRouter:
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         profile = db_get_zernio_profile(clerk_user_id)
         if not profile:
-            return {"connected": False, "twitter_connected": False, "instagram_connected": False}
+            return {
+                "connected": False, "twitter_connected": False,
+                "instagram_connected": False, "googlebusiness_connected": False,
+                "facebook_connected": False,
+            }
 
         extra = _check_extra_platforms(clerk_user_id, profile)
 

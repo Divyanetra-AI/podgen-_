@@ -42,9 +42,10 @@ def create_router(verify_session: Callable) -> APIRouter:
     ):
         clerk_user_id = session.get("sub", "")
 
-        api_key = (req.api_key or "").strip()
-        if not api_key:
-            api_key = os.getenv("GEMINI_API_KEY", "")
+        # Blog generation runs on the platform's own Gemini key only — the
+        # req.api_key per-tenant override was dropped during the OpenAI
+        # migration elsewhere and not restored here.
+        api_key = os.getenv("GEMINI_API_KEY", "")
         if not api_key:
             raise HTTPException(status_code=400, detail="An AI API key is required.")
 

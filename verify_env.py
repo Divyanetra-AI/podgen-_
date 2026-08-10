@@ -67,7 +67,7 @@ def check_gemini() -> None:
     key = os.getenv("GEMINI_API_KEY", "")
     model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
     if not key:
-        return record("GEMINI_API_KEY", False, "not set — all generation will fail")
+        return record("GEMINI_API_KEY", False, "not set — topics/blog/podcast generation will fail")
     try:
         import google.generativeai as genai
 
@@ -82,6 +82,29 @@ def check_gemini() -> None:
         )
     except Exception as exc:
         record("GEMINI_API_KEY", False, f"{type(exc).__name__}: {str(exc)[:110]}")
+
+
+def check_openai() -> None:
+    key = os.getenv("OPENAI_API_KEY", "")
+    model = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
+    if not key:
+        return record("OPENAI_API_KEY", False, "not set — posts/ads/image generation will fail")
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=key)
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "Reply with exactly one word: OK"}],
+        )
+        ok = bool(resp.choices[0].message.content)
+        record(
+            "OPENAI_API_KEY",
+            ok,
+            f"{fingerprint(key)} — model '{model}' responded" if ok else f"model '{model}' returned no content",
+        )
+    except Exception as exc:
+        record("OPENAI_API_KEY", False, f"{type(exc).__name__}: {str(exc)[:110]}")
 
 
 def check_clerk() -> None:
@@ -229,6 +252,7 @@ def main() -> int:
     print("\nVerifying .env against live services (read-only)\n" + "─" * 72)
     check_database()
     check_gemini()
+    check_openai()
     check_clerk()
     check_twilio()
     check_zernio()

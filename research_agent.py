@@ -1,5 +1,5 @@
 """
-AI Research Agents — each agent is a single-responsibility Gemini call that
+AI Research Agents — each agent is a single-responsibility model call that
 simulates autonomous research behaviour.
 
 Isolated module: no imports from main.py, database.py, or topic_routes.py.

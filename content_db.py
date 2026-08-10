@@ -37,7 +37,7 @@ if DB_AVAILABLE:
         meta_description = Column(Text, default="")
         keywords         = Column(JSONB, default=list)
         article_content  = Column(Text, default="")
-        article_json     = Column(JSONB, default=dict)   # full Gemini response
+        article_json     = Column(JSONB, default=dict)   # full model response
         word_count       = Column(Integer, default=0)
         created_at       = Column(
             DateTime(timezone=True),

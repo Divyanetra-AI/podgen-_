@@ -73,8 +73,11 @@ if DB_AVAILABLE:
         clerk_user_id  = Column(Text, default="")   # who started this pipeline run
         linkedin_post  = Column(Text, default="")   # LinkedIn-adapted post text for this blog
         linkedin_urn   = Column(Text, default="")   # post id/urn once published via Zernio
-        linkedin_carousel_url   = Column(Text, default="")  # uploaded carousel PDF URL
-        linkedin_carousel_title = Column(Text, default="")  # LinkedIn document title
+        # Legacy — carousel posts were replaced by a single shared hero image
+        # (see linkedin_post's image_url at publish time); no longer written,
+        # kept only so old rows still read back cleanly.
+        linkedin_carousel_url   = Column(Text, default="")
+        linkedin_carousel_title = Column(Text, default="")
         podcast_script             = Column(Text, default="")        # JSON-serialised episode script
         podcast_audio_path         = Column(Text, default="")        # temp public URL (Zernio-hosted)
         podcast_audio_mime         = Column(Text, default="")
@@ -87,6 +90,13 @@ if DB_AVAILABLE:
         twitter_post               = Column(Text, default="")        # single tweet text
         instagram_post             = Column(Text, default="")        # Instagram caption text
         instagram_image_url        = Column(Text, default="")        # dedicated square post graphic (Zernio-hosted), not the blog cover
+        google_business_post       = Column(Text, default="")        # GBP "What's New" post text
+        google_business_cta        = Column(String(20), default="")  # LEARN_MORE|CALL|BOOK|ORDER_ONLINE|SIGN_UP
+        google_business_image_url  = Column(Text, default="")        # dedicated 4:3 photo-style graphic (Zernio-hosted)
+        google_business_post_id    = Column(Text, default="")        # post id once published via Zernio
+        facebook_post               = Column(Text, default="")        # Facebook feed post text
+        facebook_image_url          = Column(Text, default="")        # dedicated headline-baked graphic (Zernio-hosted)
+        facebook_post_id            = Column(Text, default="")        # post id once published via Zernio
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -130,6 +140,13 @@ def _wf_to_dict(rec) -> dict:
         "twitter_post":                rec.twitter_post               or "",
         "instagram_post":              rec.instagram_post             or "",
         "instagram_image_url":         rec.instagram_image_url        or "",
+        "google_business_post":        rec.google_business_post       or "",
+        "google_business_cta":         rec.google_business_cta        or "",
+        "google_business_image_url":   rec.google_business_image_url  or "",
+        "google_business_post_id":     rec.google_business_post_id    or "",
+        "facebook_post":               rec.facebook_post              or "",
+        "facebook_image_url":          rec.facebook_image_url         or "",
+        "facebook_post_id":            rec.facebook_post_id           or "",
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -334,19 +351,11 @@ def wf_expire_stale() -> int:
         return 0
 
 
-def wf_get_recent_topic_titles(clerk_user_id: str, limit: int = 5) -> list:
+def wf_list_by_clerk_user(clerk_user_id: str, limit: int = 200) -> list:
     """
-    Return flattened topic titles suggested across this CLIENT's last `limit`
-    workflow runs (most recent first) — used by the Topic Research Agent to
-    avoid repeating the same angles run over run.
-
-    Scoped by clerk_user_id, not phone number: a phone number is not a
-    reliable proxy for "which client" — the WA Pipeline's optional "send to a
-    different WhatsApp number" override means one real phone can legitimately
-    receive workflows for multiple different clients. Scoping this by phone
-    previously let one client's recent topics leak into another entirely
-    unrelated client's "avoid repeating" list, which measurably biased Gemini
-    toward blending both businesses' topics together in its output.
+    Return every workflow (any status) started by this Clerk user, most
+    recent first — used to fold WhatsApp Flow's generated blogs into the
+    Content Library view alongside manually-saved cms_posts rows.
     """
     if not DB_AVAILABLE or not clerk_user_id:
         return []
@@ -361,14 +370,61 @@ def wf_get_recent_topic_titles(clerk_user_id: str, limit: int = 5) -> list:
                 .limit(limit)
                 .all()
             )
-            titles = []
+            return [_wf_to_dict(r) for r in recs]
+    except Exception as exc:
+        logger.error("wf_list_by_clerk_user(%s): %s", clerk_user_id, exc)
+        return []
+
+
+def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
+    """
+    Return topic dicts ({title, based_on, topic_type}) suggested across this
+    CLIENT's last `limit` workflow runs (most recent first) — used by the
+    Topic Research Agent to avoid repeating the same angles run over run.
+
+    Carries based_on/topic_type, not just title, deliberately: a title-only
+    avoid list only catches near-identical sentences ("EU AI Act
+    Transparency Rules" vs "EU AI Act Article 50 Enforcement" read as
+    unrelated strings even though they're the same underlying story reworded
+    two days apart — confirmed happening in production). based_on is the
+    real story/concept each title was anchored to, so the avoid-list prompt
+    can say "this STORY was already covered" instead of just "this SENTENCE
+    was already used," which is what the model actually needs to steer away
+    from a still-current news story rather than just rephrasing it.
+
+    Scoped by clerk_user_id, not phone number: a phone number is not a
+    reliable proxy for "which client" — the WA Pipeline's optional "send to a
+    different WhatsApp number" override means one real phone can legitimately
+    receive workflows for multiple different clients. Scoping this by phone
+    previously let one client's recent topics leak into another entirely
+    unrelated client's "avoid repeating" list, which measurably biased the
+    model toward blending both businesses' topics together in its output.
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return []
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(WorkflowModel)
+                .filter(WorkflowModel.clerk_user_id == clerk_user_id)
+                .order_by(WorkflowModel.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            history = []
             for r in recs:
                 for t in (r.topics or []):
                     if isinstance(t, dict) and t.get("title"):
-                        titles.append(t["title"])
-            return titles
+                        history.append({
+                            "title":      t["title"],
+                            "based_on":   t.get("based_on", ""),
+                            "topic_type": t.get("topic_type", ""),
+                        })
+            return history
     except Exception as exc:
-        logger.error("wf_get_recent_topic_titles(%s): %s", clerk_user_id, exc)
+        logger.error("wf_get_recent_topic_history(%s): %s", clerk_user_id, exc)
         return []
 
 

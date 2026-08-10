@@ -60,13 +60,16 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not niche:
             raise HTTPException(status_code=400, detail="website_or_niche is required")
 
-        api_key = req.api_key or session.get("api_key") or _SERVER_KEY
+        # Research pipeline runs on the platform's own Gemini key only — the
+        # req.api_key/session api_key per-tenant override was dropped during
+        # the OpenAI migration elsewhere and not restored here.
+        api_key = _SERVER_KEY
         if not api_key:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     "An AI API key is required. "
-                    "Enter it in Setup or add GEMINI_API_KEY to .env"
+                    "Add GEMINI_API_KEY to .env"
                 ),
             )
 

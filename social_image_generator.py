@@ -2,7 +2,7 @@
 Social Image Generator — generates platform-specific social media images
 using OpenAI's gpt-image-2 model.
 
-Supported platforms: blog, podcast, instagram, linkedin, twitter
+Supported platforms: blog, podcast, instagram, linkedin, twitter, google_business, facebook
 Returns: base64-encoded PNG image data, or None on failure.
 
 Isolated module — no imports from main.py, routes, or DB helpers. api_key here
@@ -15,14 +15,53 @@ while every other AI call in the app stays on Gemini.
 from __future__ import annotations
 
 import logging
+import random
 from typing import Optional
 
 logger = logging.getLogger("contentai.social_image_generator")
 
+# Platforms whose image bakes in a headline + one supporting graphic element
+# (as opposed to blog/podcast's text-free backgrounds or google_business's
+# photorealistic style) — these are the ones that visually converged on the
+# same look run after run (e.g. always a cracking-shield-and-falling-arrow
+# graphic on a purple/pink gradient) once the prompt only vaguely suggested
+# "one striking element" and gave the same two gradient examples every time.
+# Picking a concrete motif + palette here in code, rather than leaving it to
+# the model's own judgment inside a loosely-worded prompt, is what actually
+# forces variety — same fix shape as the topic-generator's format rotation.
+_VISUAL_MOTIFS = [
+    "one bold abstract geometric shape (a fractured circle, an ascending bar cluster, a sharp diagonal split) rendered as flat graphic vector art, not a literal illustration",
+    "a single dramatic data/metric visualization (a jagged line breaking through a threshold, a gauge needle pinned at the extreme, one bar breaking out of a chart frame) rendered as bold flat graphic art, not a realistic dashboard screenshot",
+    "a striking typographic treatment where one key word or number from the headline is rendered dramatically larger and bolder than the rest, doing the visual work instead of a separate icon",
+    "one symbolic object rendered as bold flat vector art (a single gear, a compass needle, a key, an hourglass — whichever fits the message) with no second competing element",
+    "a dynamic diagonal color-block split across the canvas with the headline sitting across the seam — the composition itself carries the drama, no separate icon needed",
+    "a minimal isometric object (a single cube, a stack of layers, an arrow suspended in space) rendered in flat bold colors floating against the background — not a busy 3D scene",
+    "a bold outlined line-art icon (single continuous stroke style) of one concrete object tied to the headline, oversized and off-center",
+]
+
+_ENERGETIC_PALETTES = [
+    "deep purple-to-hot-pink gradient",
+    "electric blue-to-teal gradient",
+    "burnt orange-to-deep red gradient",
+    "emerald green-to-black gradient",
+    "indigo-to-cyan gradient",
+    "amber-to-magenta gradient",
+    "near-black with a single neon-yellow accent",
+]
+
+_WARM_PALETTES = [
+    "warm coral-to-gold gradient",
+    "soft terracotta-to-cream gradient",
+    "muted sage green-to-ivory gradient",
+    "dusty rose-to-warm beige gradient",
+    "honey amber-to-soft brown gradient",
+    "warm sky blue-to-sand gradient",
+]
+
 # ── Model & platform specs ────────────────────────────────────────────────────
 
 _IMAGE_MODEL = "gpt-image-2"
-_QUALITY     = "high"
+_QUALITY     = "medium"
 
 _PLATFORM_SPECS: dict[str, dict] = {
     "blog": {
@@ -74,18 +113,15 @@ _PLATFORM_SPECS: dict[str, dict] = {
             "header, this image IS the final post — there is no separate text overlay\n"
             "rendered on top later, so the image itself must carry the hook.\n"
             "Specifications:\n"
-            "  • Vibrant, high-contrast gradient background (bold color pairing — e.g. deep\n"
-            "    purple-to-hot-pink, electric blue-to-teal, or similar energetic combination)\n"
-            "    — never a dull or generic dark-tech gradient\n"
+            "  • {palette} background — never a dull or generic dark-tech gradient\n"
             "  • A SHORT, punchy headline (max ~8 words) baked directly into the image in\n"
             "    huge, bold, ultra-readable sans-serif type — this is the single most\n"
             "    important element, it must be legible at thumbnail size in a feed\n"
             "  • The headline must distill the ACTUAL hook/insight from the content below —\n"
             "    not a generic restatement of the topic. Pull out the single most surprising\n"
             "    or concrete claim, question, or stat and feature that.\n"
-            "  • One striking abstract graphic element that reinforces the message (a bold\n"
-            "    icon, a dramatic shape, a stylized chart/number) — no vague stock-photo-style\n"
-            "    circuit boards, generic AI brain icons, or literal illustrations\n"
+            "  • Supporting visual: {motif}. No vague stock-photo-style circuit boards,\n"
+            "    generic AI brain icons, or literal illustrations.\n"
             "  • Small brand watermark, bottom corner\n"
             "  • Feel: like a real high-performing marketing/growth Instagram post — bold,\n"
             "    opinionated, impossible to scroll past — not a corporate stock graphic\n"
@@ -136,6 +172,57 @@ _PLATFORM_SPECS: dict[str, dict] = {
             "    nothing may touch or clip the border"
         ),
     },
+    "google_business": {
+        "label":      "Google Business Profile Post",
+        "size":       "1200x896",   # ~4:3, closest 16-multiple match to Google's 1200x900 spec
+        "style_prompt": (
+            "Design a photorealistic image for a Google Business Profile post. This image "
+            "appears directly next to the business on Google Search and Maps, right beside real "
+            "customer photos — so unlike a social graphic, it must read as an authentic photo of "
+            "the business's actual work/product/space, NOT as a marketing banner or infographic.\n"
+            "Specifications:\n"
+            "  • Photorealistic style — natural lighting, real depth of field, believable textures\n"
+            "  • Show the tangible output or setting of the business itself: the finished product, "
+            "the workspace/storefront/service in action, materials or tools relevant to the work — "
+            "grounded in the specific topic below, not a generic stock-photo scene\n"
+            "  • ZERO text, words, letters, numbers, logos, or watermarks anywhere in the image — "
+            "the post caption carries the message separately, any baked-in text here would look "
+            "fake or clash with the real caption Google displays beneath it\n"
+            "  • No human faces (avoid uncanny AI-generated people) — feature objects, environments, "
+            "products, or work-in-progress shots instead\n"
+            "  • Warm, inviting, true-to-life color grading — never a synthetic gradient or "
+            "sci-fi/tech-abstract look; this must be mistakable for a real photograph\n"
+            "  • Feel: the kind of photo a genuinely good local business would post themselves — "
+            "clean, well-lit, trustworthy, not staged or artificial-looking"
+        ),
+    },
+    "facebook": {
+        "label":      "Facebook Post",
+        "size":       "1536x800",   # ~1.92:1, closest 16-multiple match to Facebook's classic 1200x630 feed/link image
+        "style_prompt": (
+            "Design a warm, scroll-stopping Facebook feed post graphic. Like Instagram, this "
+            "image IS the final post — there is no separate overlay rendered on top later, so "
+            "the image itself must carry the hook.\n"
+            "Specifications:\n"
+            "  • {palette} — never a cold sci-fi/tech gradient; Facebook's audience skews "
+            "toward a friendlier, more community feel than LinkedIn or Twitter\n"
+            "  • A SHORT, punchy headline (max ~8 words) baked directly into the image in "
+            "large, bold, ultra-readable sans-serif type — the single most important element, "
+            "legible at feed thumbnail size\n"
+            "  • The headline must distill the ACTUAL hook/insight from the content below — "
+            "not a generic restatement of the topic\n"
+            "  • Supporting visual: {motif}, rendered in a warm/friendly style. No cold "
+            "corporate stock photography, no generic circuit-board or AI-brain imagery.\n"
+            "  • Small brand watermark, bottom corner\n"
+            "  • Feel: like a real, well-loved local-brand or community-page post — approachable "
+            "and inviting, not a corporate ad unit\n"
+            "  • Do NOT include human faces or realistic photography\n"
+            "  • CRITICAL: every word you render must be spelled correctly — re-check each "
+            "word before finalizing\n"
+            "  • Keep every piece of text at least 5% of the canvas away from every edge — "
+            "nothing may touch or clip the border"
+        ),
+    },
 }
 
 
@@ -147,9 +234,15 @@ def generate_social_image(
     topic:        str,
     post_text:    str = "",
     website_name: str = "",
+    quality:      str = "",
 ) -> "Optional[tuple[str, str]]":
     """
     Generate a platform-specific social media image using OpenAI's gpt-image-2.
+
+    quality overrides the module default (_QUALITY = "medium") for this call
+    only — used for the one shared hero image (blog cover/Instagram/Twitter/
+    LinkedIn all reuse it, so it's worth the extra cost of "high" there,
+    while GBP/Facebook's own dedicated images stay on the cheaper default).
 
     Returns (base64_str, mime_type) on success, or None on any failure.
     Never raises — all errors are caught and logged.
@@ -166,7 +259,7 @@ def generate_social_image(
     print(f"[Social Image] starting — platform: {spec['label']}, topic: {headline!r}")
     logger.info("Social image generation — %s: %s", platform, headline)
 
-    prompt = _build_prompt(spec, headline, snippet, brand)
+    prompt = _build_prompt(spec, headline, snippet, brand, platform=platform.lower())
 
     try:
         from openai import OpenAI
@@ -176,7 +269,7 @@ def generate_social_image(
             model   = _IMAGE_MODEL,
             prompt  = prompt,
             size    = spec["size"],
-            quality = _QUALITY,
+            quality = quality or _QUALITY,
         )
         b64 = response.data[0].b64_json
         if not b64:
@@ -202,15 +295,41 @@ def generate_social_image(
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _build_prompt(spec: dict, headline: str, snippet: str, brand: str) -> str:
+_TEXT_FREE_PLATFORMS = {"blog", "podcast", "google_business"}
+
+
+def _build_prompt(spec: dict, headline: str, snippet: str, brand: str, platform: str = "") -> str:
+    style_prompt = spec["style_prompt"]
+    if platform == "instagram":
+        style_prompt = style_prompt.format(
+            palette=random.choice(_ENERGETIC_PALETTES), motif=random.choice(_VISUAL_MOTIFS),
+        )
+    elif platform == "facebook":
+        style_prompt = style_prompt.format(
+            palette=random.choice(_WARM_PALETTES), motif=random.choice(_VISUAL_MOTIFS),
+        )
+
     parts = [
-        spec["style_prompt"],
+        style_prompt,
         "",
         f"Content to feature on the image:",
         f"  Headline / Topic: {headline}",
     ]
     if snippet:
         parts.append(f"  Key message: {snippet[:200]}")
+
+    if platform in _TEXT_FREE_PLATFORMS:
+        # These specs already mandate zero rendered text (a website title
+        # overlay, or — for google_business — the illusion of a real,
+        # unbranded photo) — the watermark/legibility instructions below are
+        # for the baked-in-text platforms only and would directly contradict
+        # that if included here.
+        parts.append(
+            "Render a complete, publication-ready image with NO text, letters, numbers, "
+            "logos, or watermarks anywhere — confirm the image is fully text-free before finalizing."
+        )
+        return "\n".join(parts)
+
     parts += [
         f"  Brand name (watermark): {brand}",
         "",

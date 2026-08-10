@@ -29,6 +29,7 @@ import threading
 from typing import Callable, Optional
 
 import google.generativeai as genai
+import openai_text_client as oa_client
 import markdown as _markdown
 import requests as _req
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -43,13 +44,12 @@ from ad_campaigns_db import db_create_ad_campaign, db_find_pending_by_phone
 from ads_agent_service import propose_ad_campaign
 from ai_content_service import run_content_generation
 from ai_research_service import generate_domain_insight, suggest_simple_topics
-from carousel_generator import generate_slide_content, render_carousel_pdf
 from database import DB_AVAILABLE
 from media_storage import upload_audio, upload_image as media_upload_image
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
 from published_content_db import db_list_published_content, db_upsert_published_content
-from social_generator import generate_social_post
+from social_generator import generate_google_business_post, generate_social_post
 from social_image_generator import generate_social_image
 from twilio_utils import _normalize_wa
 from web_utils import _clean_brand_name, _normalize_phone, _scrape_url
@@ -59,7 +59,7 @@ from whatsapp_workflow_db import (
     wf_find_active_by_phone,
     wf_get,
     wf_get_recent_by_phone,
-    wf_get_recent_topic_titles,
+    wf_get_recent_topic_history,
     wf_update,
 )
 from zernio_db import db_get_zernio_profile
@@ -76,10 +76,19 @@ _TWILIO_FROM  = os.getenv("TWILIO_WHATSAPP_FROM", "")        # whatsapp:+NNNN
 # ── Zernio config (LinkedIn company-page publishing) ──────────────────────────
 _ZERNIO_API_KEY = os.getenv("ZERNIO_API_KEY", "")
 
-# ── OpenAI config (social image generation — gpt-image-2) ────────────────────
-# Platform-level key, like Zernio/Twilio above — not the per-tenant Gemini key
-# used for text generation below.
+# ── Provider split ─────────────────────────────────────────────────────────
+# Topics, blog, and podcast (script + audio) run on Gemini — faster and, in
+# side-by-side testing, comparable or better quality for those stages, plus
+# topic research needs Gemini's native Search-grounding tool. Social posts,
+# ad copy, and every generated image run on OpenAI — clearly better
+# image/text-rendering quality in the same testing. Neither
+# has a per-tenant BYO-key path (the old session/req api_key override was a
+# Gemini-format key, meaningless against OpenAI, and was dropped everywhere
+# these constants are used).
+_GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+_GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+_OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
 
 
 _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # consent ping (unused — see research_and_send_topics)
@@ -90,11 +99,6 @@ _TWILIO_MESSAGES_URL = (
     f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}/Messages.json"
     if _TWILIO_SID else ""
 )
-
-# ── Gemini config ─────────────────────────────────────────────────────────────
-_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
-_GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
-
 
 # ── Request models ────────────────────────────────────────────────────────────
 class WorkflowStartRequest(BaseModel):
@@ -115,7 +119,7 @@ def _wa_send_free_form(to_plain: str, body: str, media_url: str = "") -> Optiona
     Non-blocking — does not wait for delivery confirmation.
     Requires an active 24h user session (user must have messaged first).
 
-    media_url: optional public URL (e.g. the Zernio-hosted carousel PDF) to
+    media_url: optional public URL (e.g. the Zernio-hosted hero image) to
     attach — Twilio fetches it and delivers it as a WhatsApp media message.
     """
     if not all([_TWILIO_SID, _TWILIO_TOKEN, _TWILIO_FROM, _TWILIO_MESSAGES_URL]):
@@ -267,7 +271,7 @@ def research_and_send_topics(
     NicheAnalyzerAgent/AudienceProfilerAgent), which is fine — topics fall
     back to context-only grounding same as before.
     """
-    eff_key   = api_key or _GEMINI_KEY
+    eff_key   = api_key or _GEMINI_API_KEY
     eff_model = gemini_model or _GEMINI_MODEL
     brand     = website_name or "the website"
 
@@ -280,13 +284,13 @@ def research_and_send_topics(
         audience_profile = profile.get("audience_json") or None
 
     try:
-        avoid_titles = wf_get_recent_topic_titles(clerk_user_id, limit=5)
+        avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
         topics = suggest_simple_topics(
             website_name     = brand,
             api_key          = eff_key,
             gemini_model     = eff_model,
             count            = 5,
-            avoid_titles     = avoid_titles,
+            avoid_history    = avoid_history,
             context          = page_summary,
             niche_profile    = niche_profile,
             audience_profile = audience_profile,
@@ -351,12 +355,12 @@ def generate_and_send_blog(
     topic      = wf["selected_topic"]
     website    = wf["website_name"]
     phone      = wf["user_phone"]
-    eff_key    = api_key or _GEMINI_KEY
+    eff_key    = api_key or _GEMINI_API_KEY
     eff_model  = gemini_model or _GEMINI_MODEL
 
     # Plan-based feature gating is disabled for now — every client gets full
-    # access (podcast + carousel) regardless of plan value.
-    features = {"podcast": True, "carousel": True}
+    # podcast access regardless of plan value.
+    features = {"podcast": True}
 
     # The Topic Research Agent's rich card (primary_keyword, secondary_keywords,
     # content_angle) for the selected topic — looked up by index rather than
@@ -397,7 +401,12 @@ def generate_and_send_blog(
             internal_links = internal_links,
         )
 
-        # Cover image for the blog post — generated once here. Uploaded to
+        # ONE shared hero image for the whole run — bold, headline-baked,
+        # Instagram-style (the "instagram" spec is exactly this: a punchy
+        # headline burned into the image itself, not a text-free background)
+        # generated once at "high" quality and reused for the blog cover,
+        # Instagram, Twitter, and LinkedIn's post image, instead of a
+        # separate generation (and separate cost) per platform. Uploaded to
         # durable object storage first (the same store podcast audio uses;
         # this is what published_content.cover_image_url serves forever, so
         # it needs to still resolve months later). Zernio's presign flow is
@@ -407,8 +416,9 @@ def generate_and_send_blog(
         blog_cover_url = ""
         try:
             img_result = generate_social_image(
-                _OPENAI_API_KEY, "blog", topic,
+                _OPENAI_API_KEY, "instagram", topic,
                 post_text=blog.get("meta_description", ""), website_name=website,
+                quality="high",
             )
             if img_result:
                 b64, mime = img_result
@@ -420,20 +430,24 @@ def generate_and_send_blog(
                         _ZERNIO_API_KEY, cover_bytes, f"{workflow_id}-cover.png", mime,
                     ) or ""
         except Exception as exc:
-            logger.warning("generate_and_send_blog: cover image generation failed: %s", exc)
+            logger.warning("generate_and_send_blog: hero image generation failed: %s", exc)
 
-        # Adapt the blog into a LinkedIn post + carousel now, while Gemini is
-        # already configured — published later on WhatsApp approval (see
-        # main.py webhook). Both are best-effort: a failure here falls back
-        # to a caption-only publish rather than blocking the approval flow.
+        # Adapt the blog into a LinkedIn post now — on OpenAI, unlike the
+        # blog body above which just ran on Gemini. Published later on
+        # WhatsApp approval (see main.py webhook). Best-effort: a failure
+        # here falls back to a caption-only publish rather than blocking the
+        # approval flow.
         linkedin_post          = ""
-        linkedin_carousel_url  = ""
-        linkedin_carousel_title = ""
         twitter_post           = ""
         instagram_post         = ""
+        google_business_post   = ""
+        google_business_cta    = ""
+        google_business_image_url = ""
+        facebook_post          = ""
+        facebook_image_url     = ""
         try:
-            genai.configure(api_key=eff_key)
-            li_model = genai.GenerativeModel(eff_model)
+            oa_client.configure(api_key=_OPENAI_API_KEY)
+            li_model = oa_client.GenerativeModel(_OPENAI_MODEL)
             linkedin_post = generate_social_post(
                 li_model, "linkedin", topic,
                 blog.get("article_content", ""), website,
@@ -457,40 +471,69 @@ def generate_and_send_blog(
         except Exception as exc:
             logger.warning("generate_and_send_blog: Instagram post generation failed: %s", exc)
 
-        # A dedicated square Instagram graphic — NOT the blog cover image.
-        # blog_cover_url is deliberately text-free (it's a background the
-        # website overlays its own title onto); reusing it for Instagram
-        # produced vague, generic-looking posts since Instagram needs the
-        # hook baked directly into the image itself.
-        instagram_image_url = ""
-        if instagram_post:
-            try:
-                ig_result = generate_social_image(
-                    _OPENAI_API_KEY, "instagram", topic,
-                    post_text=instagram_post, website_name=website,
-                )
-                if ig_result and _ZERNIO_API_KEY:
-                    ib64, imime = ig_result
-                    import base64 as _b64
-                    instagram_image_url = upload_media(
-                        _ZERNIO_API_KEY, _b64.b64decode(ib64), f"{workflow_id}-instagram.png", imime,
-                    ) or ""
-            except Exception as exc:
-                logger.warning("generate_and_send_blog: Instagram image generation failed: %s", exc)
+        # Instagram reuses the shared hero image generated above (it was
+        # already built in the Instagram style — headline baked in) rather
+        # than paying for a second, near-identical generation.
+        instagram_image_url = blog_cover_url
 
-        if features["carousel"]:
+        # Facebook — same dedicated-graphic pattern as Instagram (a headline
+        # baked into the image itself, not the text-free blog cover), since
+        # a Facebook feed post is also a standalone unit with no separate
+        # website overlay.
+        try:
+            facebook_post = generate_social_post(
+                li_model, "facebook", topic, blog.get("article_content", ""), website,
+            )
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: Facebook post generation failed: %s", exc)
+
+        if facebook_post:
             try:
-                slides = generate_slide_content(li_model, topic, blog.get("article_content", ""), website)
-                # The client's own brand goes in the slide footer — these
-                # publish to their LinkedIn, so it must be their name there.
-                pdf_bytes = render_carousel_pdf(slides, brand=website)
-                if pdf_bytes and _ZERNIO_API_KEY:
-                    linkedin_carousel_url = upload_media(
-                        _ZERNIO_API_KEY, pdf_bytes, f"{workflow_id}.pdf", "application/pdf",
+                fb_result = generate_social_image(
+                    _OPENAI_API_KEY, "facebook", topic,
+                    post_text=facebook_post, website_name=website,
+                )
+                if fb_result and _ZERNIO_API_KEY:
+                    fbb64, fbmime = fb_result
+                    import base64 as _b64
+                    facebook_image_url = upload_media(
+                        _ZERNIO_API_KEY, _b64.b64decode(fbb64), f"{workflow_id}-facebook.png", fbmime,
                     ) or ""
-                    linkedin_carousel_title = (blog.get("seo_title") or topic)[:200]
             except Exception as exc:
-                logger.warning("generate_and_send_blog: carousel generation failed: %s", exc)
+                logger.warning("generate_and_send_blog: Facebook image generation failed: %s", exc)
+
+        # Google Business Profile post — front-loaded local hook + a
+        # model-chosen CTA, grounded in the client's service_area if they
+        # set one during onboarding/Settings. A dedicated photo-style image
+        # (no baked-in text — see social_image_generator's google_business
+        # spec) rather than reusing the blog cover, since GBP shows the
+        # image directly beside real customer photos on Search/Maps.
+        try:
+            from business_profiles_db import db_get_business_profile
+            biz_profile = db_get_business_profile(wf.get("clerk_user_id", "")) or {}
+            gbp_result = generate_google_business_post(
+                li_model, topic, blog.get("article_content", ""), website,
+                service_area=biz_profile.get("service_area", ""),
+            )
+            google_business_post = gbp_result.get("text", "")
+            google_business_cta  = gbp_result.get("cta_type", "")
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: Google Business post generation failed: %s", exc)
+
+        if google_business_post:
+            try:
+                gbp_img_result = generate_social_image(
+                    _OPENAI_API_KEY, "google_business", topic,
+                    post_text=google_business_post, website_name=website,
+                )
+                if gbp_img_result and _ZERNIO_API_KEY:
+                    gbb64, gbmime = gbp_img_result
+                    import base64 as _b64
+                    google_business_image_url = upload_media(
+                        _ZERNIO_API_KEY, _b64.b64decode(gbb64), f"{workflow_id}-gbp.png", gbmime,
+                    ) or ""
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: Google Business image generation failed: %s", exc)
 
         # Generate a companion podcast episode from the same blog — script,
         # then TTS audio, hosted in shared object storage so its URL doubles
@@ -501,6 +544,11 @@ def generate_and_send_blog(
         podcast_status          = "skipped"
         if features["podcast"]:
             try:
+                # Podcast (script + audio) runs on Gemini, same as blog —
+                # its own model instance since li_model above is OpenAI
+                # (posts only).
+                genai.configure(api_key=eff_key)
+                podcast_model = genai.GenerativeModel(eff_model)
                 script = generate_podcast_script(
                     # 5 minutes, not 10. TTS is billed per second of synthesised
                     # audio (25 tokens/sec), which made it the single largest
@@ -509,7 +557,7 @@ def generate_and_send_blog(
                     # roughly a quarter off the cost of every scheduled run,
                     # and a 5-minute companion episode is the better format for
                     # a daily brief anyway.
-                    li_model, topic, website, duration_minutes=5,
+                    podcast_model, topic, website, duration_minutes=5,
                     blog_content=blog.get("article_content", ""),
                 )
                 audio_result = generate_audio(script_to_speech_text(script), eff_key)
@@ -542,11 +590,14 @@ def generate_and_send_blog(
             blog_json                 = blog,
             blog_cover_url             = blog_cover_url,
             linkedin_post              = linkedin_post,
-            linkedin_carousel_url      = linkedin_carousel_url,
-            linkedin_carousel_title    = linkedin_carousel_title,
             twitter_post               = twitter_post,
             instagram_post             = instagram_post,
             instagram_image_url        = instagram_image_url,
+            google_business_post       = google_business_post,
+            google_business_cta        = google_business_cta,
+            google_business_image_url  = google_business_image_url,
+            facebook_post              = facebook_post,
+            facebook_image_url         = facebook_image_url,
             podcast_script             = podcast_script_json,
             podcast_audio_path         = podcast_audio_url,
             podcast_audio_mime         = podcast_audio_mime,
@@ -570,13 +621,20 @@ def generate_and_send_blog(
         )
         _wa_send_free_form(phone, preview)
 
-        # LinkedIn caption preview — so the reviewer sees exactly what will
-        # be published, not just the blog article itself.
+        # LinkedIn/Twitter caption previews — so the reviewer sees exactly
+        # what will be published, including the shared hero image that goes
+        # out attached to both.
         if linkedin_post:
-            _wa_send_free_form(phone, f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}")
+            _wa_send_free_form(
+                phone, f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}",
+                media_url=blog_cover_url,
+            )
 
         if twitter_post:
-            _wa_send_free_form(phone, f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}")
+            _wa_send_free_form(
+                phone, f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}",
+                media_url=blog_cover_url,
+            )
 
         if instagram_post:
             _wa_send_free_form(
@@ -584,13 +642,18 @@ def generate_and_send_blog(
                 media_url=instagram_image_url,
             )
 
-        # Carousel preview — sent as an actual WhatsApp media message using
-        # the same public Zernio-hosted PDF URL that will be published later.
-        if linkedin_carousel_url:
+        if facebook_post:
+            _wa_send_free_form(
+                phone, f"👍 *Facebook Post Preview*\n\n{facebook_post}",
+                media_url=facebook_image_url,
+            )
+
+        if google_business_post:
+            cta_label = google_business_cta.replace("_", " ").title() if google_business_cta else "Learn More"
             _wa_send_free_form(
                 phone,
-                "📎 Carousel preview attached — open to swipe through the slides.",
-                media_url=linkedin_carousel_url,
+                f"📍 *Google Business Profile Preview* (button: {cta_label})\n\n{google_business_post}",
+                media_url=google_business_image_url,
             )
 
         # Podcast preview — the generated episode audio, sent as a WhatsApp
@@ -650,8 +713,7 @@ def publish_workflow_to_linkedin(workflow_id: str) -> dict:
 
     result = _zernio_publish(
         _ZERNIO_API_KEY, zr_profile["account_id"], zr_profile["organization_urn"], post_text,
-        document_url   = wf.get("linkedin_carousel_url", ""),
-        document_title = wf.get("linkedin_carousel_title", ""),
+        image_url = wf.get("blog_cover_url", ""),
     )
     if result.get("success"):
         wf_update(workflow_id, linkedin_urn=result.get("post_id", ""))
@@ -660,7 +722,8 @@ def publish_workflow_to_linkedin(workflow_id: str) -> dict:
 
 def publish_workflow_to_twitter(workflow_id: str) -> dict:
     """
-    Publish an approved workflow's tweet, if a Twitter account is connected.
+    Publish an approved workflow's tweet plus the shared hero image, if a
+    Twitter account is connected.
     Never raises — returns {"success": bool, "error": str}.
     """
     wf = wf_get(workflow_id)
@@ -679,16 +742,17 @@ def publish_workflow_to_twitter(workflow_id: str) -> dict:
         return {"success": False, "error": "Zernio not configured"}
 
     from zernio_service import publish_post as _zernio_publish_post
-    return _zernio_publish_post(_ZERNIO_API_KEY, "twitter", zr_profile["twitter_account_id"], post_text)
+    return _zernio_publish_post(
+        _ZERNIO_API_KEY, "twitter", zr_profile["twitter_account_id"], post_text,
+        image_url=wf.get("blog_cover_url", ""),
+    )
 
 
 def publish_workflow_to_instagram(workflow_id: str) -> dict:
     """
     Publish an approved workflow's Instagram caption, if an Instagram account
-    is connected. Instagram requires media on every post — uses the dedicated
-    square Instagram graphic (bold headline baked in, designed as a
-    standalone post) generated alongside the caption, falling back to the
-    blog cover image only if that generation failed for some reason.
+    is connected. Instagram requires media on every post — uses the shared
+    hero image generated once for the whole run (see generate_and_send_blog).
     Never raises — returns {"success": bool, "error": str}.
     """
     wf = wf_get(workflow_id)
@@ -714,6 +778,75 @@ def publish_workflow_to_instagram(workflow_id: str) -> dict:
         _ZERNIO_API_KEY, "instagram", zr_profile["instagram_account_id"], post_text,
         image_url=image_url,
     )
+
+
+def publish_workflow_to_google_business(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's Google Business Profile post, if a
+    location is connected. Always attaches the dedicated GBP graphic when one
+    was generated (a photo-style image, not the blog cover — see
+    social_image_generator.py's google_business spec) and carries through the
+    model-chosen CTA button type.
+    Never raises — returns {"success": bool, "error": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    post_text = wf.get("google_business_post", "")
+    if not post_text:
+        return {"success": False, "error": "no Google Business post was generated for this blog"}
+
+    clerk_user_id = wf.get("clerk_user_id", "")
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    if not zr_profile or not zr_profile.get("googlebusiness_account_id"):
+        return {"success": False, "error": "Google Business Profile not connected"}
+    if not _ZERNIO_API_KEY:
+        return {"success": False, "error": "Zernio not configured"}
+
+    from zernio_service import publish_post as _zernio_publish_post
+    result = _zernio_publish_post(
+        _ZERNIO_API_KEY, "googlebusiness", zr_profile["googlebusiness_account_id"], post_text,
+        image_url=wf.get("google_business_image_url", ""),
+        cta_type=wf.get("google_business_cta", "") or "LEARN_MORE",
+    )
+    if result.get("success"):
+        wf_update(workflow_id, google_business_post_id=result.get("post_id", ""))
+    return result
+
+
+def publish_workflow_to_facebook(workflow_id: str) -> dict:
+    """
+    Publish an approved workflow's Facebook post, if a Page is connected.
+    Attaches the dedicated headline-baked Facebook graphic when one was
+    generated, falling back to the blog cover only if that generation failed.
+    Never raises — returns {"success": bool, "error": str}.
+    """
+    wf = wf_get(workflow_id)
+    if not wf:
+        return {"success": False, "error": "workflow not found"}
+
+    post_text = wf.get("facebook_post", "")
+    if not post_text:
+        return {"success": False, "error": "no Facebook post was generated for this blog"}
+
+    clerk_user_id = wf.get("clerk_user_id", "")
+    zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
+    if not zr_profile or not zr_profile.get("facebook_account_id"):
+        return {"success": False, "error": "Facebook Page not connected"}
+    if not _ZERNIO_API_KEY:
+        return {"success": False, "error": "Zernio not configured"}
+
+    image_url = wf.get("facebook_image_url") or wf.get("blog_cover_url", "")
+
+    from zernio_service import publish_post as _zernio_publish_post
+    result = _zernio_publish_post(
+        _ZERNIO_API_KEY, "facebook", zr_profile["facebook_account_id"], post_text,
+        image_url=image_url,
+    )
+    if result.get("success"):
+        wf_update(workflow_id, facebook_post_id=result.get("post_id", ""))
+    return result
 
 
 def _estimate_read_time(text: str) -> str:
@@ -805,6 +938,14 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
     zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
     twitter_result   = publish_workflow_to_twitter(workflow_id)   if zr_profile and zr_profile.get("twitter_account_id")   else None
     instagram_result = publish_workflow_to_instagram(workflow_id) if zr_profile and zr_profile.get("instagram_account_id") else None
+    gbp_result = (
+        publish_workflow_to_google_business(workflow_id)
+        if zr_profile and zr_profile.get("googlebusiness_account_id") else None
+    )
+    facebook_result = (
+        publish_workflow_to_facebook(workflow_id)
+        if zr_profile and zr_profile.get("facebook_account_id") else None
+    )
 
     def _line(label: str, result: dict) -> str:
         return f"{label}: " + ("✅ Published" if result.get("success") else f"❌ {result.get('error', 'failed')}")
@@ -820,6 +961,10 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
         lines.append(_line("🐦 Twitter/X", twitter_result))
     if instagram_result is not None:
         lines.append(_line("📸 Instagram", instagram_result))
+    if gbp_result is not None:
+        lines.append(_line("📍 Google Business", gbp_result))
+    if facebook_result is not None:
+        lines.append(_line("👍 Facebook", facebook_result))
 
     _wa_send_free_form(phone, "\n".join(lines))
 
@@ -845,7 +990,7 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
                     business_name=profile.get("business_name") or wf.get("website_name", ""),
                     max_daily_budget=max_budget,
                     connected_platforms=[a["platform"] for a in ad_accounts],
-                    api_key=_GEMINI_KEY,
+                    api_key=_OPENAI_API_KEY,
                 )
                 if proposal:
                     campaign = db_create_ad_campaign(
@@ -1053,7 +1198,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
         url          = req.url.strip()
         website_name = (req.website_name or session.get("website_name", "")).strip()
-        api_key      = session.get("api_key", "") or _GEMINI_KEY
+        api_key      = _GEMINI_API_KEY
         gemini_model = _GEMINI_MODEL
 
         if not api_key:

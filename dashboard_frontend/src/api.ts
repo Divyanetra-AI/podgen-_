@@ -147,7 +147,7 @@ export const disconnectLinkedIn = () => post<{ success: true }>('/api/linkedin/d
 
 // ── Zernio (company page LinkedIn + Twitter/X + Instagram) ────────────────
 export const connectZernio = () => post<{ url: string }>('/api/zernio/connect');
-export const connectZernioPlatform = (platform: 'twitter' | 'instagram') =>
+export const connectZernioPlatform = (platform: 'twitter' | 'instagram' | 'googlebusiness' | 'facebook') =>
   post<{ url: string }>('/api/zernio/connect-platform', { platform });
 export const getZernioStatus = () => get<ZernioStatus>('/api/zernio/status');
 export const selectZernioOrg = (organization_urn: string, organization_name?: string) =>

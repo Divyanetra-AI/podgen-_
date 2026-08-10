@@ -297,8 +297,11 @@ def verify_session(authorization: Optional[str] = Header(default=None)) -> dict:
     return session
 
 
-def get_model(req_key: Optional[str], session: dict):
-    key = req_key or session.get("api_key") or SERVER_KEY
+def get_model():
+    # Text generation runs on the platform's own OpenAI key only — no
+    # per-tenant BYO-key path exists for OpenAI (session/req api_key was a
+    # Gemini-format key from the Settings page, meaningless against OpenAI).
+    key = SERVER_KEY
     if not key:
         raise HTTPException(
             status_code=400,
@@ -523,7 +526,7 @@ async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verif
     so both flows produce matching-quality topics instead of two prompts
     drifting apart.
     """
-    key = req.api_key or session.get("api_key") or SERVER_KEY
+    key = SERVER_KEY
     if not key:
         raise HTTPException(
             status_code=400,
@@ -543,7 +546,7 @@ async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verif
 
 @app.post("/api/generate/blog")
 async def generate_blog(req: BlogRequest, session: dict = Depends(verify_session)):
-    model = get_model(req.api_key, session)
+    model = get_model()
 
     prompt = f"""You are an expert SEO content strategist and writer for {req.website_name}.
 
@@ -639,7 +642,7 @@ Return ONLY raw JSON (no markdown fences, no extra text):
 
 @app.post("/api/generate/podcast")
 async def generate_podcast(req: PodcastRequest, session: dict = Depends(verify_session)):
-    model = get_model(req.api_key, session)
+    model = get_model()
 
     try:
         result = generate_podcast_script(
@@ -680,7 +683,7 @@ class AudioRequest(BaseModel):
 
 @app.post("/api/generate/audio")
 async def generate_audio(req: AudioRequest, session: dict = Depends(verify_session)):
-    api_key = session.get("api_key") or SERVER_KEY
+    api_key = SERVER_KEY
     result = _generate_audio_service(req.script_text, api_key, req.voice)
     if not result:
         raise HTTPException(status_code=500, detail="Audio generation failed.")

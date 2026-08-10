@@ -32,6 +32,8 @@ if DB_AVAILABLE:
         organization_name  = Column(String(255), default="")
         twitter_account_id   = Column(String(64), default="")  # connected Twitter/X account
         instagram_account_id = Column(String(64), default="")  # connected Instagram account
+        googlebusiness_account_id = Column(String(64), default="")  # connected Google Business Profile location
+        facebook_account_id  = Column(String(64), default="")  # connected Facebook Page
         created_at        = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -101,6 +103,8 @@ def db_get_zernio_profile(clerk_user_id: str) -> Optional[dict]:
                     "organization_name":     rec.organization_name or "",
                     "twitter_account_id":    rec.twitter_account_id or "",
                     "instagram_account_id":  rec.instagram_account_id or "",
+                    "googlebusiness_account_id": rec.googlebusiness_account_id or "",
+                    "facebook_account_id":   rec.facebook_account_id or "",
                 }
     except Exception as exc:
         logger.error("db_get_zernio_profile: %s", exc)

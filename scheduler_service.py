@@ -37,9 +37,17 @@ logger = logging.getLogger("contentai.scheduler_service")
 def compute_next_run(profile: dict, after: datetime) -> datetime:
     """
     Timezone-aware cadence math: next run is `run_hour_local` on the client's
-    timezone, advanced to tomorrow if today's slot has passed, and for
-    "weekly" cadence advanced further to the client's anchor_weekday so the
-    day-of-week stays stable rather than drifting.
+    timezone, advanced to tomorrow if today's slot has passed, then further
+    advanced per cadence:
+      "weekly"   — to the client's anchor_weekday, so the day-of-week stays
+                   stable rather than drifting (4 runs/month, Starter plan).
+      "3_days"   — a flat 3-day interval from `after` (~10 runs/month,
+                   Growth plan) — no weekday anchor, 3 doesn't divide evenly
+                   into 7 so anchoring would just drift anyway.
+      "weekdays" — skips Saturday/Sunday, landing on the next business day
+                   (~20-22 runs/month, Pro plan).
+      "daily" / anything else — no further advancement beyond tomorrow's
+                   slot (legacy value, still honored for existing profiles).
     """
     tz = ZoneInfo(profile.get("timezone") or "Asia/Kolkata")
     after_local = after.astimezone(tz)
@@ -48,10 +56,21 @@ def compute_next_run(profile: dict, after: datetime) -> datetime:
     )
     if target <= after_local:
         target += timedelta(days=1)
-    if profile.get("cadence") == "weekly":
+
+    cadence = profile.get("cadence")
+    if cadence == "weekly":
         anchor = profile.get("anchor_weekday", target.weekday())
         while target.weekday() != anchor:
             target += timedelta(days=1)
+    elif cadence == "3_days":
+        target = after_local + timedelta(days=3)
+        target = target.replace(
+            hour=profile.get("run_hour_local", 8), minute=0, second=0, microsecond=0,
+        )
+    elif cadence == "weekdays":
+        while target.weekday() >= 5:  # 5=Saturday, 6=Sunday
+            target += timedelta(days=1)
+
     return target.astimezone(timezone.utc)
 
 

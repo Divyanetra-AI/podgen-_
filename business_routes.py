@@ -81,6 +81,7 @@ class ProfileUpdateRequest(BaseModel):
     business_name:   Optional[str] = None
     website_url:     Optional[str] = None
     niche_summary:   Optional[str] = None
+    service_area:    Optional[str] = None
     whatsapp_phone:  Optional[str] = None
     timezone:        Optional[str] = None
     run_hour_local:  Optional[int] = None
@@ -186,7 +187,11 @@ def create_router(verify_session: Callable) -> APIRouter:
             raise HTTPException(status_code=400, detail="A valid WhatsApp number is required.")
         _require_unclaimed_phone(phone, clerk_user_id)
 
-        api_key = (req.api_key or session.get("api_key") or _GEMINI_KEY)
+        # Onboarding niche/audience analysis runs on the platform's own
+        # Gemini key only — the req.api_key/session api_key per-tenant
+        # override was dropped during the OpenAI migration elsewhere in the
+        # app and not restored here since it was never re-verified end to end.
+        api_key = _GEMINI_KEY
         if mode == "scraped" and not api_key:
             raise HTTPException(status_code=400, detail="An AI API key is required to auto-detect a business profile.")
 
@@ -223,12 +228,47 @@ def create_router(verify_session: Callable) -> APIRouter:
             business_name = (req.business_name or "").strip()
             if not business_name:
                 raise HTTPException(status_code=400, detail="business_name is required for manual onboarding.")
+            url            = (req.website_url or "").strip()
+            manual_summary = (req.niche_summary or "").strip()
+
+            # Manual mode skips the scrape (no URL, or the client opted out
+            # of auto-detection) but that's no reason to also skip niche/
+            # audience research — there's still a business name, and often a
+            # URL and a client-typed summary, to ground the same agents the
+            # scraped path runs. Without this, every manually-onboarded
+            # client's topic generation ran with zero niche/audience
+            # grounding indefinitely (found while debugging repetitive
+            # topics for a real client on this mode). Best-effort: a failure
+            # here degrades to empty profiles, same as onboarding behaved
+            # before this existed, rather than blocking onboarding.
+            niche_data, audience_data = {}, {}
+            if api_key:
+                try:
+                    genai.configure(api_key=api_key)
+                    model = genai.GenerativeModel(_GEMINI_MODEL)
+                    niche_context = business_name
+                    if url:
+                        niche_context += f" ({url})"
+                    if manual_summary:
+                        niche_context += f". {manual_summary}"
+                    niche_data    = NicheAnalyzerAgent(model).run(niche_context)
+                    audience_data = AudienceProfilerAgent(model).run(niche_context, niche_data)
+                except Exception as exc:
+                    logger.warning(
+                        "manual onboarding niche/audience research failed for %s: %s",
+                        clerk_user_id[:14], exc,
+                    )
+                    niche_data, audience_data = {}, {}
+
             fields.update(
-                website_url   = (req.website_url or "").strip(),
+                website_url   = url,
                 business_name = business_name,
-                niche_summary = (req.niche_summary or "").strip(),
-                niche_json    = {},
-                audience_json = {},
+                niche_summary = manual_summary or (
+                    f"{niche_data.get('niche', business_name)} — audience: {audience_data.get('primary_audience', '')}"
+                    if niche_data else ""
+                ),
+                niche_json    = niche_data,
+                audience_json = audience_data,
             )
 
         run_hour_local = current.get("run_hour_local", 8)
@@ -322,6 +362,8 @@ def create_router(verify_session: Callable) -> APIRouter:
             fields["website_url"] = req.website_url.strip()
         if req.niche_summary is not None:
             fields["niche_summary"] = req.niche_summary.strip()
+        if req.service_area is not None:
+            fields["service_area"] = req.service_area.strip()[:160]
         if req.whatsapp_phone is not None:
             phone = _normalize_phone(req.whatsapp_phone.strip())
             if len(phone) < 8:

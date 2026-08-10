@@ -45,7 +45,7 @@ def _clean_brand_name(configured: str, scraped_title: str, url: str) -> str:
     """
     Prefer a real brand name over a raw URL for content-generation prompts.
     If the configured site-name is a URL (e.g. "https://divyanetraai.com/"),
-    it leaks verbatim into Gemini's output ("...for https://divyanetraai.com/.")
+    it leaks verbatim into the model's output ("...for https://divyanetraai.com/.")
     since prompts reference it as "Brand: {website_name}". Prefer the scraped
     page title, then a titleised domain, over a raw URL string.
     """
