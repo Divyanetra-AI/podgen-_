@@ -359,6 +359,10 @@ def _run_migrations() -> None:
             "add facebook_post_id",
             "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS facebook_post_id TEXT DEFAULT ''",
         ),
+        (
+            "add business_profiles.custom_topics",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS custom_topics JSONB DEFAULT '[]'::jsonb",
+        ),
     ]
 
     for label, sql in migrations:

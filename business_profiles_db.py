@@ -41,6 +41,7 @@ if DB_AVAILABLE:
         service_area        = Column(String(160), default="")  # e.g. "Koramangala, Bengaluru" — grounds Google Business Profile posts locally
         niche_json          = Column(JSONB, default=dict)      # raw NicheAnalyzerAgent output
         audience_json       = Column(JSONB, default=dict)      # raw AudienceProfilerAgent output
+        custom_topics       = Column(JSONB, default=list)      # client-specified content topics, e.g. ["AI Agentics", "LLMs"] — supplements the auto-detected niche, doesn't replace it
         onboarding_mode     = Column(String(20), default="")   # "scraped" | "manual"
         whatsapp_phone      = Column(String(30), default="")   # +NNNNNNNNNN
         plan                = Column(String(20), default="")   # "starter" | "growth" | "pro"
@@ -76,6 +77,7 @@ def _bp_to_dict(rec) -> dict:
         "service_area":        rec.service_area or "",
         "niche_json":          rec.niche_json or {},
         "audience_json":       rec.audience_json or {},
+        "custom_topics":       rec.custom_topics or [],
         "onboarding_mode":     rec.onboarding_mode or "",
         "whatsapp_phone":      rec.whatsapp_phone or "",
         "plan":                rec.plan or "",

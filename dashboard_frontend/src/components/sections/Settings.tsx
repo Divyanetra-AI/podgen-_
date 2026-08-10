@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save, Check, KeyRound } from 'lucide-react';
+import { Save, Check, KeyRound, Plus, X } from 'lucide-react';
 import { Card, CardHeader, Button, Field, Input, Textarea, ErrorBanner, PageHeader, Badge } from '../ui';
 import { patchBusinessProfile, saveSettings, setPlan } from '../../api';
 import type { BusinessProfile } from '../../types';
@@ -19,6 +19,8 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
   const [websiteUrl, setWebsiteUrl] = useState(profile.website_url || '');
   const [niche, setNiche] = useState(profile.niche_summary || '');
   const [serviceArea, setServiceArea] = useState(profile.service_area || '');
+  const [customTopics, setCustomTopics] = useState<string[]>(profile.custom_topics || []);
+  const [newTopic, setNewTopic] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -38,6 +40,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
         website_url: websiteUrl,
         niche_summary: niche,
         service_area: serviceArea,
+        custom_topics: customTopics,
       });
       await onProfileChange();
       setProfileSaved(true);
@@ -46,6 +49,21 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  const addTopic = () => {
+    const t = newTopic.trim();
+    if (!t) return;
+    if (customTopics.some((existing) => existing.toLowerCase() === t.toLowerCase())) {
+      setNewTopic('');
+      return;
+    }
+    setCustomTopics([...customTopics, t]);
+    setNewTopic('');
+  };
+
+  const removeTopic = (topic: string) => {
+    setCustomTopics(customTopics.filter((t) => t !== topic));
   };
 
   const saveKey = async () => {
@@ -112,6 +130,45 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
               onChange={(e) => setServiceArea(e.target.value)}
               placeholder="e.g. Koramangala, Bengaluru"
             />
+          </Field>
+          <Field
+            label="Content topics"
+            hint="Specific topics your content should cover — e.g. AI Agentics, LLMs, Software Development. These are required coverage alongside your auto-detected niche above, not a replacement for it — the niche summary is inferred from your website, this is what you tell it directly."
+          >
+            <div className="flex gap-2">
+              <Input
+                value={newTopic}
+                onChange={(e) => setNewTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addTopic();
+                  }
+                }}
+                placeholder="e.g. AI Agentics"
+                className="flex-1"
+              />
+              <Button variant="secondary" onClick={addTopic} disabled={!newTopic.trim()}>
+                <Plus className="w-4 h-4" /> Add
+              </Button>
+            </div>
+            {customTopics.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-3">
+                {customTopics.map((topic) => (
+                  <Badge key={topic}>
+                    {topic}
+                    <button
+                      type="button"
+                      onClick={() => removeTopic(topic)}
+                      className="ml-0.5 hover:text-slate-900"
+                      aria-label={`Remove ${topic}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
           </Field>
           <Button onClick={saveProfile} loading={savingProfile}>
             {profileSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}

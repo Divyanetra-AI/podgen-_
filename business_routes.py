@@ -31,7 +31,7 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 from zoneinfo import ZoneInfo
 
 import google.generativeai as genai
@@ -82,6 +82,7 @@ class ProfileUpdateRequest(BaseModel):
     website_url:     Optional[str] = None
     niche_summary:   Optional[str] = None
     service_area:    Optional[str] = None
+    custom_topics:   Optional[List[str]] = None
     whatsapp_phone:  Optional[str] = None
     timezone:        Optional[str] = None
     run_hour_local:  Optional[int] = None
@@ -364,6 +365,14 @@ def create_router(verify_session: Callable) -> APIRouter:
             fields["niche_summary"] = req.niche_summary.strip()
         if req.service_area is not None:
             fields["service_area"] = req.service_area.strip()[:160]
+        if req.custom_topics is not None:
+            cleaned, seen = [], set()
+            for t in req.custom_topics:
+                t = (t or "").strip()[:80]
+                if t and t.lower() not in seen:
+                    seen.add(t.lower())
+                    cleaned.append(t)
+            fields["custom_topics"] = cleaned[:20]
         if req.whatsapp_phone is not None:
             phone = _normalize_phone(req.whatsapp_phone.strip())
             if len(phone) < 8:

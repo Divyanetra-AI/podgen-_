@@ -34,6 +34,7 @@ def suggest_simple_topics(
     context: str = "",
     niche_profile: Optional[dict] = None,
     audience_profile: Optional[dict] = None,
+    custom_topics: Optional[list] = None,
 ) -> list:
     """
     The single shared topic-suggestion prompt — originally only in main.py's
@@ -75,6 +76,15 @@ def suggest_simple_topics(
     which real news actually matters to THIS client rather than searching
     blind. Both are optional and empty for manually-onboarded clients;
     topics then fall back to context-only grounding.
+
+    `custom_topics` (business_profiles.custom_topics) is a client-typed list
+    of topics they explicitly want covered (e.g. "AI Agentics", "LLMs",
+    "Software Development") — set in Settings, independent of whatever the
+    auto-detected niche_profile inferred from their website. Treated as
+    REQUIRED coverage areas, not just another hint: these are the one signal
+    in this function the client stated directly rather than something an
+    agent guessed, so they're weighted at least as heavily as niche_profile
+    in both the search step and the selection step.
 
     Returns a list of {{title, description, category, based_on, event_date,
     source, content_angle}} dicts. `content_angle` is populated so the real
@@ -150,6 +160,17 @@ def suggest_simple_topics(
         if primary or pains:
             audience_block = f"\n\nTheir actual audience: {primary}. What this audience cares about: {pains}."
 
+    custom_topics = [t for t in (custom_topics or []) if t]
+    custom_topics_block = ""
+    if custom_topics:
+        topics_str = ", ".join(custom_topics)
+        custom_topics_block = (
+            f"\n\nThe client has EXPLICITLY requested content covering these topics: {topics_str}. "
+            f"This is a direct client instruction, not an inference — search for real news in these "
+            f"specific areas even if they seem broader than the niche above, and make sure at least "
+            f"some of the final batch draws from them."
+        )
+
     # ── Step 1: grounded research, plain text (JSON here would kill grounding) ──
     # Deliberately asks for a large pool (up to 100), not just `count` — asking
     # for exactly 5 directly was tested and reliably converged on whichever
@@ -161,7 +182,7 @@ def suggest_simple_topics(
     # them, over a much larger pool, gives Step 2 actual variety to select
     # from instead of forcing diversity out of a too-small, already-skewed set.
     research_prompt = f"""You are researching real, current news for {website_name}, a business in this space.
-{context_block}{niche_block}{audience_block}
+{context_block}{niche_block}{audience_block}{custom_topics_block}
 Search broadly and thoroughly for real, specific news from the last 7-14 days relevant to {website_name}'s industry. Actively cover a genuine MIX of these categories — do not let any single one dominate:
   - Product launches and feature releases
   - Funding rounds, acquisitions, and M&A
@@ -218,6 +239,13 @@ For each story, give: the real headline, the exact date, the source publication,
     audience_questions_line = ""
     if audience_profile and audience_profile.get("top_questions"):
         audience_questions_line = f"\nQuestions this audience actually asks: {', '.join(audience_profile['top_questions'])}."
+    custom_topics_line = ""
+    if custom_topics:
+        custom_topics_line = (
+            f"\nThe client has EXPLICITLY requested these topics — treat them as required "
+            f"pillars, at least as important as the content pillars above, for BOTH news and "
+            f"non-news slots: {', '.join(custom_topics)}."
+        )
 
     # Format history — this is the SELECTION step, so it's the one that
     # actually needs to know which formats were used recently to rotate away
@@ -241,7 +269,7 @@ For each story, give: the real headline, the exact date, the source publication,
 
     structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:
 {research_text}
-{niche_pillars_line}{audience_questions_line}{recent_types_line}{avoid_block}
+{niche_pillars_line}{audience_questions_line}{custom_topics_line}{recent_types_line}{avoid_block}
 
 Build a genuinely DIVERSE batch of {count} blog topics: exactly {news_count} NEWS-REACTIVE topics, and {other_count} more topics each from a DIFFERENT one of the non-news formats below — never repeat a format within one batch.
 

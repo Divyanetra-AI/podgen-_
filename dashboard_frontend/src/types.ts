@@ -8,6 +8,7 @@ export interface BusinessProfile {
   service_area: string;
   niche_json: Record<string, unknown>;
   audience_json: Record<string, unknown>;
+  custom_topics: string[];
   onboarding_mode: string;
   whatsapp_phone: string;
   plan: '' | 'starter' | 'growth' | 'pro';

@@ -277,11 +277,13 @@ def research_and_send_topics(
 
     niche_profile    = None
     audience_profile = None
+    custom_topics    = None
     if clerk_user_id:
         from business_profiles_db import db_get_business_profile
         profile = db_get_business_profile(clerk_user_id) or {}
         niche_profile    = profile.get("niche_json") or None
         audience_profile = profile.get("audience_json") or None
+        custom_topics    = profile.get("custom_topics") or None
 
     try:
         avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
@@ -294,6 +296,7 @@ def research_and_send_topics(
             context          = page_summary,
             niche_profile    = niche_profile,
             audience_profile = audience_profile,
+            custom_topics    = custom_topics,
         )
         if not topics:
             raise ValueError("Topic suggestion returned no topics")
