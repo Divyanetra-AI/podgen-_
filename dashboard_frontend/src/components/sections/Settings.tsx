@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Save, Check, KeyRound, Plus, X } from 'lucide-react';
+import { Save, Check, Plus, X } from 'lucide-react';
 import { Card, CardHeader, Button, Field, Input, Textarea, ErrorBanner, PageHeader, Badge } from '../ui';
-import { patchBusinessProfile, saveSettings, setPlan } from '../../api';
+import { patchBusinessProfile, setPlan } from '../../api';
 import type { BusinessProfile } from '../../types';
 
 const PLANS: Array<{ id: 'starter' | 'growth' | 'pro'; label: string; sub: string }> = [
@@ -21,11 +21,8 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
   const [serviceArea, setServiceArea] = useState(profile.service_area || '');
   const [customTopics, setCustomTopics] = useState<string[]>(profile.custom_topics || []);
   const [newTopic, setNewTopic] = useState('');
-  const [apiKey, setApiKey] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
-  const [savingKey, setSavingKey] = useState(false);
-  const [keySaved, setKeySaved] = useState(false);
   const [changingPlan, setChangingPlan] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -66,22 +63,6 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
     setCustomTopics(customTopics.filter((t) => t !== topic));
   };
 
-  const saveKey = async () => {
-    if (!apiKey.trim()) return;
-    setSavingKey(true);
-    setError('');
-    setKeySaved(false);
-    try {
-      await saveSettings(businessName, apiKey);
-      setApiKey('');
-      setKeySaved(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save API key.');
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
   const handlePlanChange = async (plan: 'starter' | 'growth' | 'pro') => {
     setChangingPlan(plan);
     setError('');
@@ -97,7 +78,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
 
   return (
     <div>
-      <PageHeader title="Settings" sub="Your business profile, API key, and plan." />
+      <PageHeader title="Settings" sub="Your business profile and plan." />
       {error && (
         <div className="mb-5">
           <ErrorBanner message={error} />
@@ -173,19 +154,6 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
           <Button onClick={saveProfile} loading={savingProfile}>
             {profileSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
             {profileSaved ? 'Saved' : 'Save profile'}
-          </Button>
-        </div>
-      </Card>
-
-      <Card className="mb-5">
-        <CardHeader title="AI API key" sub="Session-only — never stored to disk." />
-        <div className="p-6 space-y-4">
-          <Field label="AI API key" hint="Leave blank to keep using your current key.">
-            <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste your API key" />
-          </Field>
-          <Button onClick={saveKey} loading={savingKey} disabled={!apiKey.trim()}>
-            {keySaved ? <Check className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}
-            {keySaved ? 'Updated' : 'Update key'}
           </Button>
         </div>
       </Card>

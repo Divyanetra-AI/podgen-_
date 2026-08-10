@@ -70,8 +70,6 @@ export { ApiError };
 export const getBusinessProfile = () => get<BusinessProfile>('/api/business/me');
 export const patchBusinessProfile = (fields: Partial<BusinessProfile>) =>
   patch<{ success: true; profile: BusinessProfile }>('/api/business/profile', fields);
-export const saveSettings = (website_name: string, api_key?: string) =>
-  post<{ success: true }>('/api/save-settings', { website_name, api_key });
 export const setPlan = (plan: 'starter' | 'growth' | 'pro') =>
   post<{ success: true; plan: string; cadence: 'weekly' | 'daily' }>('/api/business/plan', { plan });
 
