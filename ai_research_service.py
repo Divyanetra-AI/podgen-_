@@ -230,7 +230,16 @@ For each story, give: the real headline, the exact date, the source publication,
     # varies batch to batch, not just within one day's send. Only the news
     # slots need the research pool/grounding; the rest are stable domain
     # knowledge, not "as of today" claims, so they're written directly.
-    news_count = 2
+    #
+    # news_count raised from 2 to 3 (of 5) — feedback on real output was that
+    # batches skewed toward "philosophy" (explainer/prediction/myth-bust are
+    # inherently idea-driven) over "facts" (a real event/number/named actor).
+    # News-reactive topics are the only ones structurally forced to anchor to
+    # a specific, dated, real thing, so a majority-news batch reads as more
+    # important and less like invented commentary. The 2 remaining non-news
+    # slots (below) now also carry their own hard proof-point requirement
+    # rather than being pure concept pieces.
+    news_count = 3 if count >= 5 else min(2, count)
     other_count = max(0, count - news_count)
 
     niche_pillars_line = ""
@@ -273,17 +282,17 @@ For each story, give: the real headline, the exact date, the source publication,
 
 Build a genuinely DIVERSE batch of {count} blog topics: exactly {news_count} NEWS-REACTIVE topics, and {other_count} more topics each from a DIFFERENT one of the non-news formats below — never repeat a format within one batch.
 
-NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking 2, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape. Skip any story listed above as already covered — if the pool's only strong stories are ones already covered, pick the non-news formats instead rather than rewording an old story into a "new" headline.
+NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking multiple, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape. Skip any story listed above as already covered — if the pool's only strong stories are ones already covered, pick the non-news formats instead rather than rewording an old story into a "new" headline.
 
-Non-news formats — pick {other_count} DIFFERENT ones from this list:
-  - EXPLAINER: "What is X, and why does it matter" — a real term/concept/practice a newcomer would need explained. Evergreen.
-  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular/searched-for in this space right now — not this week's news, just current interest.
-  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, a genuine decision the reader is trying to make, with real tradeoffs, not a wishy-washy "it depends."
-  - HOW-TO: a practical, actionable guide — concrete steps the reader can actually execute, not abstract advice.
-  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception or mistake in this space — confident, not hedging.
-  - PREDICTION: a genuine, specific forward-looking view on where something in this space is heading — commit to a real stance, not a safe hedge.
+Non-news formats — pick {other_count} DIFFERENT ones from this list. EVERY one of them, not just the news topics, MUST cite a specific real proof point in `based_on` — a real statistic, a named benchmark/study, a concrete named example (a real company, tool, or incident), or a specific quoted figure. A concept description with no real number or named example attached ("the emerging need for X") is NOT acceptable — that reads as philosophy, not fact, which is exactly what this batch must avoid:
+  - EXPLAINER: "What is X, and why does it matter" — ground it in a specific real example or stat of X in use/failing, not just a definition. Evergreen topic, non-evergreen proof.
+  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular/searched-for in this space right now — cite real adoption evidence (a named company using it, a real benchmark result), not just "this is popular."
+  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, with a real number or outcome differentiating them (a benchmark, a cost difference, a documented failure of one) — not a wishy-washy "it depends."
+  - HOW-TO: a practical, actionable guide — anchor it to a real, specific problem (cite a real incident, stat, or named case this solves), not abstract advice.
+  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception — must cite a specific real case, benchmark, or documented failure that proves the myth wrong, not just an assertion that it's wrong.
+  - PREDICTION: a genuine, specific forward-looking view — must be grounded in a real, current data point or trend line that justifies it ("X is already happening at this rate, which leads to Y"), not just an opinion about the future.
 
-For every topic, name something real and specific — never vague or generic. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
+For every topic, name something real and specific — never vague or generic. Where possible, put the concrete number or named example directly IN THE TITLE, not just in the description — a title that states a real fact ("73% of X still can't Y") reads as important and urgent; a title that only describes a topic ("What is X and why it matters") reads as a generic explainer, even when the underlying research is solid. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
