@@ -165,7 +165,7 @@ export const rejectAdCampaign = (id: string) =>
   post<{ success: true; campaign: AdCampaign }>(`/api/ads/campaigns/${id}/reject`);
 
 // ── WhatsApp pipeline ───────────────────────────────────────────────────────
-export const startWorkflow = (params: { url: string; user_phone?: string; website_name?: string }) =>
+export const startWorkflow = (params: { url: string; user_phone?: string; website_name?: string; is_demo?: boolean }) =>
   post<{ success: true; workflow_id: string; status: string; page_title: string }>(
     '/api/workflow/start',
     params

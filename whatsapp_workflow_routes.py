@@ -105,6 +105,7 @@ class WorkflowStartRequest(BaseModel):
     url:          str
     user_phone:   str = ""  # optional — falls back to the client's onboarded business_profiles phone
     website_name: str = ""
+    is_demo:      bool = False  # set by the admin WhatsApp Flow panel — see research_and_send_topics()
 
 
 class WorkflowAbandonRequest(BaseModel):
@@ -230,6 +231,7 @@ def research_and_send_topics(
     gemini_model:  str = "",
     page_summary:  str = "",
     clerk_user_id: str = "",
+    is_demo:       bool = False,
 ) -> None:
     """
     Background task: generate 5 topics using the exact same prompt as the
@@ -270,6 +272,23 @@ def research_and_send_topics(
     text. Empty/absent for manually-onboarded clients (that flow never ran
     NicheAnalyzerAgent/AudienceProfilerAgent), which is fine — topics fall
     back to context-only grounding same as before.
+
+    is_demo=True skips the niche/audience/custom-topics lookup entirely,
+    even though clerk_user_id is still the admin running the demo (needed
+    for Zernio/publishing to work). The admin WhatsApp Flow panel runs demos
+    against arbitrary prospect URLs under the admin's own clerk_user_id, and
+    using the admin's own saved profile there was grounding a prospect's
+    demo in the ADMIN's business instead of the site actually being demoed
+    (caught live — a forensic investigations firm's demo came back with
+    enterprise-AI topics pulled from the admin's own profile). A plain
+    is_super_admin(clerk_user_id) check was considered and rejected: an
+    admin's own account can ALSO be a real onboarded client with its own
+    legitimate profile (true here), so admin-status alone can't distinguish
+    "demoing someone else's site" from "running my own real pipeline" — only
+    the caller (workflow_start, which knows whether this request came from
+    the admin-demo panel) can say which one this is. Falls back to
+    context-only grounding (the freshly scraped page) when true, same as an
+    empty profile already does.
     """
     eff_key   = api_key or _GEMINI_API_KEY
     eff_model = gemini_model or _GEMINI_MODEL
@@ -278,7 +297,7 @@ def research_and_send_topics(
     niche_profile    = None
     audience_profile = None
     custom_topics    = None
-    if clerk_user_id:
+    if clerk_user_id and not is_demo:
         from business_profiles_db import db_get_business_profile
         profile = db_get_business_profile(clerk_user_id) or {}
         niche_profile    = profile.get("niche_json") or None
@@ -1239,6 +1258,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         background_tasks.add_task(
             research_and_send_topics,
             workflow_id, website_name, phone, api_key, gemini_model, page["summary"], clerk_user_id,
+            is_demo=req.is_demo,
         )
 
         logger.info("WA pipeline started — WF %s phone %s url %s", workflow_id, phone, url)

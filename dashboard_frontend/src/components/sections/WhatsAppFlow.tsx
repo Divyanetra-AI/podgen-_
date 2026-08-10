@@ -138,7 +138,7 @@ export const WhatsAppFlow: React.FC<{
     setConflict(false);
     setStarting(true);
     try {
-      const d = await startWorkflow({ url, user_phone: activePhone });
+      const d = await startWorkflow({ url, user_phone: activePhone, is_demo: isAdmin });
       const wf = await getWorkflow(d.workflow_id);
       setWorkflow(wf);
       pollWorkflow(d.workflow_id);
