@@ -77,6 +77,7 @@ body:has(#landingScreen.active) #orbs,
 body:has(#loginScreen.active) #orbs,
 body:has(#setupScreen.active) #orbs,
 body:has(#onboardScreen.active) #orbs,
+body:has(#planScreen.active) #orbs,
 body:has(#pendingScreen.active) #orbs,
 body:has(#dashScreen.active) #orbs{display:none}
 body:has(#bootScreen.active),
@@ -84,6 +85,7 @@ body:has(#landingScreen.active),
 body:has(#loginScreen.active),
 body:has(#setupScreen.active),
 body:has(#onboardScreen.active),
+body:has(#planScreen.active),
 body:has(#pendingScreen.active),
 body:has(#dashScreen.active){background:#ffffff}
 
@@ -98,7 +100,7 @@ body:has(#dashScreen.active){background:#ffffff}
    must keep resolving to the original dark-theme values too, or the two
    would go out of sync and text would lose contrast against the still-dark
    background. Root :root tokens stay dark and are what those two still use. */
-#bootScreen,#landingScreen,#loginScreen,#setupScreen,#onboardScreen,#pendingScreen,
+#bootScreen,#landingScreen,#loginScreen,#setupScreen,#onboardScreen,#planScreen,#pendingScreen,
 #dashScreen,#cvOverlay{
   --bg:#ffffff;--bg2:#f7f8fc;--bg3:#eef0fa;
   --glass:rgba(10,10,31,0.03);--glass2:rgba(10,10,31,0.05);
@@ -132,9 +134,9 @@ body:has(#dashScreen.active){background:#ffffff}
    keeping all overflow past the start edge, so the page scrolls normally.
    The onboarding form is the tallest of these screens and overflows on any
    viewport under ~900px tall. */
-#loginScreen,#setupScreen,#onboardScreen,#pendingScreen{min-height:100vh;align-items:flex-start;justify-content:center;padding:24px}
+#loginScreen,#setupScreen,#onboardScreen,#planScreen,#pendingScreen{min-height:100vh;align-items:flex-start;justify-content:center;padding:24px}
 #loginScreen>.login-modal,#setupScreen>.setup-card,
-#onboardScreen>.setup-card,#pendingScreen>.setup-card{margin-top:auto;margin-bottom:auto}
+#onboardScreen>.setup-card,#planScreen>.setup-card,#pendingScreen>.setup-card{margin-top:auto;margin-bottom:auto}
 
 .auth-card{
   background:rgba(10,10,28,0.7);
@@ -392,6 +394,19 @@ body:has(#dashScreen.active){background:#ffffff}
 }
 .setup-btn:active{transform:translateY(0)}
 .setup-btn:disabled{opacity:.42;cursor:not-allowed;transform:none !important;box-shadow:none !important}
+
+/* ── Plan picker (post-onboarding, pre-approval) ── */
+.plan-grid{display:flex;flex-direction:column;gap:14px;margin-bottom:28px}
+.plan-option{
+  display:block;width:100%;text-align:left;
+  background:var(--bg2);border:1.5px solid var(--border);
+  border-radius:14px;padding:18px 20px;cursor:pointer;
+  font-family:'Inter',sans-serif;transition:all .18s;
+}
+.plan-option:hover{border-color:var(--border2);background:#fff}
+.plan-option.selected{border-color:var(--p);background:rgba(5,150,105,.06);box-shadow:0 0 0 3px var(--pglow)}
+.plan-option-name{font-size:16px;font-weight:800;color:var(--t1);margin-bottom:3px}
+.plan-option-sub{font-size:12.5px;color:var(--t3)}
 
 /* ── Error message ── */
 #setupErr{margin-top:12px;font-size:13px;text-align:center;min-height:16px}
@@ -747,6 +762,56 @@ body:has(#dashScreen.active){background:#ffffff}
     <!-- Same gate, same reason as pendingScreen's sign-out: a signed-in user
          routed here has no other navigation off this screen. -->
     <div style="text-align:center;margin-top:12px">
+      <a href="javascript:void(0)" onclick="doLogout()"
+         style="font-size:13px;color:var(--t3);text-decoration:underline">
+        Sign out
+      </a>
+    </div>
+
+  </div>
+</div>
+
+<div id="planScreen" class="screen">
+  <div class="setup-glow-l"></div>
+  <div class="setup-card">
+
+    <div class="setup-logo">
+      <img class="setup-logo-icon" src="/static/brand/netrasocial-mark.png" alt="" aria-hidden="true">
+      <div class="setup-logo-text">
+        <span class="setup-logo-name">NetraSocial</span>
+        <span class="setup-logo-by">by Divyanetra</span>
+      </div>
+    </div>
+
+    <div class="setup-badge">
+      <span class="setup-badge-dot"></span>
+      <span>Choose your plan</span>
+    </div>
+
+    <h2 class="setup-heading">Pick the plan<br><span class="setup-accent">that fits your pace</span></h2>
+    <p class="setup-sub">You can change this later — an admin reviews and activates your request.</p>
+
+    <div class="plan-grid" id="planOptions">
+      <button type="button" class="plan-option" data-plan="starter" onclick="_selectPlanOption('starter')">
+        <div class="plan-option-name">Starter</div>
+        <div class="plan-option-sub">Weekly cadence — one run a week</div>
+      </button>
+      <button type="button" class="plan-option" data-plan="growth" onclick="_selectPlanOption('growth')">
+        <div class="plan-option-name">Growth</div>
+        <div class="plan-option-sub">Every-3-days cadence — steady momentum</div>
+      </button>
+      <button type="button" class="plan-option" data-plan="pro" onclick="_selectPlanOption('pro')">
+        <div class="plan-option-name">Pro</div>
+        <div class="plan-option-sub">Weekday cadence — daily-strength presence</div>
+      </button>
+    </div>
+
+    <button class="setup-btn" id="planSubmitBtn" onclick="submitPlanSelection()" disabled>Request this plan →</button>
+    <div class="err-msg" id="planErr"></div>
+
+    <!-- Same gate, same reason as pendingScreen's sign-out: a signed-in user
+         routed here has no other navigation off this screen. -->
+    <div style="text-align:center;margin-top:18px">
       <a href="javascript:void(0)" onclick="doLogout()"
          style="font-size:13px;color:var(--t3);text-decoration:underline">
         Sign out
@@ -1135,12 +1200,18 @@ async function submitOnboarding(){
       localStorage.setItem('ca_site',S.site);
       try{await api('/api/save-settings',{website_name:S.site,api_key:key||undefined})}catch{}
     }
-    // Review happens after these details are submitted, not before (see
-    // business_routes.py's onboard()). Admins come back already approved
-    // and drop straight into the dashboard; everyone else waits here.
+    // Plan selection happens right after these details are submitted, then
+    // review (see business_routes.py's onboard() — plan is deliberately
+    // left unset there now, this screen is what sets it). A re-onboard
+    // (editing details after a plan was already requested) has a plan
+    // already, so it skips straight past this screen same as before.
+    if(r.profile&&!r.profile.plan){
+      show('planScreen');
+      return
+    }
     if(r.profile&&r.profile.approval_status!=='approved'){
       toast('Details saved — your account is now under review.');
-      _renderPendingScreen(r.profile.approval_status);
+      _renderPendingScreen(r.profile.approval_status,r.profile.plan);
       show('pendingScreen');
       return
     }
@@ -1152,15 +1223,48 @@ async function submitOnboarding(){
     btn.disabled=false;btn.textContent='Finish setup →';
   }
 }
-function _renderPendingScreen(status){
+let _selectedPlan=null;
+function _selectPlanOption(plan){
+  _selectedPlan=plan;
+  document.querySelectorAll('#planOptions .plan-option').forEach(el=>{
+    el.classList.toggle('selected',el.dataset.plan===plan);
+  });
+  $('planSubmitBtn').disabled=false;
+}
+async function submitPlanSelection(){
+  if(!_selectedPlan)return;
+  const errEl=$('planErr');errEl.textContent='';
+  const btn=$('planSubmitBtn');btn.disabled=true;btn.textContent='Requesting…';
+  try{
+    await api('/api/business/plan',{plan:_selectedPlan});
+    S.businessProfile=S.businessProfile||{};
+    S.businessProfile.plan=_selectedPlan;
+    if(S.businessProfile.approval_status==='approved'){
+      toast('Plan set!');
+      enterDash();
+    }else{
+      toast('Plan request received — your account is now under review.');
+      _renderPendingScreen(S.businessProfile.approval_status,_selectedPlan);
+      show('pendingScreen');
+    }
+  }catch(e){
+    errEl.textContent=e.message||'Failed to save your plan.';
+    btn.disabled=false;btn.textContent='Request this plan →';
+  }
+}
+const _PLAN_LABELS={starter:'Starter',growth:'Growth',pro:'Pro'};
+function _renderPendingScreen(status,plan){
   const rejected=status==='rejected';
+  const planLabel=_PLAN_LABELS[(plan||(S.businessProfile&&S.businessProfile.plan)||'').toLowerCase()]||'';
   $('pendingBadge').innerHTML=`<span class="setup-badge-dot"></span><span>${rejected?'Not approved':'Account under review'}</span>`;
   $('pendingHeading').innerHTML=rejected
     ?'Your account wasn\'t<br><span class="setup-accent">approved</span>'
     :'Your details are<br><span class="setup-accent">being reviewed</span>';
   $('pendingSub').textContent=rejected
     ?'Contact us if you think this is a mistake.'
-    :'Thanks — we\'ve got everything we need. We\'ll open up your dashboard as soon as an admin approves your account.';
+    :(planLabel
+      ?`Thanks — your ${planLabel} plan request has been received. We'll open up your dashboard as soon as an admin approves it.`
+      :'Thanks — we\'ve got everything we need. We\'ll open up your dashboard as soon as an admin approves your account.');
   $('pendingSpinner').style.display=rejected?'none':'block';
   $('pendingBackLink').style.display=rejected?'block':'none';
 }
@@ -1194,18 +1298,35 @@ async function doLogout(){
 async function openApp(){
   if(_clerk&&_clerk.user){
     const bp=await _ensureBusinessProfile();
-    // Order matters: collect details FIRST, then gate on review. A brand-new
-    // user has no business_profiles row at all, so /api/business/me returns
-    // {onboarding_complete:false, plan:''} with no approval_status — check
-    // the review gate first and they'd fall through it, reach the onboarding
-    // form, and get a 403 they could never clear. Onboarding is what creates
-    // the row the reviewer needs, so it has to come before the review.
+    // Order matters: collect details, THEN pick a plan, THEN gate on review.
+    // A brand-new user has no business_profiles row at all, so
+    // /api/business/me returns {onboarding_complete:false, plan:''} with no
+    // approval_status — check the review gate first and they'd fall through
+    // it, reach the onboarding form, and get a 403 they could never clear.
+    // Onboarding is what creates the row the reviewer needs, so it has to
+    // come before the review — and the plan has to be requested before
+    // review too, since that's what the admin is actually approving.
     if(bp&&!bp.onboarding_complete){
-      _renderOnboardScreen();
-      show('onboardScreen');return
+      // Guard against re-rendering (and wiping) the form if it's already
+      // showing. openApp() re-runs on every Clerk addListener firing, and
+      // that listener fires on more than login/logout — background session
+      // token refresh, tab focus, general Clerk activity-detection — any of
+      // which could land while the user is mid-form. Without this guard,
+      // clicking from one field to the next was enough to trigger a refire,
+      // which called _renderOnboardScreen() again and reset every input
+      // (including whatever was just typed) back to the still-empty saved
+      // profile. Only render when the screen isn't already the active one.
+      if(!$('onboardScreen').classList.contains('active')){
+        _renderOnboardScreen();
+        show('onboardScreen');
+      }
+      return
+    }
+    if(bp&&bp.onboarding_complete&&!bp.plan){
+      show('planScreen');return
     }
     if(bp&&bp.onboarding_complete&&bp.approval_status!=='approved'){
-      _renderPendingScreen(bp.approval_status);
+      _renderPendingScreen(bp.approval_status,bp.plan);
       show('pendingScreen');return
     }
     if(S.site){enterDash();return}

@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle, RefreshCw, Users } from 'lucide-react';
-import { Card, CardHeader, Button, Badge, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
+import { Card, CardHeader, Button, Badge, Select, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
 import { getAdminClients, reviewClient } from '../../api';
 import type { AdminClient } from '../../types';
-
-const PLAN_LABELS: Record<string, string> = { starter: 'Starter', growth: 'Growth', pro: 'Pro' };
 
 export const Admin: React.FC = () => {
   const [clients, setClients] = useState<AdminClient[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  // The client already requested a plan via the dashboard's plan-selection
+  // screen before ever reaching this queue — this only tracks an admin
+  // choosing to grant something DIFFERENT than what was requested. Keyed
+  // separately from `clients` so editing it doesn't require touching the
+  // list itself, and so it survives Approve's optimistic update.
+  const [planOverrides, setPlanOverrides] = useState<Record<string, string>>({});
+  const planFor = (c: AdminClient) => planOverrides[c.clerk_user_id] ?? c.plan;
 
   // Pending first — this list is a review queue, so whoever is waiting on a
   // decision belongs at the top. Applied only when loading the list fresh
@@ -48,11 +53,19 @@ export const Admin: React.FC = () => {
     setBusy(`${id}:${status}`);
     setError('');
     const previous = clients;
+    // Only relevant on approve — a granted plan on a rejection is meaningless.
+    const grantPlan = status === 'approved' ? planOverrides[id] : undefined;
     setClients((rows) =>
-      rows ? rows.map((c) => (c.clerk_user_id === id ? { ...c, approval_status: status } : c)) : rows
+      rows
+        ? rows.map((c) =>
+            c.clerk_user_id === id
+              ? { ...c, approval_status: status, plan: (grantPlan || c.plan) as AdminClient['plan'] }
+              : c
+          )
+        : rows
     );
     try {
-      await reviewClient(id, status);
+      await reviewClient(id, status, grantPlan || undefined);
     } catch (e) {
       setClients(previous); // roll back the optimistic change
       setError(e instanceof Error ? e.message : 'Failed to update client.');
@@ -108,7 +121,19 @@ export const Admin: React.FC = () => {
                       {[c.website_url, c.whatsapp_phone].filter(Boolean).join('  ·  ') || 'No details submitted'}
                     </div>
                     <div className="flex items-center gap-2 mt-1.5">
-                      <Badge>{PLAN_LABELS[c.plan] || 'No plan'}</Badge>
+                      <Select
+                        value={planFor(c)}
+                        onChange={(e) =>
+                          setPlanOverrides((prev) => ({ ...prev, [c.clerk_user_id]: e.target.value }))
+                        }
+                        disabled={c.approval_status === 'approved'}
+                        className="!w-auto !py-1 !px-2 !text-xs"
+                      >
+                        <option value="">No plan requested</option>
+                        <option value="starter">Starter</option>
+                        <option value="growth">Growth</option>
+                        <option value="pro">Pro</option>
+                      </Select>
                       <Badge
                         color={
                           c.approval_status === 'approved'

@@ -181,5 +181,12 @@ export const abandonWorkflow = (user_phone?: string) =>
 // ── Admin ────────────────────────────────────────────────────────────────
 export const getAdminStatus = () => get<{ is_admin: boolean }>('/api/admin/status');
 export const getAdminClients = () => get<{ clients: AdminClient[] }>('/api/admin/clients');
-export const reviewClient = (clerk_user_id: string, approval_status: 'approved' | 'rejected') =>
-  post<{ success: true }>(`/api/admin/clients/${clerk_user_id}/review`, { approval_status });
+export const reviewClient = (
+  clerk_user_id: string,
+  approval_status: 'approved' | 'rejected',
+  plan?: string
+) =>
+  post<{ success: true; plan: string | null }>(`/api/admin/clients/${clerk_user_id}/review`, {
+    approval_status,
+    plan,
+  });

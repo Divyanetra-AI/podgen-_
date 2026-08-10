@@ -283,16 +283,16 @@ def create_router(verify_session: Callable) -> APIRouter:
             public_slug         = db_generate_unique_public_slug(clerk_user_id, fields.get("business_name", "")),
         )
 
-        # Plan is assigned here rather than picked by the user: the pricing
-        # screen that used to call /api/business/plan was removed from the
-        # frontend, leaving choosePlan() unreachable, so nothing set a plan
-        # or a cadence at all. Default to the most conservative tier —
-        # weekly cadence means one scheduled pipeline run (and one round of
-        # Gemini spend) per client per week until an admin upgrades them.
-        # An existing plan is never downgraded by re-onboarding.
-        if not current.get("plan"):
-            fields["plan"]    = "starter"
-            fields["cadence"] = PLAN_CADENCE["starter"]
+        # Plan is deliberately NOT defaulted here — the dashboard shows a
+        # dedicated plan-selection screen right after onboarding completes
+        # (static/index.html's #planScreen), which calls POST
+        # /api/business/plan once the user actually picks one. Leaving plan
+        # unset ("") until then is the signal that screen's gate checks for.
+        # This used to auto-default to "starter" here because the pricing
+        # screen that called /api/business/plan had been removed from the
+        # frontend entirely, leaving nothing to ever set a plan — that
+        # picker now exists again, so the silent default was removed with
+        # it. An existing plan is never touched by re-onboarding either way.
 
         # The review gate, moved to the way out. Admins have no one above
         # them to approve them, so they skip it — same rule set_plan() used.
