@@ -107,7 +107,13 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "instagram": {
         "label":      "Instagram Post",
-        "size":       "1024x1024",
+        # 1536x1536 (up from 1024x1024) — this is also the shared hero image
+        # reused for the blog cover/Twitter/LinkedIn post image, and 1024px
+        # visibly softened/broke up on large/high-DPI screens once scaled up
+        # by the platform. LinkedIn's own guidance wants 1080px+ wide; this
+        # clears that with real headroom. gpt-image-2 supports up to 4K, so
+        # 1536 is a moderate step, not a stretch of the model's ceiling.
+        "size":       "1536x1536",
         "style_prompt": (
             "Design a bold, scroll-stopping Instagram feed post graphic. Unlike a website\n"
             "header, this image IS the final post — there is no separate text overlay\n"
