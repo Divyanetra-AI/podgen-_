@@ -34,7 +34,18 @@ def _headers(api_key: str) -> dict:
 # ── Profile management ────────────────────────────────────────────────────────
 
 def create_profile(api_key: str, name: str) -> Optional[str]:
-    """Create a new Zernio profile for a client. Returns the profile id, or None."""
+    """
+    Create a new Zernio profile for a client. Returns the profile id, or None.
+
+    A 409 profile_name_conflict means a profile with this deterministic name
+    (f"user-{clerk_user_id}", see zernio_routes.py) already exists on
+    Zernio's side — this happens whenever a client disconnects (which only
+    clears our local zernio_profiles row, since Zernio's API has no way to
+    delete/revoke a profile — see zernio_routes.py's disconnect endpoint)
+    and then reconnects. Treat that as "found", not "failed": recover the
+    existing profile id from the conflict response instead of erroring out,
+    since the caller only needs a valid profile_id to proceed either way.
+    """
     try:
         resp = requests.post(
             f"{_BASE_URL}/profiles",
@@ -44,6 +55,11 @@ def create_profile(api_key: str, name: str) -> Optional[str]:
         )
         if resp.status_code in (200, 201):
             return resp.json().get("profile", {}).get("_id", "") or None
+        if resp.status_code == 409:
+            existing_id = (resp.json().get("details") or {}).get("existingProfileId", "")
+            if existing_id:
+                logger.info("create_profile: name conflict for %s — reusing existing profile %s", name, existing_id)
+                return existing_id
         logger.error("create_profile failed: %d — %s", resp.status_code, resp.text[:400])
     except Exception as exc:
         logger.error("create_profile: %s", exc)
