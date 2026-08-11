@@ -97,6 +97,13 @@ if DB_AVAILABLE:
         facebook_post               = Column(Text, default="")        # Facebook feed post text
         facebook_image_url          = Column(Text, default="")        # dedicated headline-baked graphic (Zernio-hosted)
         facebook_post_id            = Column(Text, default="")        # post id once published via Zernio
+        # NULL = publish immediately on APPROVE (legacy/default behavior).
+        # Set only when the client has configured a separate publish_hour_local
+        # on their business profile — main.py's APPROVE handler stamps this
+        # instead of publishing right away, and scheduler_service.py's
+        # run_due_publishes() clears it back to NULL once actually published,
+        # so a workflow is only ever picked up once.
+        scheduled_publish_at       = Column(DateTime(timezone=True), nullable=True)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -147,6 +154,7 @@ def _wf_to_dict(rec) -> dict:
         "facebook_post":               rec.facebook_post              or "",
         "facebook_image_url":          rec.facebook_image_url         or "",
         "facebook_post_id":            rec.facebook_post_id           or "",
+        "scheduled_publish_at": rec.scheduled_publish_at.isoformat() if rec.scheduled_publish_at else "",
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -349,6 +357,35 @@ def wf_expire_stale() -> int:
     except Exception as exc:
         logger.error("wf_expire_stale: %s", exc)
         return 0
+
+
+def wf_find_due_for_publish(now_utc: datetime) -> list:
+    """
+    Return approved workflows whose deferred publish time has arrived —
+    scheduler_service.py's run_due_publishes() poll query. Only ever
+    non-empty for clients who set a publish_hour_local separate from their
+    topic-send time; everyone else publishes immediately on APPROVE and
+    never sets scheduled_publish_at at all, so this stays empty for them.
+    """
+    if not DB_AVAILABLE:
+        return []
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(WorkflowModel)
+                .filter(
+                    WorkflowModel.status == "approved",
+                    WorkflowModel.scheduled_publish_at.isnot(None),
+                    WorkflowModel.scheduled_publish_at <= now_utc,
+                )
+                .all()
+            )
+            return [_wf_to_dict(r) for r in recs]
+    except Exception as exc:
+        logger.error("wf_find_due_for_publish: %s", exc)
+        return []
 
 
 def wf_list_by_clerk_user(clerk_user_id: str, limit: int = 200) -> list:

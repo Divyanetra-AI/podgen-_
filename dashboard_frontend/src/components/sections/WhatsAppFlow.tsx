@@ -60,6 +60,10 @@ export const WhatsAppFlow: React.FC<{
   const [phone, setPhone] = useState(profile.whatsapp_phone || '');
   const [timezone, setTimezone] = useState(profile.timezone || 'Asia/Kolkata');
   const [hour, setHour] = useState(profile.run_hour_local ?? 8);
+  // -1 means "publish immediately on approval" (legacy/default behavior,
+  // no separate time set) — matches the -1-clears-it sentinel the PATCH
+  // endpoint expects, so this state doubles directly as the request value.
+  const [publishHour, setPublishHour] = useState(profile.publish_hour_local ?? -1);
   const [weekday, setWeekday] = useState(profile.anchor_weekday ?? 0);
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSaved, setScheduleSaved] = useState(false);
@@ -99,6 +103,7 @@ export const WhatsAppFlow: React.FC<{
         whatsapp_phone: phone,
         timezone,
         run_hour_local: hour,
+        publish_hour_local: publishHour,
         anchor_weekday: weekday,
       });
       await onProfileChange();
@@ -211,9 +216,19 @@ export const WhatsAppFlow: React.FC<{
                 placeholder="+91XXXXXXXXXX"
               />
             </Field>
-            <div className="grid grid-cols-3 gap-4">
-              <Field label="Time of day">
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Topics time" hint="When topic options are texted to you.">
                 <Select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Publish time" hint="When approved content goes live. Separate from the topics time above.">
+                <Select value={publishHour} onChange={(e) => setPublishHour(Number(e.target.value))}>
+                  <option value={-1}>Immediately after approval</option>
                   {HOURS.map((h) => (
                     <option key={h} value={h}>
                       {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}

@@ -12,7 +12,10 @@ The scheduler triggers content GENERATION and the WhatsApp preview only —
 it reuses research_and_send_topics() exactly as the manual "Analyse & Start
 Pipeline" button does, so the existing APPROVE/REJECT gate in the webhook
 state machine (main.py) still applies before anything publishes. No blind
-auto-publish.
+auto-publish: run_due_publishes() below only ever fires for workflows a
+client has ALREADY approved over WhatsApp — it exists purely to honor a
+client-chosen deferred publish TIME (business_profiles.publish_hour_local),
+not to skip the approval gate itself.
 
 No imports from main.py — main.py imports this module, not the reverse.
 """
@@ -26,8 +29,8 @@ from ad_campaigns_db import db_list_all_live_campaigns, db_update_ad_campaign
 from ads_agent_service import summarize_campaign_performance
 from business_profiles_db import db_find_due_profiles, db_upsert_business_profile
 from web_utils import _clean_brand_name, _scrape_url
-from whatsapp_workflow_db import wf_create, wf_find_active_by_phone, wf_update
-from whatsapp_workflow_routes import _wa_send_free_form, research_and_send_topics
+from whatsapp_workflow_db import wf_create, wf_find_active_by_phone, wf_find_due_for_publish, wf_update
+from whatsapp_workflow_routes import _wa_send_free_form, notify_publish_results, research_and_send_topics
 from zernio_db import db_get_zernio_profile
 from zernio_service import list_ads
 
@@ -162,6 +165,36 @@ def run_due_pipelines() -> None:
             )
 
 
+def run_due_publishes() -> None:
+    """
+    Poll job (every 15 min): find every APPROVED workflow whose client-chosen
+    publish time has arrived and actually publish it. Only ever finds
+    anything for clients who set business_profiles.publish_hour_local
+    separately from their topic-send time (main.py's APPROVE handler stamps
+    scheduled_publish_at only in that case) — every other client still
+    publishes immediately on APPROVE, same as before this existed, and this
+    job stays a no-op for them.
+    """
+    now = datetime.now(timezone.utc)
+    due = wf_find_due_for_publish(now)
+    if not due:
+        return
+    logger.info("run_due_publishes: %d workflow(s) due", len(due))
+    for wf in due:
+        workflow_id = wf["id"]
+        try:
+            notify_publish_results(workflow_id, wf.get("user_phone", ""))
+        except Exception:
+            logger.exception("scheduled publish failed for workflow %s", workflow_id)
+        finally:
+            # Clear regardless of success/failure — a repeatedly-failing
+            # publish should surface in logs, not silently retry every 15
+            # minutes forever the way a due pipeline run does (that retry
+            # is safe because it's idempotent-ish topic generation; retrying
+            # a partially-completed multi-platform publish is not).
+            wf_update(workflow_id, scheduled_publish_at=None)
+
+
 def refresh_ad_metrics() -> None:
     """
     Poll job (every 6 hours): refresh cached performance metrics for every
@@ -233,6 +266,7 @@ def start_scheduler() -> None:
     # daily 8am run restarted at 8:05 would otherwise not even check until
     # 8:20, then still have to wait out the remaining schedule).
     scheduler.add_job(run_due_pipelines, "interval", minutes=15, id="pipeline_scheduler", max_instances=1, next_run_time=now)
+    scheduler.add_job(run_due_publishes, "interval", minutes=15, id="publish_scheduler", max_instances=1, next_run_time=now)
     scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1, next_run_time=now)
     scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1, next_run_time=now)
     scheduler.start()

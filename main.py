@@ -842,6 +842,27 @@ async def notify_sms(req: WhatsAppRequest, _session: dict = Depends(verify_sessi
     return {"success": True, "approval_id": approval_id}
 
 
+def _compute_deferred_publish_time(publish_hour_local, tz_name: str):
+    """
+    Returns a UTC datetime to defer publishing to, or None to publish
+    immediately. None publish_hour_local means the client never opted into
+    a separate publish time — publish now, exactly like before this feature
+    existed. Otherwise: today at that local hour, UNLESS it's already
+    passed today, in which case also None (publish now) — a client
+    approving after their usual publish slot already ran shouldn't have to
+    wait a full extra day for content they just approved.
+    """
+    if publish_hour_local is None:
+        return None
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(tz_name or "Asia/Kolkata")
+    now_local = datetime.now(timezone.utc).astimezone(tz)
+    target_local = now_local.replace(hour=publish_hour_local, minute=0, second=0, microsecond=0)
+    if target_local <= now_local:
+        return None
+    return target_local.astimezone(timezone.utc)
+
+
 @app.post("/api/webhook/whatsapp", response_class=PlainTextResponse)
 async def whatsapp_webhook(
     request: Request,
@@ -978,8 +999,34 @@ async def whatsapp_webhook(
             # User sent APPROVE or REJECT for the pipeline-generated blog.
             if upper.startswith("APPROVE"):
                 wf_update(wf_id, status="approved")
-                _wa_send_free_form(sender_plain, "✅ Blog approved! Publishing to LinkedIn, blog, and podcast…")
-                background_tasks.add_task(notify_publish_results, wf_id, sender_plain)
+
+                # Publish immediately (legacy/default behavior) unless this
+                # client has explicitly set a separate publish_hour_local —
+                # in which case defer to that time instead of publishing in
+                # the same instant as the APPROVE reply. If that hour has
+                # already passed today, publish now rather than making the
+                # client wait a full extra day for content they already
+                # approved — see _compute_deferred_publish_time().
+                scheduled_at = None
+                clerk_user_id = wf.get("clerk_user_id", "")
+                if clerk_user_id:
+                    from business_profiles_db import db_get_business_profile
+                    profile = db_get_business_profile(clerk_user_id) or {}
+                    scheduled_at = _compute_deferred_publish_time(
+                        profile.get("publish_hour_local"), profile.get("timezone") or "Asia/Kolkata",
+                    )
+
+                if scheduled_at is None:
+                    _wa_send_free_form(sender_plain, "✅ Blog approved! Publishing to LinkedIn, blog, and podcast…")
+                    background_tasks.add_task(notify_publish_results, wf_id, sender_plain)
+                else:
+                    wf_update(wf_id, scheduled_publish_at=scheduled_at)
+                    from zoneinfo import ZoneInfo
+                    local_str = scheduled_at.astimezone(ZoneInfo(profile.get("timezone") or "Asia/Kolkata")).strftime("%I:%M %p")
+                    _wa_send_free_form(
+                        sender_plain,
+                        f"✅ Blog approved! It'll publish to LinkedIn, blog, and podcast at {local_str} today.",
+                    )
             elif upper.startswith("REJECT"):
                 reason = text[6:].strip()
                 wf_update(wf_id, status="rejected")

@@ -86,6 +86,11 @@ class ProfileUpdateRequest(BaseModel):
     whatsapp_phone:  Optional[str] = None
     timezone:        Optional[str] = None
     run_hour_local:  Optional[int] = None
+    # -1 means "clear it" (revert to publish-immediately) — a plain Optional
+    # field can't distinguish "omitted, don't touch" from "explicitly set
+    # back to null" over JSON, and this needs both: None here means "field
+    # not sent," -1 sent explicitly means "turn deferred publishing off."
+    publish_hour_local: Optional[int] = None
     anchor_weekday:  Optional[int] = None
 
 
@@ -389,6 +394,13 @@ def create_router(verify_session: Callable) -> APIRouter:
             if not 0 <= req.run_hour_local <= 23:
                 raise HTTPException(status_code=400, detail="run_hour_local must be 0-23.")
             fields["run_hour_local"] = req.run_hour_local
+        if req.publish_hour_local is not None:
+            if req.publish_hour_local == -1:
+                fields["publish_hour_local"] = None  # revert to publish-immediately
+            elif 0 <= req.publish_hour_local <= 23:
+                fields["publish_hour_local"] = req.publish_hour_local
+            else:
+                raise HTTPException(status_code=400, detail="publish_hour_local must be 0-23, or -1 to clear it.")
         if req.anchor_weekday is not None:
             if not 0 <= req.anchor_weekday <= 6:
                 raise HTTPException(status_code=400, detail="anchor_weekday must be 0-6 (0=Monday).")

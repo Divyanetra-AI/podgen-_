@@ -49,6 +49,7 @@ if DB_AVAILABLE:
         cadence             = Column(String(10), default="")   # "weekly" | "3_days" | "weekdays" | "daily" (legacy value, still honored)
         timezone            = Column(String(50), default="Asia/Kolkata")
         run_hour_local      = Column(Integer, default=8)
+        publish_hour_local  = Column(Integer, nullable=True)    # None = publish immediately on APPROVE (default/legacy behavior); 0-23 = defer publish to this local hour
         anchor_weekday      = Column(Integer, default=0)       # 0=Monday, keeps weekly cadence on the same day
         onboarding_complete = Column(Boolean, default=False)
         last_run_at         = Column(DateTime(timezone=True), nullable=True)
@@ -85,6 +86,7 @@ def _bp_to_dict(rec) -> dict:
         "cadence":             rec.cadence or "",
         "timezone":            rec.timezone or "Asia/Kolkata",
         "run_hour_local":      rec.run_hour_local if rec.run_hour_local is not None else 8,
+        "publish_hour_local":  rec.publish_hour_local,  # None means "publish immediately" — must survive as None, not coerced to a default hour
         "anchor_weekday":      rec.anchor_weekday if rec.anchor_weekday is not None else 0,
         "onboarding_complete": bool(rec.onboarding_complete),
         "last_run_at":         rec.last_run_at.isoformat() if rec.last_run_at else "",

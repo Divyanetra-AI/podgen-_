@@ -16,6 +16,7 @@ export interface BusinessProfile {
   cadence: string;
   timezone: string;
   run_hour_local: number;
+  publish_hour_local: number | null;
   anchor_weekday: number;
   onboarding_complete: boolean;
   last_run_at: string;

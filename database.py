@@ -363,6 +363,14 @@ def _run_migrations() -> None:
             "add business_profiles.custom_topics",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS custom_topics JSONB DEFAULT '[]'::jsonb",
         ),
+        (
+            "add business_profiles.publish_hour_local",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS publish_hour_local INTEGER",
+        ),
+        (
+            "add workflows.scheduled_publish_at",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS scheduled_publish_at TIMESTAMPTZ",
+        ),
     ]
 
     for label, sql in migrations:
