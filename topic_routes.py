@@ -10,10 +10,12 @@ import logging
 import os
 from typing import Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from ai_research_service import run_topic_research
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
+from public_content_routes import limiter as _public_content_limiter
 
 # Import topic_db here so its ORM model is registered with Base.metadata
 # before startup_event() calls init_db() → Base.metadata.create_all().
@@ -52,7 +54,9 @@ def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/research-topics")
+    @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
     async def research_topics_endpoint(
+        request: Request,
         req: ResearchRequest,
         session: dict = Depends(verify_session),
     ):

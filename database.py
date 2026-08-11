@@ -724,11 +724,16 @@ def db_upsert_clerk_user(
 
     from sqlalchemy import text
 
+    # email uses NULLIF/COALESCE, not a plain overwrite: an empty string here
+    # means the Clerk Backend API lookup was unavailable this call (see
+    # main.py's _fetch_clerk_email), and a transient lookup failure must not
+    # blank out — or worse, silently downgrade — an already-verified email
+    # on an existing row. Only a non-empty lookup result updates it.
     upsert_sql = text("""
         INSERT INTO users (id, clerk_user_id, email, username, created_at)
         VALUES (:row_id, :clerk_user_id, :email, :username, NOW())
         ON CONFLICT (clerk_user_id) DO UPDATE SET
-            email    = EXCLUDED.email,
+            email    = COALESCE(NULLIF(EXCLUDED.email, ''), users.email),
             username = COALESCE(EXCLUDED.username, users.username)
         RETURNING (xmax = 0) AS inserted
     """)

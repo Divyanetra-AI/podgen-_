@@ -12,9 +12,11 @@ import logging
 import os
 from typing import Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
+from public_content_routes import limiter as _public_content_limiter
 from social_image_generator import generate_social_image
 
 logger = logging.getLogger("contentai.social_image_routes")
@@ -37,7 +39,9 @@ def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/generate-social-image")
+    @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
     async def generate_social_image_endpoint(
+        request: Request,
         req: SocialImageRequest,
         session: dict = Depends(verify_session),
     ):

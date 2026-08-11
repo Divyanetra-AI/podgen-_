@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+import jwt as _pyjwt
 from fastapi import APIRouter, HTTPException, Query, Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -70,6 +71,32 @@ RATE_LIMIT = "60/minute"
 # this, exhausting one slug's budget left a second slug's requests at 200).
 limiter = Limiter(key_func=get_remote_address)
 PUBLIC_API_SCOPE = "public_content_api"
+
+# Per-user key for the AI generation / messaging endpoints (main.py and the
+# other *_routes.py modules import this alongside `limiter` above) — those
+# endpoints need a per-Clerk-user bucket, not per-IP, since NAT/office IPs
+# would otherwise share one limit across unrelated clients. Deliberately an
+# UNVERIFIED decode (no signature check): this key_func only ever runs
+# inside a slowapi @limiter.limit()-wrapped endpoint that also declares
+# `session: dict = Depends(verify_session)` — FastAPI resolves dependencies
+# (full cryptographic JWT verification included) before the wrapped endpoint
+# body runs, so by the time this executes the token has already been
+# validated; re-verifying the signature here would just be redundant work.
+# Falls back to remote IP if no bearer token is present at all.
+GEN_RATE_LIMIT = "10/minute;200/day"
+
+
+def _authenticated_rate_key(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer "):
+        try:
+            claims = _pyjwt.decode(auth[7:], options={"verify_signature": False})
+            sub = claims.get("sub", "")
+            if sub:
+                return f"user:{sub}"
+        except Exception:
+            pass
+    return f"ip:{get_remote_address(request)}"
 
 
 def _resolve_owner(slug: str) -> dict:

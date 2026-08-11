@@ -14,10 +14,12 @@ import os
 from typing import Callable, Optional
 
 import openai_text_client as genai
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import social_db  # noqa: F401 — registers AiSocialPost with Base.metadata
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
+from public_content_routes import limiter as _public_content_limiter
 from social_db import db_save_social_post
 from social_generator import generate_social_post
 
@@ -39,7 +41,9 @@ def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/generate-social")
+    @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
     async def generate_social_endpoint(
+        request: Request,
         req: SocialRequest,
         session: dict = Depends(verify_session),
     ):

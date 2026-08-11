@@ -11,12 +11,14 @@ import logging
 import os
 from typing import Callable, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import content_db  # noqa: F401 — registers AiArticle with Base.metadata
 from ai_content_service import run_content_generation
 from content_db import db_save_article
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
+from public_content_routes import limiter as _public_content_limiter
 
 logger = logging.getLogger("contentai.content_routes")
 
@@ -36,10 +38,14 @@ def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/generate-content")
+    @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
     async def generate_content_endpoint(
+        request: Request,
         req: ContentRequest,
         session: dict = Depends(verify_session),
     ):
+        if req.target_words and (req.target_words < 100 or req.target_words > 5000):
+            raise HTTPException(status_code=422, detail="target_words must be between 100 and 5000.")
         clerk_user_id = session.get("sub", "")
 
         # Blog generation runs on the platform's own Gemini key only — the

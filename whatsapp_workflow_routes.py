@@ -32,11 +32,13 @@ import google.generativeai as genai
 import openai_text_client as oa_client
 import markdown as _markdown
 import requests as _req
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
 from requests.auth import HTTPBasicAuth
 
 from admin_utils import is_super_admin
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
+from public_content_routes import limiter as _public_content_limiter
 import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
 from ad_accounts_db import db_get_ad_accounts
 import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
@@ -1146,7 +1148,9 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "cancelled": True, "workflow_id": existing["id"]}
 
     @router.post("/api/workflow/start")
+    @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
     async def workflow_start(
+        request: Request,
         req: WorkflowStartRequest,
         background_tasks: BackgroundTasks,
         session: dict = Depends(verify_session),
@@ -1190,11 +1194,25 @@ def create_router(verify_session: Callable) -> APIRouter:
                 ),
             )
 
+        from business_profiles_db import db_get_business_profile
+        profile   = db_get_business_profile(clerk_user_id) or {}
+        own_phone = profile.get("whatsapp_phone", "")
+
         raw_phone = req.user_phone.strip()
+        # A non-admin may only ever run the pipeline against their own
+        # onboarded number — is_demo is a content-grounding flag (see
+        # research_and_send_topics()), not an authorization flag, so it must
+        # NOT be trusted to permit targeting someone else's WhatsApp number.
+        # Admins keep the override since a shared demo number legitimately
+        # belongs to a different account than whoever is running the demo.
+        if (
+            raw_phone
+            and _normalize_phone(raw_phone) != _normalize_phone(own_phone)
+            and not is_super_admin(clerk_user_id)
+        ):
+            raise HTTPException(status_code=403, detail="Only your own WhatsApp number can be used.")
         if not raw_phone:
-            from business_profiles_db import db_get_business_profile
-            profile   = db_get_business_profile(clerk_user_id) or {}
-            raw_phone = profile.get("whatsapp_phone", "")
+            raw_phone = own_phone
         if not raw_phone:
             raise HTTPException(
                 status_code=400,
@@ -1279,6 +1297,12 @@ def create_router(verify_session: Callable) -> APIRouter:
         wf = wf_get(workflow_id)
         if not wf:
             raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found.")
+        # Same owner-or-admin guard as workflow_cancel below — without it any
+        # authenticated user can read any client's blog, phone number, and
+        # social posts just by guessing/enumerating WF- ids.
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        if wf.get("clerk_user_id") and wf["clerk_user_id"] != clerk_user_id and not is_super_admin(clerk_user_id):
+            raise HTTPException(status_code=403, detail="Not your workflow.")
         return wf
 
     @router.post("/api/workflow/{workflow_id}/cancel")
@@ -1325,7 +1349,13 @@ def create_router(verify_session: Callable) -> APIRouter:
         real engagement-metric sources (Zernio insights, website page views)
         are also available to make the digest richer than publish counts.
         """
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         phone = _normalize_phone(user_phone)
+        if not is_super_admin(clerk_user_id):
+            from business_profiles_db import db_get_business_profile
+            profile = db_get_business_profile(clerk_user_id) or {}
+            if phone != _normalize_phone(profile.get("whatsapp_phone", "")):
+                raise HTTPException(status_code=403, detail="Only your own WhatsApp number can be used.")
         sent = send_performance_digest(phone, days=days)
         if not sent:
             raise HTTPException(status_code=404, detail=f"No pipeline activity for {phone} in the last {days} days.")

@@ -14,6 +14,7 @@ load_dotenv()
 from podcast_generator import generate_podcast_script
 from podcast_generator import generate_audio as _generate_audio_service
 from ai_research_service import suggest_simple_topics
+from admin_utils import is_super_admin
 
 try:
     import jwt as pyjwt
@@ -156,6 +157,7 @@ app.add_middleware(
 # cap otherwise. The Limiter instance is created in public_content_routes.py
 # (not here) because the @limiter.limit(...) decorators on those endpoints
 # need the exact same instance; importing it back keeps there being only one.
+from public_content_routes import GEN_RATE_LIMIT, _authenticated_rate_key
 from public_content_routes import limiter as _public_content_limiter
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -469,21 +471,60 @@ async def clerk_config():
     return {"publishable_key": CLERK_PUBLISHABLE_KEY}
 
 
+def _fetch_clerk_email(clerk_user_id: str) -> str:
+    """
+    Authoritative email lookup via Clerk's Backend API — used instead of ever
+    trusting a client-supplied email. is_super_admin() (admin_utils.py)
+    trusts the users.email column completely, so a request-body email is a
+    direct privilege-escalation path (any caller could claim a super admin's
+    address). Returns "" if CLERK_SECRET_KEY isn't configured or the lookup
+    fails — callers must treat "" as "unknown", never fall back to body data.
+    """
+    if not CLERK_SECRET_KEY or not clerk_user_id:
+        return ""
+    try:
+        import requests as _req
+        r = _req.get(
+            f"https://api.clerk.com/v1/users/{clerk_user_id}",
+            headers={"Authorization": f"Bearer {CLERK_SECRET_KEY}"},
+            timeout=10,
+        )
+        r.raise_for_status()
+        data = r.json()
+        primary_id = data.get("primary_email_address_id")
+        for e in data.get("email_addresses") or []:
+            if e.get("id") == primary_id:
+                return (e.get("email_address") or "").strip().lower()
+    except Exception as exc:
+        print(f"[NetraSocial] _fetch_clerk_email failed for {clerk_user_id}: {exc}")
+    return ""
+
+
 @app.post("/api/user/sync")
 async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session)):
-    """Persist authenticated Clerk user into the users table."""
-    print(f"[NetraSocial] POST /api/user/sync — route hit: {req.clerk_user_id} ({req.email})")
+    """
+    Persist authenticated Clerk user into the users table.
 
-    # Use body's clerk_user_id as canonical; fall back to JWT sub if missing
-    clerk_user_id = req.clerk_user_id or session.get("_clerk_user_id", "")
+    Identity and email are derived exclusively from the verified session /
+    Clerk's own Backend API — never from the request body. req.clerk_user_id
+    and req.email are accepted for backward compatibility with the current
+    frontend payload but deliberately ignored: is_super_admin() trusts the
+    stored email as the sole admin gate, so trusting a body-supplied email
+    here was a direct account-takeover path (any authenticated caller could
+    claim to be any email address, including a super admin's).
+    """
+    clerk_user_id = session.get("_clerk_user_id", "")
     if not clerk_user_id:
         print("[NetraSocial] /api/user/sync — no clerk_user_id, skipping")
         return {"ok": False, "reason": "no clerk_user_id"}
 
+    email = _fetch_clerk_email(clerk_user_id)
+    print(f"[NetraSocial] POST /api/user/sync — route hit: {clerk_user_id} ({email or 'email lookup unavailable'})")
+
     try:
         db_upsert_clerk_user(
             clerk_user_id=clerk_user_id,
-            email=req.email,
+            email=email,
             username=req.username or "",
         )
         print(f"[NetraSocial] /api/user/sync — db_upsert_clerk_user completed for {clerk_user_id}")
@@ -519,7 +560,8 @@ async def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify
 
 
 @app.post("/api/suggest/topics")
-async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verify_session)):
+@_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
+async def suggest_topics(request: Request, req: TopicSuggestRequest, session: dict = Depends(verify_session)):
     """
     Delegates to ai_research_service.suggest_simple_topics() — the single
     shared implementation also used by the WhatsApp pipeline's topic step,
@@ -545,7 +587,8 @@ async def suggest_topics(req: TopicSuggestRequest, session: dict = Depends(verif
 
 
 @app.post("/api/generate/blog")
-async def generate_blog(req: BlogRequest, session: dict = Depends(verify_session)):
+@_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
+async def generate_blog(request: Request, req: BlogRequest, session: dict = Depends(verify_session)):
     model = get_model()
 
     prompt = f"""You are an expert SEO content strategist and writer for {req.website_name}.
@@ -641,7 +684,15 @@ Return ONLY raw JSON (no markdown fences, no extra text):
 
 
 @app.post("/api/generate/podcast")
-async def generate_podcast(req: PodcastRequest, session: dict = Depends(verify_session)):
+@_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
+async def generate_podcast(request: Request, req: PodcastRequest, session: dict = Depends(verify_session)):
+    # TTS bills per second of audio and duration_minutes was otherwise
+    # unbounded — 30 matches the longest option the UI itself ever offers
+    # (Podcast.tsx's DURATIONS list), so this only ever blocks values no
+    # legitimate caller would send.
+    if req.duration_minutes < 1 or req.duration_minutes > 30:
+        raise HTTPException(status_code=422, detail="duration_minutes must be between 1 and 30.")
+
     model = get_model()
 
     try:
@@ -682,7 +733,8 @@ class AudioRequest(BaseModel):
 
 
 @app.post("/api/generate/audio")
-async def generate_audio(req: AudioRequest, session: dict = Depends(verify_session)):
+@_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
+async def generate_audio(request: Request, req: AudioRequest, session: dict = Depends(verify_session)):
     api_key = SERVER_KEY
     result = _generate_audio_service(req.script_text, api_key, req.voice)
     if not result:
@@ -694,12 +746,21 @@ from twilio_utils import _normalize_wa  # shared with whatsapp_workflow_routes
 
 
 @app.post("/api/notify/whatsapp")
-async def notify_whatsapp(req: WhatsAppRequest, _session: dict = Depends(verify_session)):
+async def notify_whatsapp(req: WhatsAppRequest, session: dict = Depends(verify_session)):
     if not all([TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM]):
         raise HTTPException(
             status_code=400,
             detail="Twilio not configured. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM to .env"
         )
+    # Anyone with a valid session could otherwise message any phone number
+    # through the platform's own Twilio account — restrict to the caller's
+    # own onboarded number unless they're a super admin.
+    clerk_user_id = session.get("_clerk_user_id", "")
+    if not is_super_admin(clerk_user_id):
+        from business_profiles_db import db_get_business_profile
+        profile = db_get_business_profile(clerk_user_id) or {}
+        if _normalize_wa(req.to_number) != _normalize_wa(profile.get("whatsapp_phone", "")):
+            raise HTTPException(status_code=403, detail="Only your own WhatsApp number can be used.")
     try:
         from twilio.rest import Client
     except ImportError:
@@ -790,9 +851,16 @@ async def notify_whatsapp(req: WhatsAppRequest, _session: dict = Depends(verify_
 
 
 @app.post("/api/notify/sms")
-async def notify_sms(req: WhatsAppRequest, _session: dict = Depends(verify_session)):
+async def notify_sms(req: WhatsAppRequest, session: dict = Depends(verify_session)):
     if not all([TWILIO_SID, TWILIO_TOKEN, TWILIO_SMS_FROM]):
         raise HTTPException(status_code=400, detail="Twilio SMS not configured. Add TWILIO_SMS_FROM to .env")
+    clerk_user_id = session.get("_clerk_user_id", "")
+    if not is_super_admin(clerk_user_id):
+        from business_profiles_db import db_get_business_profile
+        from web_utils import _normalize_phone
+        profile = db_get_business_profile(clerk_user_id) or {}
+        if _normalize_phone(req.to_number) != _normalize_phone(profile.get("whatsapp_phone", "")):
+            raise HTTPException(status_code=403, detail="Only your own number can be used.")
     try:
         from twilio.rest import Client
     except ImportError:
@@ -1087,8 +1155,23 @@ async def whatsapp_webhook(
 
 
 @app.post("/api/webhook/sms", response_class=PlainTextResponse)
-async def sms_webhook(From: str = Form(...), Body: str = Form(...)):
+async def sms_webhook(request: Request, From: str = Form(...), Body: str = Form(...)):
     """Twilio calls this when the recipient replies to the SMS."""
+    # Same signature check as the WhatsApp webhook above (main.py:879-893) —
+    # this one was missing entirely, letting anyone forge an APPROVE/REJECT
+    # for any pending approval with a single unauthenticated POST.
+    if TWILIO_TOKEN:
+        from twilio.request_validator import RequestValidator
+        form = await request.form()
+        params = {k: str(v) for k, v in form.items()}
+        signature = request.headers.get("X-Twilio-Signature", "")
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        signed_url = str(request.url.replace(scheme=proto))
+        if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
+            raise HTTPException(status_code=403, detail="Invalid Twilio signature")
+    else:
+        print("[NetraSocial] WARNING: TWILIO_AUTH_TOKEN not set — SMS webhook signature NOT verified.")
+
     sender = From.strip()
     text = Body.strip().upper()
 
@@ -1114,8 +1197,11 @@ async def sms_webhook(From: str = Form(...), Body: str = Form(...)):
 
 
 @app.post("/api/whatsapp/test-send")
-async def test_whatsapp_send(req: WhatsAppRequest, _session: dict = Depends(verify_session)):
-    """Test endpoint to diagnose WhatsApp issues"""
+async def test_whatsapp_send(req: WhatsAppRequest, session: dict = Depends(verify_session)):
+    """Test endpoint to diagnose WhatsApp issues — super admin only, since it
+    sends a real Twilio message to an arbitrary number with no other limit."""
+    if not is_super_admin(session.get("_clerk_user_id", "")):
+        raise HTTPException(status_code=403, detail="Admin only.")
     if not all([TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM]):
         return {"error": "Twilio not configured"}
 
