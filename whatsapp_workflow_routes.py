@@ -910,6 +910,7 @@ def publish_workflow_to_public_api(workflow_id: str) -> dict:
                 cover_image_url=wf.get("blog_cover_url", ""),
                 read_time=_estimate_read_time(article_md),
                 author=wf.get("website_name", ""),
+                faq=blog.get("faq") or [],
             )
             results["blog"] = {"success": bool(rec)}
         except Exception as exc:

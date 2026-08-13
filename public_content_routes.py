@@ -121,6 +121,67 @@ def _blog_out(rec: dict) -> dict:
     }
 
 
+def _build_article_schema(rec: dict, owner: dict) -> dict:
+    """
+    Deterministically-built JSON-LD (Article + FAQPage, if FAQ data exists,
+    + BreadcrumbList) for a single blog post — never AI-generated, since
+    schema.org validity matters more than any wording variation a model
+    might introduce. Only attached to the single-post endpoint, not the list
+    endpoint — Article/FAQPage schema belongs on the canonical page for that
+    content, not repeated per-item on an index page.
+
+    canonical_url assumes the common `{website_url}/blog/{slug}` convention
+    — a best-effort default since we don't control each client's actual site
+    routing, not a guarantee it matches every integration.
+    """
+    base_url = (owner.get("website_url") or "").rstrip("/")
+    canonical_url = f"{base_url}/blog/{rec['slug']}" if base_url else ""
+    business_name = owner.get("business_name") or rec.get("author") or ""
+
+    article: dict = {
+        "@type":        "Article",
+        "headline":     rec["title"],
+        "description":  rec["excerpt"],
+        "datePublished": rec["published_at"],
+        "dateModified":  rec.get("updated_at") or rec["published_at"],
+    }
+    if rec.get("cover_image_url"):
+        article["image"] = rec["cover_image_url"]
+    if business_name:
+        article["author"] = {"@type": "Organization", "name": business_name}
+        article["publisher"] = {"@type": "Organization", "name": business_name}
+    if canonical_url:
+        article["mainEntityOfPage"] = {"@type": "WebPage", "@id": canonical_url}
+
+    graph = [article]
+
+    valid_faq = [q for q in (rec.get("faq") or []) if q.get("question") and q.get("answer")]
+    if valid_faq:
+        graph.append({
+            "@type": "FAQPage",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": q["question"],
+                    "acceptedAnswer": {"@type": "Answer", "text": q["answer"]},
+                }
+                for q in valid_faq
+            ],
+        })
+
+    if canonical_url:
+        graph.append({
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Home", "item": base_url},
+                {"@type": "ListItem", "position": 2, "name": "Blog", "item": f"{base_url}/blog"},
+                {"@type": "ListItem", "position": 3, "name": rec["title"], "item": canonical_url},
+            ],
+        })
+
+    return {"@context": "https://schema.org", "@graph": graph}
+
+
 def _podcast_out(rec: dict) -> dict:
     return {
         "id":              rec["id"],
@@ -165,7 +226,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         rec = db_get_published_content_by_slug(owner["clerk_user_id"], "blog", post_slug)
         if not rec:
             raise HTTPException(status_code=404, detail="Post not found.")
-        return _blog_out(rec)
+        return {**_blog_out(rec), "schema": _build_article_schema(rec, owner)}
 
     @router.get("/api/public/{slug}/podcasts")
     @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)

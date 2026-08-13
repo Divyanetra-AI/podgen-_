@@ -12,6 +12,7 @@ from typing import List
 
 import google.generativeai as genai
 
+from ai_research_service import find_authoritative_sources
 from content_generator import generate_article
 
 logger = logging.getLogger("contentai.ai_content_service")
@@ -41,18 +42,25 @@ def run_content_generation(
     print(f"[Content] generation started — topic: {topic!r}, words: {target_words}")
     logger.info("Content generation starting for: %s", topic)
 
+    # Best-effort — find_authoritative_sources() already swallows its own
+    # errors and returns [] on any failure, so a slow/failed search here
+    # degrades to "article written without outbound citations," never blocks
+    # generation.
+    external_sources = find_authoritative_sources(topic, website_name, api_key, gemini_model)
+
     genai.configure(api_key=api_key)
     model = genai.GenerativeModel(gemini_model)
 
     result = generate_article(
-        model          = model,
-        topic          = topic,
-        keywords       = keywords,
-        website_name   = website_name,
-        tone           = tone,
-        target_words   = target_words,
-        content_angle  = content_angle,
-        internal_links = internal_links,
+        model            = model,
+        topic            = topic,
+        keywords         = keywords,
+        website_name     = website_name,
+        tone             = tone,
+        target_words     = target_words,
+        content_angle    = content_angle,
+        internal_links   = internal_links,
+        external_sources = external_sources,
     )
 
     article_len = len(result.get("article_content", ""))

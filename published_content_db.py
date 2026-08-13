@@ -13,6 +13,7 @@ Isolated module: no imports from main.py, routes, or DB helpers.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import secrets
@@ -46,6 +47,7 @@ if DB_AVAILABLE:
         read_time        = Column(String(20), default="")                 # blog only, e.g. "4 min read"
         author           = Column(String(120), default="")
         category         = Column(String(80), default="")
+        faq_json         = Column(Text, default="")                       # JSON list of {question, answer} — blog only, powers FAQPage schema
         workflow_id      = Column(String(20), default="")                 # traceability to WorkflowModel.id
         published_at     = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
         updated_at       = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -63,6 +65,17 @@ def _slugify(text: str) -> str:
     return slug[:140] or "untitled"
 
 
+def _safe_faq_list(raw: str) -> list:
+    """Rows published before faq_json existed have it empty/NULL — treat that as no FAQ, not an error."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
 def _pc_to_dict(rec) -> dict:
     return {
         "id":              rec.id,
@@ -78,6 +91,7 @@ def _pc_to_dict(rec) -> dict:
         "read_time":       rec.read_time or "",
         "author":          rec.author or "",
         "category":        rec.category or "",
+        "faq":             _safe_faq_list(rec.faq_json),
         "workflow_id":     rec.workflow_id or "",
         "published_at":    rec.published_at.isoformat() if rec.published_at else "",
         "updated_at":      rec.updated_at.isoformat() if rec.updated_at else "",
@@ -121,6 +135,7 @@ def db_upsert_published_content(
     read_time: str = "",
     author: str = "",
     category: str = "",
+    faq: Optional[list] = None,
 ) -> Optional[dict]:
     """
     Upsert keyed by (clerk_user_id, content_type, workflow_id) so re-running
@@ -159,6 +174,8 @@ def db_upsert_published_content(
             rec.read_time       = read_time
             rec.author          = author
             rec.category        = category
+            if faq:
+                rec.faq_json = json.dumps(faq)
             rec.updated_at      = datetime.now(timezone.utc)
             db.flush()
             return _pc_to_dict(rec)

@@ -473,3 +473,66 @@ def run_topic_research(
         "topic_cards":      topics,
         "research_summary": research_summary,
     }
+
+
+def find_authoritative_sources(
+    topic: str,
+    website_name: str,
+    api_key: str,
+    gemini_model: str = _GEMINI_MODEL_DEFAULT,
+) -> list:
+    """
+    Grounded search for 2-4 real, currently-live authoritative pages relevant
+    to `topic` — passed into content_generator.generate_article() as outbound
+    citation candidates (see external_sources there). Never invents URLs
+    itself; if the search returns nothing usable, returns [] and the article
+    is simply written without outbound citations rather than blocking on it.
+
+    Plain-text response, not JSON — same reason as suggest_simple_topics'
+    Step 1: requesting Search grounding and JSON output in the same call
+    silently breaks grounding (the model fabricates instead of searching).
+    Asking for a simple "Title | URL" line format keeps parsing trivial
+    without needing a second structuring call.
+    """
+    from google import genai as ng
+    from google.genai import types as gt
+
+    client = ng.Client(api_key=api_key)
+
+    prompt = f"""Search for 2-4 real, currently-live, authoritative web pages
+directly relevant to this topic for {website_name}, a business in this space:
+
+Topic: {topic}
+
+Prefer well-established, credible sources — established publications,
+industry bodies, government/edu sites, or widely-recognized reference sites
+(e.g. Wikipedia) — over blogs or unknown sites. Only include a page you can
+verify actually exists from search; do not guess or pad the list.
+
+Respond as a plain list, one source per line, in exactly this format and
+nothing else:
+Title of the page | https://the-real-url.com/path"""
+
+    try:
+        resp = client.models.generate_content(
+            model=gemini_model,
+            contents=prompt,
+            config=gt.GenerateContentConfig(
+                tools=[gt.Tool(google_search=gt.GoogleSearch())],
+            ),
+        )
+        text = (resp.text or "").strip() if resp.candidates else ""
+    except Exception as exc:
+        logger.warning("find_authoritative_sources failed for %r: %s", topic, exc)
+        return []
+
+    sources = []
+    for line in text.splitlines():
+        line = line.strip().lstrip("-•").strip()
+        if "|" not in line:
+            continue
+        title, _, url = line.partition("|")
+        title, url = title.strip(), url.strip()
+        if title and url.startswith(("http://", "https://")):
+            sources.append({"title": title, "url": url})
+    return sources[:4]

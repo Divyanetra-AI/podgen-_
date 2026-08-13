@@ -371,6 +371,10 @@ def _run_migrations() -> None:
             "add workflows.scheduled_publish_at",
             "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS scheduled_publish_at TIMESTAMPTZ",
         ),
+        (
+            "add published_content.faq_json",
+            "ALTER TABLE published_content ADD COLUMN IF NOT EXISTS faq_json TEXT DEFAULT ''",
+        ),
     ]
 
     for label, sql in migrations:

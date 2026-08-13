@@ -62,6 +62,7 @@ def generate_article(
     target_words: int = 1500,
     content_angle: str = "",
     internal_links: List[dict] | None = None,
+    external_sources: List[dict] | None = None,
 ) -> dict:
     """
     Call the model to produce a fully-structured SEO article.
@@ -79,6 +80,14 @@ def generate_article(
     recently-published posts (from published_content_db.db_list_published_content)
     — offered as candidates for the writer to link to naturally where
     genuinely relevant, not forced into every article.
+
+    external_sources: [{"title": ..., "url": ...}, ...] real, currently-live
+    authoritative pages (from ai_research_service.find_authoritative_sources,
+    a grounded search call) — same "offer real candidates, never let the
+    model invent its own" pattern as internal_links. Outbound links to
+    fabricated URLs are worse than no outbound links at all (dead/wrong
+    citations actively hurt trust), so the model is never asked to produce
+    a URL on its own here.
     """
     kw_str = ", ".join(keywords[:8]) if keywords else "identify the most relevant keywords"
     print(f"[Content] building prompt for topic: {topic!r}")
@@ -98,6 +107,21 @@ text. Do NOT force a link where there's no real relevance, and never invent
 a slug not listed here:
 {candidates}"""
 
+    external_links_line = ""
+    if external_sources:
+        ext_candidates = "\n".join(f'  - "{s["title"]}" → {s["url"]}' for s in external_sources[:4] if s.get("title") and s.get("url"))
+        if ext_candidates:
+            external_links_line = f"""
+
+External source candidates — real, currently-live authoritative pages found
+via search. Cite 1-3 of them naturally as outbound Markdown links (e.g.
+[specific claim or term](url)) at the point where you reference the fact or
+idea they support — this is what search engines and AI answer engines weigh
+as a trust signal. Do NOT force one in where nothing you're writing actually
+relates to it, and NEVER write a URL that isn't in this list — an invented
+citation is worse than no citation:
+{ext_candidates}"""
+
     # article_content is deliberately requested OUTSIDE the JSON object, as
     # raw Markdown after a plain-text delimiter — not as a JSON string value.
     # Long free-text with embedded quotes/apostrophes is exactly what breaks
@@ -111,7 +135,21 @@ Topic: {topic}
 Target keywords: {kw_str}
 Tone: {tone}
 Target length: ~{target_words} words
-Brand: {website_name}{angle_line}{links_line}
+Brand: {website_name}{angle_line}{links_line}{external_links_line}
+
+SEO and trust requirements — these affect how search engines and AI answer
+engines (Google AI Overviews, ChatGPT, Perplexity) rank and cite this piece,
+not just how it reads:
+- Weave 2-3 of the target keywords above naturally into H2 section headings
+  themselves, not just the body text under them — do not force it into every
+  heading, only where it reads naturally.
+- Write from genuine, specific expertise: concrete examples, real numbers,
+  and precise claims beat generic statements. Never state a specific
+  statistic, date, or fact you cannot support — vague ("many businesses...")
+  is safer than a confident-sounding invented specific.
+- Keep it broadly readable: vary sentence length, avoid stacking more than
+  one jargon term per sentence, and keep paragraphs to 2-4 sentences so the
+  piece stays scannable, not a wall of text.
 
 Respond in exactly this two-part format:
 

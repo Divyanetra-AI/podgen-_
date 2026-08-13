@@ -59,6 +59,40 @@
     return d.innerHTML;
   }
 
+  // This widget renders every item as an expand-in-place card on ONE page —
+  // there's no dedicated per-post URL to route to. That means the full
+  // Article/FAQPage schema the single-post API endpoint returns doesn't fit
+  // here (it needs a real canonical URL per post, which doesn't exist in
+  // this integration). What DOES fit: an ItemList describing the collection
+  // shown on this page, so search engines still see it as a real content
+  // listing rather than an opaque JS-rendered block.
+  function injectListSchema(items, type) {
+    var schema = {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      "itemListElement": items.map(function (item, i) {
+        return {
+          "@type": "ListItem",
+          "position": i + 1,
+          "item": {
+            "@type": type === "posts" ? "BlogPosting" : "PodcastEpisode",
+            "headline": item.title || "",
+            "description": item.description || "",
+            "image": item.image || undefined,
+            "datePublished": item.date || undefined,
+          },
+        };
+      }),
+    };
+    var existing = document.getElementById("netrasocial-embed-schema");
+    if (existing) existing.remove();
+    var tag = document.createElement("script");
+    tag.type = "application/ld+json";
+    tag.id = "netrasocial-embed-schema";
+    tag.textContent = JSON.stringify(schema);
+    document.head.appendChild(tag);
+  }
+
   var endpoint = apiBase + "/api/public/" + encodeURIComponent(clientSlug) + "/" + type + "?limit=" + limit;
 
   fetch(endpoint)
@@ -107,6 +141,7 @@
       });
       el.innerHTML = "";
       el.appendChild(grid);
+      injectListSchema(items, type);
     })
     .catch(function (err) {
       console.error("[netrasocial-embed]", err);
