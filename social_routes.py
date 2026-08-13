@@ -6,8 +6,12 @@ POST /api/generate-social
 Uses create_router(verify_session) factory pattern to avoid circular imports.
 Imports social_db as a side-effect so AiSocialPost is registered with Base.metadata
 before startup_event() calls init_db() → create_all().
+
+Deliberately NOT using `from __future__ import annotations` — it breaks
+FastAPI's request-body binding on endpoints wrapped by slowapi's rate-limit
+decorator (see whatsapp_workflow_routes.py's module docstring for the full
+explanation).
 """
-from __future__ import annotations
 
 import logging
 import os

@@ -19,8 +19,20 @@ Twilio: direct HTTP POST to Twilio REST (requests + HTTPBasicAuth) — non-block
         unlike the blocking poll in /api/notify/whatsapp which is kept as-is.
 Gemini: calls ai_content_service.run_content_generation() — no prompt duplication.
 DB: uses whatsapp_workflow_db CRUD helpers — separate workflows table.
+
+Deliberately NOT using `from __future__ import annotations` here (unlike most
+other modules in this codebase) — with it enabled, slowapi's rate-limit
+decorator (see the @_public_content_limiter.limit(...) calls below) breaks
+FastAPI's request-body binding on every endpoint it wraps. The decorator's
+functools.wraps-based wrapper lives in slowapi's own module, so when
+annotations are lazy strings, FastAPI's get_type_hints() resolves them
+against slowapi's globals instead of this module's — WorkflowStartRequest/
+BackgroundTasks/etc. aren't found there, resolution silently fails, and
+FastAPI falls back to treating those parameters as required query params
+(reproduced directly: POST /api/workflow/start returned 422 "req"/
+"background_tasks" missing from query). Confirmed safe to remove — nothing
+in this file relies on deferred/forward-reference type evaluation.
 """
-from __future__ import annotations
 
 import json
 import logging

@@ -4,8 +4,12 @@ Content Routes — FastAPI router factory for Phase 5 AI content generation.
 Uses create_router(verify_session) factory to avoid circular imports with main.py.
 Imports content_db as a side-effect so AiArticle is registered with Base.metadata
 before startup_event() calls init_db() → create_all().
+
+Deliberately NOT using `from __future__ import annotations` — it breaks
+FastAPI's request-body binding on endpoints wrapped by slowapi's rate-limit
+decorator (see whatsapp_workflow_routes.py's module docstring for the full
+explanation).
 """
-from __future__ import annotations
 
 import logging
 import os

@@ -5,8 +5,12 @@ POST /api/generate-social-image
 
 Completely additive — does NOT touch /api/generate-social, social_db,
 social_generator, or any existing table.
+
+Deliberately NOT using `from __future__ import annotations` — it breaks
+FastAPI's request-body binding on endpoints wrapped by slowapi's rate-limit
+decorator (see whatsapp_workflow_routes.py's module docstring for the full
+explanation).
 """
-from __future__ import annotations
 
 import logging
 import os

@@ -3,8 +3,13 @@ Topic Research Routes — isolated FastAPI router for POST /api/research-topics.
 
 Uses a factory function so that verify_session (defined in main.py) is injected
 as a Depends callable, avoiding circular imports entirely.
+
+Deliberately NOT using `from __future__ import annotations` — it breaks
+FastAPI's request-body binding on endpoints wrapped by slowapi's rate-limit
+decorator (see whatsapp_workflow_routes.py's module docstring for the full
+explanation; reproduced directly here too — POST /api/research-topics
+returned 422 with "req" reported as a missing query param).
 """
-from __future__ import annotations
 
 import logging
 import os
