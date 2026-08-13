@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 
 from admin_utils import is_super_admin
@@ -32,7 +32,10 @@ from business_profiles_db import (
     db_list_all_business_profiles,
     db_upsert_business_profile,
 )
+from business_routes import _compute_first_next_run
 from database import db_get_user_email
+from whatsapp_workflow_db import wf_list_by_clerk_user
+from zernio_db import db_get_zernio_profile
 
 logger = logging.getLogger("contentai.admin_routes")
 
@@ -44,6 +47,22 @@ class ReviewRequest(BaseModel):
     # normally needs no plan override at all. Set only when the admin wants
     # to grant a DIFFERENT plan than what was requested.
     plan: Optional[str] = None
+
+
+class AdminScheduleRequest(BaseModel):
+    """
+    Ongoing schedule/plan control — unlike ReviewRequest above (one-time,
+    at approval), this lets an admin adjust an already-approved client's
+    plan or timing at any point, e.g. to fix a client stuck on the wrong
+    cadence or timezone without needing them to change it themselves.
+    Same field semantics as business_routes.py's ProfileUpdateRequest
+    (-1 on publish_hour_local clears it back to publish-immediately).
+    """
+    plan:               Optional[str] = None
+    timezone:           Optional[str] = None
+    run_hour_local:     Optional[int] = None
+    publish_hour_local: Optional[int] = None
+    anchor_weekday:     Optional[int] = None
 
 
 def _require_admin(session: dict) -> str:
@@ -101,5 +120,154 @@ def create_router(verify_session: Callable) -> APIRouter:
             clerk_user_id[:14], status, f" (plan -> {granted_plan})" if granted_plan else "",
         )
         return {"success": True, "clerk_user_id": clerk_user_id, "approval_status": status, "plan": granted_plan or None}
+
+    @router.get("/api/admin/clients/{clerk_user_id}")
+    async def client_detail(clerk_user_id: str, session: dict = Depends(verify_session)):
+        """
+        Everything an admin needs to diagnose one client without leaving the
+        page: their profile, which platforms are actually connected (not
+        just what they claim), and a breakdown of their workflow history by
+        status — a client stuck with several non-terminal rows is exactly
+        the "why didn't my content go out" pattern this exists to surface.
+        """
+        _require_admin(session)
+        profile = db_get_business_profile(clerk_user_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail="No such client.")
+        profile["email"] = db_get_user_email(clerk_user_id)
+
+        zernio = db_get_zernio_profile(clerk_user_id) or {}
+        connections = {
+            "linkedin":       bool(zernio.get("account_id")),
+            "linkedin_org":   zernio.get("organization_name", ""),
+            "twitter":        bool(zernio.get("twitter_account_id")),
+            "instagram":      bool(zernio.get("instagram_account_id")),
+            "googlebusiness": bool(zernio.get("googlebusiness_account_id")),
+            "facebook":       bool(zernio.get("facebook_account_id")),
+        }
+
+        workflows = wf_list_by_clerk_user(clerk_user_id, limit=500)
+        status_counts: dict = {}
+        for w in workflows:
+            status_counts[w["status"]] = status_counts.get(w["status"], 0) + 1
+
+        return {
+            "profile":         profile,
+            "connections":     connections,
+            "workflow_counts": status_counts,
+            "workflow_total":  len(workflows),
+        }
+
+    @router.get("/api/admin/clients/{clerk_user_id}/workflows")
+    async def client_workflows(clerk_user_id: str, session: dict = Depends(verify_session)):
+        """
+        Lightweight workflow list for the admin detail page — the full
+        per-workflow record (blog/podcast/social content, ~10-30KB each)
+        isn't needed to see status/timing at a glance, so only the fields
+        the list view actually renders are returned.
+        """
+        _require_admin(session)
+        workflows = wf_list_by_clerk_user(clerk_user_id, limit=100)
+        return {
+            "workflows": [
+                {
+                    "id":                   w["id"],
+                    "status":               w["status"],
+                    "url":                  w["url"],
+                    "website_name":         w["website_name"],
+                    "selected_topic":       w["selected_topic"],
+                    "user_phone":           w["user_phone"],
+                    "created_at":           w["created_at"],
+                    "updated_at":           w["updated_at"],
+                    "scheduled_publish_at": w["scheduled_publish_at"],
+                }
+                for w in workflows
+            ]
+        }
+
+    @router.post("/api/admin/clients/{clerk_user_id}/trigger-run")
+    async def trigger_run(
+        clerk_user_id: str,
+        background_tasks: BackgroundTasks,
+        session: dict = Depends(verify_session),
+    ):
+        """
+        Force this client's pipeline to run right now, bypassing next_run_at
+        entirely — the direct fix for "why didn't my content go out today"
+        instead of waiting on/debugging the scheduler. Reuses
+        scheduler_service._trigger_pipeline_for_profile(), which already
+        guards against a second run starting while one is active on the same
+        number, so this is safe to click even if unsure whether one's
+        already in flight.
+        """
+        _require_admin(session)
+        profile = db_get_business_profile(clerk_user_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail="No such client.")
+        if not profile.get("whatsapp_phone"):
+            raise HTTPException(status_code=400, detail="Client has no WhatsApp number on file.")
+
+        from scheduler_service import _trigger_pipeline_for_profile
+        background_tasks.add_task(_trigger_pipeline_for_profile, profile)
+        logger.info("Admin-triggered pipeline run — client %s", clerk_user_id[:14])
+        return {"success": True}
+
+    @router.post("/api/admin/clients/{clerk_user_id}/schedule")
+    async def update_schedule(
+        clerk_user_id: str,
+        req: AdminScheduleRequest,
+        session: dict = Depends(verify_session),
+    ):
+        _require_admin(session)
+        current = db_get_business_profile(clerk_user_id)
+        if not current:
+            raise HTTPException(status_code=404, detail="No such client.")
+
+        fields: dict = {}
+        if req.plan is not None:
+            plan = req.plan.strip().lower()
+            if plan not in PLAN_CADENCE:
+                raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', or 'pro'.")
+            fields["plan"] = plan
+            fields["cadence"] = PLAN_CADENCE[plan]
+        if req.timezone is not None:
+            from zoneinfo import ZoneInfo
+            try:
+                ZoneInfo(req.timezone)
+            except Exception:
+                raise HTTPException(status_code=400, detail=f"Unknown timezone: {req.timezone}")
+            fields["timezone"] = req.timezone
+        if req.run_hour_local is not None:
+            if not 0 <= req.run_hour_local <= 23:
+                raise HTTPException(status_code=400, detail="run_hour_local must be 0-23.")
+            fields["run_hour_local"] = req.run_hour_local
+        if req.publish_hour_local is not None:
+            if req.publish_hour_local == -1:
+                fields["publish_hour_local"] = None
+            elif 0 <= req.publish_hour_local <= 23:
+                fields["publish_hour_local"] = req.publish_hour_local
+            else:
+                raise HTTPException(status_code=400, detail="publish_hour_local must be 0-23, or -1 to clear it.")
+        if req.anchor_weekday is not None:
+            if not 0 <= req.anchor_weekday <= 6:
+                raise HTTPException(status_code=400, detail="anchor_weekday must be 0-6 (0=Monday).")
+            fields["anchor_weekday"] = req.anchor_weekday
+
+        if not fields:
+            return {"success": True, "profile": current}
+
+        # Same re-anchor rule as the client's own self-service edit
+        # (business_routes.py) — otherwise a changed run_hour_local/timezone
+        # doesn't take effect until whatever run was already queued fires.
+        if {"run_hour_local", "anchor_weekday", "timezone"} & fields.keys():
+            run_hour_local = fields.get("run_hour_local", current.get("run_hour_local", 8))
+            tz_name = fields.get("timezone", current.get("timezone", "Asia/Kolkata"))
+            fields["next_run_at"] = _compute_first_next_run(run_hour_local, tz_name)
+
+        ok = db_upsert_business_profile(clerk_user_id, **fields)
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to update schedule.")
+        logger.info("Admin schedule update — client %s: %s", clerk_user_id[:14], list(fields.keys()))
+        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     return router

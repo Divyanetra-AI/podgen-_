@@ -1,13 +1,48 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, RefreshCw, Users } from 'lucide-react';
-import { Card, CardHeader, Button, Badge, Select, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
-import { getAdminClients, reviewClient } from '../../api';
-import type { AdminClient } from '../../types';
+import {
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  Users,
+  ArrowLeft,
+  PlayCircle,
+  StopCircle,
+  Save,
+  Check,
+} from 'lucide-react';
+import { Card, CardHeader, Button, Field, Select, Badge, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
+import {
+  getAdminClients,
+  reviewClient,
+  getAdminClientDetail,
+  getAdminClientWorkflows,
+  triggerAdminRun,
+  updateAdminSchedule,
+  cancelWorkflow,
+} from '../../api';
+import type { AdminClient, AdminClientDetail, AdminWorkflowSummary } from '../../types';
+
+const TIMEZONES = [
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+  'UTC',
+];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const TERMINAL_STATUSES = new Set(['approved', 'rejected', 'error']);
 
 export const Admin: React.FC = () => {
   const [clients, setClients] = useState<AdminClient[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   // The client already requested a plan via the dashboard's plan-selection
   // screen before ever reaching this queue — this only tracks an admin
   // choosing to grant something DIFFERENT than what was requested. Keyed
@@ -74,11 +109,15 @@ export const Admin: React.FC = () => {
     }
   };
 
+  if (selectedId) {
+    return <ClientDetail clerkUserId={selectedId} onBack={() => setSelectedId(null)} />;
+  }
+
   return (
     <div>
       <PageHeader
         title="Admin"
-        sub="Review and approve client plans."
+        sub="Review client plans, and open a client for detailed controls."
         action={
           <button
             onClick={() => void load()}
@@ -109,7 +148,12 @@ export const Admin: React.FC = () => {
                   className="flex items-center justify-between gap-4 p-4 border border-slate-200 rounded-2xl"
                 >
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-900 truncate">{c.business_name || c.email}</div>
+                    <button
+                      onClick={() => setSelectedId(c.clerk_user_id)}
+                      className="font-bold text-slate-900 truncate hover:text-emerald-700 hover:underline cursor-pointer text-left"
+                    >
+                      {c.business_name || c.email}
+                    </button>
                     <div className="text-sm text-slate-500 truncate">
                       {c.contact_name ? `${c.contact_name} · ` : ''}
                       {c.email}
@@ -173,6 +217,316 @@ export const Admin: React.FC = () => {
           )}
         </div>
       </Card>
+    </div>
+  );
+};
+
+const STATUS_COLOR: Record<string, 'emerald' | 'rose' | 'amber' | 'slate'> = {
+  approved: 'emerald',
+  rejected: 'rose',
+  error: 'rose',
+  waiting_approval: 'amber',
+  preview_sent: 'amber',
+  waiting_selection: 'amber',
+  generating: 'amber',
+  researching_topics: 'amber',
+  submitted: 'slate',
+};
+
+const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ clerkUserId, onBack }) => {
+  const [detail, setDetail] = useState<AdminClientDetail | null>(null);
+  const [workflows, setWorkflows] = useState<AdminWorkflowSummary[] | null>(null);
+  const [error, setError] = useState('');
+  const [busyWf, setBusyWf] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [ranJustNow, setRanJustNow] = useState(false);
+
+  // Schedule editor — seeded from the loaded profile, only sent to the
+  // server on explicit Save (not live-synced) so an admin can freely change
+  // several fields before committing, same UX as the client's own WhatsApp
+  // Flow schedule card.
+  const [plan, setPlan] = useState<'starter' | 'growth' | 'pro'>('starter');
+  const [timezone, setTimezone] = useState('Asia/Kolkata');
+  const [runHour, setRunHour] = useState(8);
+  const [publishHour, setPublishHour] = useState(-1);
+  const [anchorWeekday, setAnchorWeekday] = useState(0);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
+
+  const load = () => {
+    setError('');
+    Promise.all([getAdminClientDetail(clerkUserId), getAdminClientWorkflows(clerkUserId)])
+      .then(([d, w]) => {
+        setDetail(d);
+        setWorkflows(w.workflows);
+        setPlan((d.profile.plan || 'starter') as 'starter' | 'growth' | 'pro');
+        setTimezone(d.profile.timezone || 'Asia/Kolkata');
+        setRunHour(d.profile.run_hour_local ?? 8);
+        setPublishHour(d.profile.publish_hour_local ?? -1);
+        setAnchorWeekday(d.profile.anchor_weekday ?? 0);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load client.'));
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clerkUserId]);
+
+  const handleAbandon = async (workflowId: string) => {
+    setBusyWf(workflowId);
+    setError('');
+    try {
+      await cancelWorkflow(workflowId);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to abandon workflow.');
+    } finally {
+      setBusyWf(null);
+    }
+  };
+
+  const handleRunNow = async () => {
+    setRunning(true);
+    setError('');
+    setRanJustNow(false);
+    try {
+      await triggerAdminRun(clerkUserId);
+      setRanJustNow(true);
+      // The run happens in a background task server-side — give it a moment
+      // then refresh so the new workflow shows up in the list below.
+      setTimeout(load, 3000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to trigger run.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const saveSchedule = async () => {
+    setSavingSchedule(true);
+    setError('');
+    setScheduleSaved(false);
+    try {
+      await updateAdminSchedule(clerkUserId, {
+        plan,
+        timezone,
+        run_hour_local: runHour,
+        publish_hour_local: publishHour,
+        anchor_weekday: anchorWeekday,
+      });
+      setScheduleSaved(true);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to save schedule.');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  return (
+    <div>
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-emerald-700 cursor-pointer mb-4"
+      >
+        <ArrowLeft className="w-4 h-4" /> Back to clients
+      </button>
+
+      {error && (
+        <div className="mb-5">
+          <ErrorBanner message={error} />
+        </div>
+      )}
+
+      {!detail || !workflows ? (
+        <Spinner />
+      ) : (
+        <>
+          <PageHeader
+            title={detail.profile.business_name || detail.profile.email}
+            sub={[detail.profile.contact_name, detail.profile.email, detail.profile.whatsapp_phone]
+              .filter(Boolean)
+              .join('  ·  ')}
+          />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+            <Card>
+              <CardHeader title="Overview" />
+              <div className="p-6 space-y-3 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Plan</span>
+                  <Badge color={detail.profile.plan ? 'emerald' : 'slate'}>{detail.profile.plan || 'none'}</Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Approval status</span>
+                  <Badge
+                    color={
+                      detail.profile.approval_status === 'approved'
+                        ? 'emerald'
+                        : detail.profile.approval_status === 'rejected'
+                        ? 'rose'
+                        : 'amber'
+                    }
+                  >
+                    {detail.profile.approval_status}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Website</span>
+                  <span className="text-slate-800 truncate max-w-[220px]">{detail.profile.website_url || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">Public slug</span>
+                  <span className="text-slate-800">{detail.profile.public_slug || '—'}</span>
+                </div>
+                <div className="pt-2 border-t border-slate-100">
+                  <div className="text-slate-500 mb-1.5">Workflows ({detail.workflow_total} total)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(detail.workflow_counts).map(([status, count]) => (
+                      <Badge key={status} color={STATUS_COLOR[status] || 'slate'}>
+                        {status.replace('_', ' ')}: {count}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card>
+              <CardHeader title="Connected platforms" />
+              <div className="p-6 space-y-2 text-sm">
+                {[
+                  ['LinkedIn', detail.connections.linkedin, detail.connections.linkedin_org],
+                  ['Twitter / X', detail.connections.twitter, ''],
+                  ['Instagram', detail.connections.instagram, ''],
+                  ['Google Business Profile', detail.connections.googlebusiness, ''],
+                  ['Facebook', detail.connections.facebook, ''],
+                ].map(([label, connected, extra]) => (
+                  <div key={label as string} className="flex items-center justify-between">
+                    <span className="text-slate-700">
+                      {label}
+                      {extra ? <span className="text-slate-400"> · {extra as string}</span> : null}
+                    </span>
+                    <Badge color={connected ? 'emerald' : 'slate'}>{connected ? 'Connected' : 'Not connected'}</Badge>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          <Card className="mb-5">
+            <CardHeader title="Schedule & plan" sub="Ongoing control — takes effect on this client's next scheduled run." />
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <Field label="Plan">
+                  <Select value={plan} onChange={(e) => setPlan(e.target.value as typeof plan)}>
+                    <option value="starter">Starter (weekly)</option>
+                    <option value="growth">Growth (3-day)</option>
+                    <option value="pro">Pro (weekdays)</option>
+                  </Select>
+                </Field>
+                <Field label="Topics time">
+                  <Select value={runHour} onChange={(e) => setRunHour(Number(e.target.value))}>
+                    {HOURS.map((h) => (
+                      <option key={h} value={h}>
+                        {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Publish time">
+                  <Select value={publishHour} onChange={(e) => setPublishHour(Number(e.target.value))}>
+                    <option value={-1}>Immediately after approval</option>
+                    {HOURS.map((h) => (
+                      <option key={h} value={h}>
+                        {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Timezone">
+                  <Select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                    {TIMEZONES.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <Field label="Weekly anchor day" hint={plan === 'starter' ? undefined : 'Only used on the Starter (weekly) plan'}>
+                <Select
+                  value={anchorWeekday}
+                  onChange={(e) => setAnchorWeekday(Number(e.target.value))}
+                  disabled={plan !== 'starter'}
+                  className="!w-auto"
+                >
+                  {WEEKDAYS.map((d, i) => (
+                    <option key={d} value={i}>
+                      {d}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <div className="flex items-center gap-3">
+                <Button onClick={saveSchedule} loading={savingSchedule}>
+                  {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+                  {scheduleSaved ? 'Saved' : 'Save schedule'}
+                </Button>
+                <Button variant="secondary" onClick={handleRunNow} loading={running}>
+                  <PlayCircle className="w-4 h-4" />
+                  {ranJustNow ? 'Run started' : 'Run pipeline now'}
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="Workflow history" sub="Abandon any non-terminal row stuck on this client's number." />
+            <div className="p-6">
+              {workflows.length === 0 ? (
+                <EmptyState icon={<Users className="w-8 h-8" />} title="No workflows yet" />
+              ) : (
+                <div className="space-y-2">
+                  {workflows.map((w) => {
+                    const stuck = !TERMINAL_STATUSES.has(w.status);
+                    return (
+                      <div
+                        key={w.id}
+                        className="flex items-center justify-between gap-4 p-3 border border-slate-200 rounded-xl text-sm"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-800">{w.id}</span>
+                            <Badge color={STATUS_COLOR[w.status] || 'slate'}>{w.status.replace('_', ' ')}</Badge>
+                          </div>
+                          <div className="text-slate-500 truncate">
+                            {w.selected_topic || w.website_name || w.url}
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            {new Date(w.created_at).toLocaleString()}
+                          </div>
+                        </div>
+                        {stuck && (
+                          <Button
+                            variant="danger"
+                            loading={busyWf === w.id}
+                            onClick={() => handleAbandon(w.id)}
+                            className="shrink-0"
+                          >
+                            <StopCircle className="w-4 h-4" /> Abandon
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 };

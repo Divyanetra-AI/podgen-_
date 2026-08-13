@@ -30,6 +30,40 @@ export interface AdminClient extends BusinessProfile {
   email: string;
 }
 
+export interface AdminClientDetail {
+  profile: AdminClient;
+  connections: {
+    linkedin: boolean;
+    linkedin_org: string;
+    twitter: boolean;
+    instagram: boolean;
+    googlebusiness: boolean;
+    facebook: boolean;
+  };
+  workflow_counts: Record<string, number>;
+  workflow_total: number;
+}
+
+export interface AdminWorkflowSummary {
+  id: string;
+  status: WorkflowStatus;
+  url: string;
+  website_name: string;
+  selected_topic: string;
+  user_phone: string;
+  created_at: string;
+  updated_at: string;
+  scheduled_publish_at: string;
+}
+
+export interface AdminScheduleFields {
+  plan: 'starter' | 'growth' | 'pro';
+  timezone: string;
+  run_hour_local: number;
+  publish_hour_local: number;
+  anchor_weekday: number;
+}
+
 export interface Topic {
   title: string;
   description: string;

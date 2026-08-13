@@ -2,6 +2,9 @@ import type {
   AdAccount,
   AdCampaign,
   AdminClient,
+  AdminClientDetail,
+  AdminScheduleFields,
+  AdminWorkflowSummary,
   AudioResult,
   BlogResult,
   BusinessProfile,
@@ -190,3 +193,11 @@ export const reviewClient = (
     approval_status,
     plan,
   });
+export const getAdminClientDetail = (clerk_user_id: string) =>
+  get<AdminClientDetail>(`/api/admin/clients/${clerk_user_id}`);
+export const getAdminClientWorkflows = (clerk_user_id: string) =>
+  get<{ workflows: AdminWorkflowSummary[] }>(`/api/admin/clients/${clerk_user_id}/workflows`);
+export const triggerAdminRun = (clerk_user_id: string) =>
+  post<{ success: true }>(`/api/admin/clients/${clerk_user_id}/trigger-run`);
+export const updateAdminSchedule = (clerk_user_id: string, fields: Partial<AdminScheduleFields>) =>
+  post<{ success: true; profile: BusinessProfile }>(`/api/admin/clients/${clerk_user_id}/schedule`, fields);
