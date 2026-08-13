@@ -77,6 +77,32 @@ def compute_next_run(profile: dict, after: datetime) -> datetime:
     return target.astimezone(timezone.utc)
 
 
+_STUCK_STATUS_NUDGE = {
+    "waiting_selection": "you still have topic options waiting for your reply — reply with a number to pick one",
+    "preview_sent":      "your last blog draft is still waiting on your reply — reply APPROVE to publish it or REJECT to discard it",
+    "waiting_approval":  "your last blog draft is still waiting on your reply — reply APPROVE to publish it or REJECT to discard it",
+}
+
+
+def _nudge_stuck_workflow(phone: str, existing: dict) -> None:
+    """
+    Tell the client why today's scheduled content didn't arrive, instead of
+    silently skipping (see _trigger_pipeline_for_profile). Best-effort —
+    _wa_send_free_form() already swallows its own errors (e.g. no active 24h
+    WhatsApp session) and returns None rather than raising, same as every
+    other proactive send in this codebase (send_performance_digest).
+    """
+    reason = _STUCK_STATUS_NUDGE.get(
+        existing["status"], "your last pipeline run is still waiting on a reply from you",
+    )
+    _wa_send_free_form(
+        phone,
+        f"👋 Today's scheduled content run didn't go out because {reason}. "
+        f"Reply now to clear it — your next scheduled run will go through normally, "
+        f"or start a fresh one anytime from your dashboard.",
+    )
+
+
 def _trigger_pipeline_for_profile(profile: dict) -> None:
     """
     Reuses the exact same building blocks the manual "Analyse & Start
@@ -88,14 +114,18 @@ def _trigger_pipeline_for_profile(profile: dict) -> None:
     # Skip if this number already has an active conversation — incoming
     # WhatsApp replies resolve to a workflow by phone number alone, so
     # starting a second one mid-conversation would hijack the user's replies
-    # away from whatever they're already talking to the bot about. Retried
-    # automatically next cycle (next_run_at still advances as normal).
+    # away from whatever they're already talking to the bot about. next_run_at
+    # still advances to the following scheduled slot regardless (see the
+    # `finally` block in run_due_pipelines()), so without the nudge below this
+    # was a SILENT skip — a client who never replied to yesterday's approval
+    # would just never notice today's run never happened at all.
     existing = wf_find_active_by_phone(profile["whatsapp_phone"])
     if existing:
         logger.info(
             "scheduled run skipped — %s already has an active workflow (#%s, %s)",
             profile["clerk_user_id"][:14], existing["id"], existing["status"],
         )
+        _nudge_stuck_workflow(profile["whatsapp_phone"], existing)
         return
 
     import os
