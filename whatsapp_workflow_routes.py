@@ -107,7 +107,7 @@ _OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
 
 _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # consent ping (unused — see research_and_send_topics)
 _TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
-_TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # good-morning + domain insight, sent before the topic list
+_TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # 3-var personalised greeting sent before the topic list — see research_and_send_topics
 
 _TWILIO_MESSAGES_URL = (
     f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}/Messages.json"
@@ -261,11 +261,28 @@ def research_and_send_topics(
     round-trip rather than a real requirement, so it's skipped now; the
     topics list itself is normally the first message the client receives.
 
-    If TWILIO_TEMPLATE_GREETING_SID is configured, a short "good morning +
-    what's trending in your domain" greeting (also an approved template —
-    required, since it can be the very first message of a conversation) is
-    sent immediately before the topic list. Optional: if unset, behavior is
-    unchanged from before.
+    If TWILIO_TEMPLATE_GREETING_SID is configured, a personalised greeting
+    (also an approved template — required, since it can be the very first
+    message of a conversation) is sent immediately before the topic list.
+    Optional: if unset, behavior is unchanged from before.
+
+    Its three variables are {{1}} the client's first name (or "there" on
+    admin demos, where no name is known), {{2}} the business name, and
+    {{3}} a one-line grounded insight naming the real story behind today's
+    topics — the point being to show the research actually happened rather
+    than opening cold with a bare list.
+
+    NOTE: whether this arrives at all depends on the template's Meta
+    CATEGORY, not on its wording being friendly. A template categorised
+    MARKETING is throttled to recipients who have never engaged with the
+    business number, which is exactly what a cold demo prospect is —
+    confirmed in production, where topics-list sends to two brand-new demo
+    numbers both came back undelivered with Twilio error 63049 ("Meta chose
+    not to deliver this WhatsApp marketing message") while the same template
+    delivered normally to an already-engaged number. Submit this greeting as
+    UTILITY, and keep the copy transactional ("your requested research is
+    ready") rather than promotional, since Meta assigns the category largely
+    from the wording.
 
     page_summary is the already-scraped page content from workflow_start()'s
     URL analysis — passed through as grounding context so topics are about
@@ -311,12 +328,14 @@ def research_and_send_topics(
     niche_profile    = None
     audience_profile = None
     custom_topics    = None
+    contact_name     = ""
     if clerk_user_id and not is_demo:
         from business_profiles_db import db_get_business_profile
         profile = db_get_business_profile(clerk_user_id) or {}
         niche_profile    = profile.get("niche_json") or None
         audience_profile = profile.get("audience_json") or None
         custom_topics    = profile.get("custom_topics") or None
+        contact_name     = profile.get("contact_name") or ""
 
     try:
         avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
@@ -339,7 +358,18 @@ def research_and_send_topics(
         if _TMPL_GREETING:
             insight = generate_domain_insight(brand, topics, eff_key, eff_model, context=page_summary)
             if insight:
-                _wa_send_template(phone, _TMPL_GREETING, {"1": brand, "2": insight})
+                # First name only — "Good morning Navnit" reads far better
+                # than a full contact name or a company name in a salutation.
+                # "there" covers admin demos, where the only inputs are the
+                # prospect's number and URL, so no name exists to use. An
+                # empty string is not an option: Twilio rejects blank
+                # template variables outright.
+                first = (contact_name or "").strip().split(" ")[0]
+                _wa_send_template(phone, _TMPL_GREETING, {
+                    "1": first.title() if first else "there",
+                    "2": brand,
+                    "3": insight,
+                })
 
         sid = None
         if _TMPL_TOPICS_LIST:
