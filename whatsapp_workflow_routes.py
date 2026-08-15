@@ -105,7 +105,7 @@ _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 _OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
 
 
-_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # consent ping (unused — see research_and_send_topics)
+_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY consent ping — sent to COLD numbers only, see _recipient_is_cold()
 _TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
 _TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # 3-var personalised greeting sent before the topic list — see research_and_send_topics
 
@@ -237,6 +237,39 @@ def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> Non
 
 
 # ── Topic Research Agent (background task) ───────────────────────────────────
+def _recipient_is_cold(phone: str, workflow_id: str, is_demo: bool) -> bool:
+    """
+    True if this number has never actually replied to us before.
+
+    Matters because of WhatsApp template CATEGORY, not politeness: the
+    topics-list template is categorised MARKETING, and Meta throttles
+    marketing templates to recipients unlikely to engage — confirmed in
+    production, where two brand-new demo numbers both came back
+    `undelivered` with error 63049 while the same template delivered fine
+    to an already-engaged number. A cold number therefore needs a UTILITY
+    template first (TWILIO_TEMPLATE_TOPIC_SID, the consent ping); once they
+    reply, their reply opens the 24h session window and everything after it
+    sends freely.
+
+    "Has replied before" is measured by selected_index >= 0 on any earlier
+    workflow for this number — picking a topic is the one unambiguous proof
+    that a real human on that number engaged with us. Demos are always cold
+    by definition: the prospect has never messaged the business number.
+
+    Fails SAFE (returns True) if the history lookup errors — an unnecessary
+    extra consent ping costs one message, whereas wrongly skipping it costs
+    the client their entire run, silently.
+    """
+    if is_demo:
+        return True
+    try:
+        prior = [w for w in wf_get_recent_by_phone(phone, limit=10) if w.get("id") != workflow_id]
+        return not any((w.get("selected_index", -1) or -1) >= 0 for w in prior)
+    except Exception as exc:
+        logger.warning("_recipient_is_cold(%s): %s — assuming cold", phone, exc)
+        return True
+
+
 def research_and_send_topics(
     workflow_id:   str,
     website_name:  str,
@@ -370,6 +403,30 @@ def research_and_send_topics(
                     "2": brand,
                     "3": insight,
                 })
+
+        # Cold number: send the UTILITY consent ping and STOP here. The
+        # topics are already saved on the workflow; main.py's webhook
+        # handler sends them the moment this number replies (the
+        # session_pending branch), by which point their reply has opened
+        # the 24h window and delivery is no longer template-category
+        # dependent. Skipping this step is what silently broke cold-prospect
+        # demos — see _recipient_is_cold() for the full explanation.
+        if _TMPL_TOPIC_SID and _recipient_is_cold(phone, workflow_id, is_demo):
+            ping_sid = _wa_send_template(phone, _TMPL_TOPIC_SID)
+            if ping_sid:
+                wf_update(workflow_id, status="session_pending")
+                _wa_poll_delivery(ping_sid, workflow_id)
+                logger.info(
+                    "research_and_send_topics: WF %s — cold number, consent ping sent, "
+                    "awaiting reply before topics", workflow_id,
+                )
+                return
+            # Ping failed to send at all — fall through and try the normal
+            # path rather than stranding the run with nothing delivered.
+            logger.warning(
+                "research_and_send_topics: WF %s — consent ping send failed, "
+                "falling back to direct topic send", workflow_id,
+            )
 
         sid = None
         if _TMPL_TOPICS_LIST:
@@ -1216,14 +1273,13 @@ def create_router(verify_session: Callable) -> APIRouter:
                 status_code=400,
                 detail="Twilio not configured. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM to .env"
             )
-        # NOTE: deliberately no _TMPL_TOPIC_SID check. That template was the
-        # old consent ping, and research_and_send_topics() stopped sending it
-        # once the topic-list template proved sufficient to open the 24h
-        # window on its own — but this guard was left behind, so an unset
-        # TWILIO_TEMPLATE_TOPIC_SID still hard-blocked every pipeline start
-        # over a template nothing sends. The real requirement is
-        # _TMPL_TOPICS_LIST, and that one already degrades gracefully to a
-        # free-form message, so it is not gated here either.
+        # NOTE: deliberately no _TMPL_TOPIC_SID check, even though the consent
+        # ping is in use again for cold numbers (_recipient_is_cold). An unset
+        # TWILIO_TEMPLATE_TOPIC_SID must not hard-block a pipeline start:
+        # research_and_send_topics() already treats the ping as optional and
+        # falls through to a direct topic send when it isn't configured.
+        # _TMPL_TOPICS_LIST isn't gated here either, for the same reason — it
+        # degrades gracefully to a free-form message.
 
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
