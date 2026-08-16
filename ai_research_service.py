@@ -24,6 +24,88 @@ logger = logging.getLogger("contentai.ai_research_service")
 
 _GEMINI_MODEL_DEFAULT = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
+# Words that start a sentence or are generic enough that treating them as a
+# named actor produces noise ("The", "How", "Why" lead most headlines).
+_ENTITY_STOPWORDS = {
+    "The", "This", "That", "These", "Those", "How", "Why", "What", "When",
+    "Where", "Who", "New", "Enterprise", "AI", "Data", "Report", "Study",
+    "Guide", "Best", "Top", "First", "Global", "Industry", "Business",
+    "Companies", "Teams", "Leaders", "Fixing", "Building", "Moving", "Beyond",
+    "Inside", "Behind", "Meet", "Learn", "Understanding", "Introducing",
+    "It", "Its", "Means", "Is", "Are", "Will", "Can", "Should", "Live",
+}
+
+
+def _extract_entities(texts: list, min_topics: int = 2, protected: set | None = None) -> list:
+    """
+    Pull the named actors (companies, regulators, institutions) that keep
+    RECURRING across past topics — e.g. OpenAI appearing in 7 of 25 recent
+    topics, IBM in 5, "EU AI Act" in 3.
+
+    Deliberately a deterministic heuristic, not an LLM call: this runs on
+    every topic generation, and asking a model to "be diverse" is a request
+    it can quietly ignore, whereas handing it a computed list of
+    already-overused names is a constraint it cannot.
+
+    Recurrence (appearing in >= min_topics DISTINCT topics) is what makes
+    this work on Title Case headlines. Naive capitalised-run matching can't
+    tell a named actor from ordinary title words, because in a headline
+    almost every word is capitalised — verified directly against real
+    history, where it returned junk like "Multi-Agent LLMs Fail Like Human
+    Institutions Cambridge University Study Finds". A one-off title phrase
+    appears in exactly one topic; a genuinely over-covered actor shows up
+    again and again, which is precisely the thing worth suppressing.
+
+    `protected` holds the client's OWN domain vocabulary (niche, pillars,
+    custom topics). Those recur by design and must never be suppressed —
+    without this guard, an AI company's list came back containing "LLMs"
+    and "High-Stakes", and steering the model away from those would gut the
+    client's actual subject matter instead of just varying which companies
+    get written about.
+    """
+    import re
+    from collections import defaultdict
+
+    protected_lower = {p.lower() for p in (protected or set())}
+    topics_per_name: dict = defaultdict(set)
+    for idx, text in enumerate(texts):
+        if not text:
+            continue
+        # Capitalised runs, capped at 3 words — org/regulation names are
+        # short ("EU AI Act", "Carnegie Mellon", "Palo Alto Networks");
+        # anything longer is a sentence fragment, not an actor.
+        for match in re.findall(r"\b[A-Z][A-Za-z0-9.&-]*(?:\s+[A-Z][A-Za-z0-9.&-]*){0,3}", text):
+            parts = [p for p in match.split() if p and p not in _ENTITY_STOPWORDS]
+            if not parts:
+                continue
+            # Emit every 1-to-3-word sub-phrase, not just the whole run: the
+            # same actor shows up with different trailing words each time
+            # ("OpenAI Partner", "OpenAI Pauses Astra"), so matching only
+            # full runs never groups them. Sub-phrases let the bare name
+            # ("OpenAI") accumulate across all of its appearances.
+            for size in (1, 2, 3):
+                for start in range(len(parts) - size + 1):
+                    name = " ".join(parts[start:start + size])
+                    if len(name) < 2 or name in _ENTITY_STOPWORDS:
+                        continue
+                    # Single generic capitalised words are headline noise;
+                    # keep only real acronyms/brands (IBM, FTC, OpenAI —
+                    # all-caps or an internal capital).
+                    if size == 1 and not (name.isupper() or any(c.isupper() for c in name[1:])):
+                        continue
+                    topics_per_name[name].add(idx)
+
+    recurring = [
+        (n, len(ids)) for n, ids in topics_per_name.items()
+        if len(ids) >= min_topics
+        and n.lower() not in protected_lower
+        # Also drop anything that is merely a word inside the client's own
+        # domain vocabulary ("LLM" inside "LLMs and agentic AI").
+        and not any(n.lower() in p for p in protected_lower)
+    ]
+    recurring.sort(key=lambda x: x[1], reverse=True)
+    return [n for n, _ in recurring]
+
 
 def suggest_simple_topics(
     website_name: str,
@@ -124,6 +206,34 @@ def suggest_simple_topics(
             seen_stories.append(story)
     seen_titles = [h["title"] for h in avoid_history if h.get("title")]
 
+    # The client's own subject matter — never suppressed by the entity
+    # diversity rule below, only the ACTORS being written about are.
+    protected_terms: set = set(custom_topics or [])
+    if niche_profile:
+        protected_terms |= set(niche_profile.get("content_pillars") or [])
+        protected_terms |= set(niche_profile.get("sub_niches") or [])
+        protected_terms |= set(niche_profile.get("key_topics_overview") or [])
+        if niche_profile.get("niche"):
+            protected_terms.add(niche_profile["niche"])
+
+    # Story-level dedup alone does NOT stop "same actor, different story"
+    # repetition, which is the failure clients actually notice: measured on
+    # real history, OpenAI appeared in 7 of 25 recent topics, IBM in 5, the
+    # EU AI Act in 3 — every one of them a legitimately DIFFERENT story, so
+    # the story-level avoid list correctly allowed all of them while the
+    # batch still read as "the same news again".
+    overused_entities = _extract_entities(
+        [f"{h.get('title', '')} {h.get('based_on', '')}" for h in avoid_history],
+        protected=protected_terms,
+    )
+
+    # Which topics did this client actually PICK vs ignore? Every send is an
+    # implicit A/B test they already ran: choosing #3 rejected 1, 2, 4, 5.
+    # Only counts runs that were actually answered — an unanswered run means
+    # they were busy, not that all 5 topics were bad.
+    picked = [h for h in avoid_history if h.get("selected")]
+    ignored = [h for h in avoid_history if h.get("answered") and not h.get("selected")]
+
     avoid_lines = []
     if seen_stories:
         avoid_lines.append(
@@ -131,10 +241,31 @@ def suggest_simple_topics(
             "underlying stories again, even reworded into a new headline, unless something "
             "materially NEW has happened since:"
         )
-        avoid_lines += [f"  - {s}" for s in seen_stories[:20]]
+        avoid_lines += [f"  - {s}" for s in seen_stories[:40]]
     if seen_titles:
         avoid_lines.append("Exact titles already used — never repeat these or close paraphrases of them:")
-        avoid_lines += [f"  - {t}" for t in seen_titles[:20]]
+        avoid_lines += [f"  - {t}" for t in seen_titles[:40]]
+    if overused_entities:
+        avoid_lines.append(
+            "Companies/organisations/regulations ALREADY written about repeatedly in recent "
+            "posts: " + ", ".join(overused_entities[:12]) + ". "
+            "Actively pick stories whose main actor is someone ELSE — a different company, "
+            "regulator, researcher or institution. Only return to one of the names above if "
+            "the story is genuinely major AND clearly distinct from what was already covered. "
+            "This is about varying WHO is written about, not avoiding the client's subject area."
+        )
+    if picked:
+        avoid_lines.append(
+            "Topics this client actually CHOSE in past runs (their revealed preference — "
+            "aim for this kind of angle again, without repeating the stories themselves):"
+        )
+        avoid_lines += [f"  - [{p.get('topic_type', '')}] {p.get('title', '')}" for p in picked[:10]]
+    if len(ignored) >= 8:
+        avoid_lines.append(
+            "Topics this client was OFFERED but did NOT choose — treat as weak signal only, "
+            "de-prioritise this kind of angle when there's a better option:"
+        )
+        avoid_lines += [f"  - [{i.get('topic_type', '')}] {i.get('title', '')}" for i in ignored[:10]]
     avoid_block = ("\n\n" + "\n".join(avoid_lines)) if avoid_lines else ""
 
     context = (context or "").strip()
@@ -183,7 +314,11 @@ def suggest_simple_topics(
     # from instead of forcing diversity out of a too-small, already-skewed set.
     research_prompt = f"""You are researching real, current news for {website_name}, a business in this space.
 {context_block}{niche_block}{audience_block}{custom_topics_block}
-Search broadly and thoroughly for real, specific news from the last 7-14 days relevant to {website_name}'s industry. Actively cover a genuine MIX of these categories — do not let any single one dominate:
+Search broadly and thoroughly for real, specific news from the last 7-14 days relevant to {website_name}'s industry.
+
+Relevance test — apply this to every story before including it: you must be able to say in one line WHY THIS SPECIFIC BUSINESS'S AUDIENCE would care, tied to what they actually do or the problems they actually have (above). "It is a big story in this broad sector" is NOT enough. A giant industry headline that this particular audience has no distinct stake in is worth less here than a smaller, more specific story that speaks directly to their work. Deliberately include specific, less-obvious stories — smaller companies, niche regulators, individual research teams — not only the handful of mega-stories that dominate the sector's headlines this week.
+
+Actively cover a genuine MIX of these categories — do not let any single one dominate:
   - Product launches and feature releases
   - Funding rounds, acquisitions, and M&A
   - Research findings, studies, and industry reports
@@ -239,7 +374,18 @@ For each story, give: the real headline, the exact date, the source publication,
     # important and less like invented commentary. The 2 remaining non-news
     # slots (below) now also carry their own hard proof-point requirement
     # rather than being pure concept pieces.
-    news_count = 3 if count >= 5 else min(2, count)
+    #
+    # ...but a FIXED 3 made every batch structurally identical: measured on
+    # real history, 5 of the last 6 batches were exactly
+    # [news, news, news, non-news, non-news]. Even with genuinely fresh
+    # stories, an unchanging rhythm is a large part of why consecutive sends
+    # "feel" like the same message. Rotating the ratio on how many past runs
+    # exist keeps news dominant on average while making the shape itself
+    # vary run to run.
+    if count >= 5:
+        news_count = (3, 2, 4)[(len(avoid_history) // max(count, 1)) % 3]
+    else:
+        news_count = min(2, count)
     other_count = max(0, count - news_count)
 
     niche_pillars_line = ""
@@ -262,18 +408,26 @@ For each story, give: the real headline, the exact date, the source publication,
     # WITHIN one day's 5-topic batch (never repeat a format in the same
     # send) — nothing stopped the same format (e.g. "how-to on security")
     # from showing up again the very next day under a different headline.
+    #
+    # "news" is deliberately EXCLUDED from this calculation. It is 40-80% of
+    # every batch by construction (news_count above), so it always ranked as
+    # the single most-overused format — which made this instruction tell the
+    # model to avoid news in the same breath the prompt below hard-requires
+    # a fixed number of news topics. It spent its steering power on the one
+    # slot that cannot move, instead of on the non-news slots it exists to
+    # rotate.
     recent_types_line = ""
     if avoid_history:
         type_counts: dict = {}
         for h in avoid_history:
             t = (h.get("topic_type") or "").strip()
-            if t:
+            if t and t != "news":
                 type_counts[t] = type_counts.get(t, 0) + 1
         overused = sorted(type_counts, key=type_counts.get, reverse=True)[:3]
         if overused:
             recent_types_line = (
-                f"\nFormats used most in recent posts — favor OTHER formats from the list "
-                f"below over these where the pool allows it: {', '.join(overused)}."
+                f"\nNon-news formats used most in recent posts — pick OTHER formats from the "
+                f"list below over these wherever the research pool allows it: {', '.join(overused)}."
             )
 
     structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:

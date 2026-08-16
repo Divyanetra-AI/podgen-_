@@ -415,9 +415,11 @@ def wf_list_by_clerk_user(clerk_user_id: str, limit: int = 200) -> list:
 
 def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
     """
-    Return topic dicts ({title, based_on, topic_type}) suggested across this
-    CLIENT's last `limit` workflow runs (most recent first) — used by the
-    Topic Research Agent to avoid repeating the same angles run over run.
+    Return topic dicts ({title, based_on, topic_type, selected, answered})
+    suggested across this CLIENT's last `limit` workflow runs (most recent
+    first) — used by the Topic Research Agent to avoid repeating the same
+    angles run over run, and to learn which kinds of topic this client
+    actually picks (see `selected`).
 
     Carries based_on/topic_type, not just title, deliberately: a title-only
     avoid list only catches near-identical sentences ("EU AI Act
@@ -452,12 +454,25 @@ def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
             )
             history = []
             for r in recs:
-                for t in (r.topics or []):
+                # selected_index defaults to -1 (nothing picked yet / never
+                # answered), so an unanswered run contributes no positive
+                # signal — but its topics still count as "already shown", which
+                # is what the avoid-list needs.
+                sel = r.selected_index if r.selected_index is not None else -1
+                for i, t in enumerate(r.topics or []):
                     if isinstance(t, dict) and t.get("title"):
                         history.append({
                             "title":      t["title"],
                             "based_on":   t.get("based_on", ""),
                             "topic_type": t.get("topic_type", ""),
+                            # Every send is an implicit A/B test the client
+                            # already ran for us: picking #3 rejected 1,2,4,5.
+                            # That signal was previously thrown away entirely
+                            # even though selected_index was being stored.
+                            # `answered` distinguishes a real rejection from a
+                            # run nobody ever replied to.
+                            "selected":   (i == sel),
+                            "answered":   (sel >= 0),
                         })
             return history
     except Exception as exc:
