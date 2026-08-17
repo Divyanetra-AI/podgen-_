@@ -130,12 +130,19 @@ def _build_article_schema(rec: dict, owner: dict) -> dict:
     endpoint — Article/FAQPage schema belongs on the canonical page for that
     content, not repeated per-item on an index page.
 
-    canonical_url assumes the common `{website_url}/blog/{slug}` convention
-    — a best-effort default since we don't control each client's actual site
-    routing, not a guarantee it matches every integration.
+    canonical_url is built from the client's own blog_path_prefix, because
+    clients genuinely route differently and guessing is worse than useless:
+    this previously hardcoded `/blog/`, while FICS serves posts at `/blogs`
+    (verified — `/blog` returns 404 there). Every Article and BreadcrumbList
+    URL emitted for that client therefore pointed Google at a page that does
+    not exist, which is more harmful than emitting no schema at all.
     """
     base_url = (owner.get("website_url") or "").rstrip("/")
-    canonical_url = f"{base_url}/blog/{rec['slug']}" if base_url else ""
+    prefix = (owner.get("blog_path_prefix") or "/blog").strip()
+    if not prefix.startswith("/"):
+        prefix = "/" + prefix
+    prefix = prefix.rstrip("/")
+    canonical_url = f"{base_url}{prefix}/{rec['slug']}" if base_url else ""
     business_name = owner.get("business_name") or rec.get("author") or ""
 
     article: dict = {

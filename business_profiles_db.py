@@ -37,6 +37,11 @@ if DB_AVAILABLE:
         website_url         = Column(Text, default="")
         business_name       = Column(String(255), default="")
         public_slug         = Column(String(80), unique=True, index=True, nullable=True)  # public content-API path segment, immutable once assigned
+        # Path segment where this client's own site serves blog posts, used to
+        # build canonical URLs in JSON-LD (and, later, sitemaps). Clients route
+        # differently — FICS serves /blogs while the assumed default was /blog,
+        # so their structured data was pointing Google at 404s.
+        blog_path_prefix    = Column(String(60), default="/blog")
         niche_summary       = Column(Text, default="")        # synthesized, used as prompt context
         service_area        = Column(String(160), default="")  # e.g. "Koramangala, Bengaluru" — grounds Google Business Profile posts locally
         niche_json          = Column(JSONB, default=dict)      # raw NicheAnalyzerAgent output
@@ -74,6 +79,7 @@ def _bp_to_dict(rec) -> dict:
         "website_url":         rec.website_url or "",
         "business_name":       rec.business_name or "",
         "public_slug":         rec.public_slug or "",
+        "blog_path_prefix":    rec.blog_path_prefix or "/blog",
         "niche_summary":       rec.niche_summary or "",
         "service_area":        rec.service_area or "",
         "niche_json":          rec.niche_json or {},

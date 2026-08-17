@@ -375,6 +375,10 @@ def _run_migrations() -> None:
             "add published_content.faq_json",
             "ALTER TABLE published_content ADD COLUMN IF NOT EXISTS faq_json TEXT DEFAULT ''",
         ),
+        (
+            "add business_profiles.blog_path_prefix",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS blog_path_prefix VARCHAR(60) DEFAULT '/blog'",
+        ),
     ]
 
     for label, sql in migrations:

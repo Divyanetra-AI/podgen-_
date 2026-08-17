@@ -80,6 +80,10 @@ class ProfileUpdateRequest(BaseModel):
     contact_name:    Optional[str] = None
     business_name:   Optional[str] = None
     website_url:     Optional[str] = None
+    # Where this client's site serves blog posts (e.g. "/blog", "/blogs",
+    # "/insights") — used to build canonical URLs in structured data, so a
+    # wrong value points search engines at 404s.
+    blog_path_prefix: Optional[str] = None
     niche_summary:   Optional[str] = None
     service_area:    Optional[str] = None
     custom_topics:   Optional[List[str]] = None
@@ -366,6 +370,17 @@ def create_router(verify_session: Callable) -> APIRouter:
             fields["business_name"] = req.business_name.strip()
         if req.website_url is not None:
             fields["website_url"] = req.website_url.strip()
+        if req.blog_path_prefix is not None:
+            # Normalise to a leading-slash, no-trailing-slash segment so the
+            # canonical URL builder can concatenate it blindly.
+            prefix = req.blog_path_prefix.strip()
+            if prefix:
+                if not prefix.startswith("/"):
+                    prefix = "/" + prefix
+                prefix = prefix.rstrip("/")
+                if len(prefix) > 60 or " " in prefix:
+                    raise HTTPException(status_code=400, detail="blog_path_prefix must be a short URL path like '/blog'.")
+            fields["blog_path_prefix"] = prefix or "/blog"
         if req.niche_summary is not None:
             fields["niche_summary"] = req.niche_summary.strip()
         if req.service_area is not None:
