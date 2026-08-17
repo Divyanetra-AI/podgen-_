@@ -165,6 +165,38 @@ def _pcm_to_wav(pcm: bytes, sample_rate: int = 24000) -> bytes:
     return buf.read()
 
 
+def _pcm_to_mp3(pcm: bytes, sample_rate: int = 24000) -> Optional[bytes]:
+    """
+    Encode Gemini TTS's raw PCM (24kHz, mono, 16-bit) straight to MP3.
+
+    WhatsApp does not accept WAV — its supported audio types are OGG(opus),
+    AMR, 3GP, AAC and MPEG. Sending the WAV this module used to produce made
+    Twilio reject every podcast preview with error 63019, silently, for every
+    client on every run (confirmed against Twilio's message logs across all
+    five live client numbers). MP3 is the safest of the supported types and
+    also cuts the file ~5x, well clear of WhatsApp's media size ceiling.
+
+    Returns None if the encoder isn't available, so callers can fall back to
+    WAV rather than losing the episode entirely — the audio is still used on
+    the client's website, where WAV is perfectly fine.
+    """
+    try:
+        import lameenc
+    except ImportError:
+        logger.warning("_pcm_to_mp3: lameenc not installed — falling back to WAV")
+        return None
+    try:
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(64)              # plenty for single-voice speech
+        enc.set_in_sample_rate(sample_rate)
+        enc.set_channels(1)
+        enc.set_quality(2)                # 2 = high quality, still fast
+        return enc.encode(pcm) + enc.flush()
+    except Exception as exc:
+        logger.warning("_pcm_to_mp3: encoding failed (%s) — falling back to WAV", exc)
+        return None
+
+
 def generate_audio(script_text: str, api_key: str, voice: str = "Kore") -> Optional[dict]:
     """
     Convert script_text to speech. Tries Gemini TTS first, falls back to gTTS.
@@ -215,11 +247,16 @@ def generate_audio(script_text: str, api_key: str, voice: str = "Kore") -> Optio
                 if last_exc:
                     raise last_exc
 
-            wav = _pcm_to_wav(all_pcm)
+            # MP3, not WAV: WhatsApp rejects audio/wav outright (error 63019),
+            # which silently killed every podcast preview for every client.
+            # Falls back to WAV only if the encoder is missing — the episode
+            # still reaches the client's website, just not their WhatsApp.
+            mp3 = _pcm_to_mp3(all_pcm)
+            audio_bytes = mp3 if mp3 else _pcm_to_wav(all_pcm)
             return {
-                "audio": base64.b64encode(wav).decode(),
-                "format": "wav",
-                "size_kb": len(wav) // 1024,
+                "audio": base64.b64encode(audio_bytes).decode(),
+                "format": "mp3" if mp3 else "wav",
+                "size_kb": len(audio_bytes) // 1024,
                 "engine": "gemini-tts",
                 "voice": voice,
             }
