@@ -978,6 +978,29 @@ def _estimate_read_time(text: str) -> str:
     return f"{minutes} min read"
 
 
+def _cover_alt_text(title: str, brand: str = "") -> str:
+    """
+    Descriptive alt text for a post's hero image.
+
+    Deliberately DESCRIBES the image rather than repeating the target
+    keywords: alt text is an accessibility feature first, and keyword-stuffed
+    alt is a documented spam signal, so a keyword dump here would cost more
+    than the empty string it replaces. These heroes are generated as abstract
+    editorial illustrations of the post's subject, so naming them as such is
+    both accurate and useful to a screen reader.
+
+    Derived from the title we already have — no extra model call, so this
+    adds no cost or latency to the publish path.
+    """
+    title = " ".join((title or "").split()).strip(" .")
+    if not title:
+        return f"Illustration for an article by {brand}".strip() if brand else "Article illustration"
+    alt = f"Editorial illustration for the article '{title}'"
+    if brand:
+        alt += f" by {brand}"
+    return alt[:280]
+
+
 def publish_workflow_to_public_api(workflow_id: str) -> dict:
     """
     Write the approved workflow's blog (and podcast, if generated) into the
@@ -1007,6 +1030,10 @@ def publish_workflow_to_public_api(workflow_id: str) -> dict:
                 excerpt=blog.get("meta_description", ""),
                 content_html=content_html,
                 cover_image_url=wf.get("blog_cover_url", ""),
+                cover_image_alt=_cover_alt_text(
+                    blog.get("seo_title") or wf.get("selected_topic", ""),
+                    wf.get("website_name", ""),
+                ),
                 read_time=_estimate_read_time(article_md),
                 author=wf.get("website_name", ""),
                 faq=blog.get("faq") or [],

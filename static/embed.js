@@ -38,7 +38,10 @@
       "font-family:var(--netrasocial-font,system-ui,-apple-system,sans-serif)}" +
       ".netrasocial-card{border:1px solid var(--netrasocial-border,#e5e7eb);border-radius:.75rem;overflow:hidden;" +
       "background:var(--netrasocial-bg,#fff);color:var(--netrasocial-fg,#111)}" +
-      ".netrasocial-card img{width:100%;height:160px;object-fit:cover;display:block}" +
+      // aspect-ratio matches the width/height attributes on the tag so the
+      // browser reserves the correct box before the image arrives (no CLS),
+      // while object-fit keeps the previous cropped look.
+      ".netrasocial-card img{width:100%;height:160px;aspect-ratio:16/9;object-fit:cover;display:block;background:#f1f5f9}" +
       ".netrasocial-card .netrasocial-body{padding:1rem}" +
       ".netrasocial-card h3{margin:0 0 .5rem;font-size:1.05rem;line-height:1.3}" +
       ".netrasocial-card p{margin:0;font-size:.9rem;opacity:.8;line-height:1.5}" +
@@ -111,7 +114,16 @@
       items.forEach(function (item) {
         var card = document.createElement("div");
         card.className = "netrasocial-card";
-        var img = item.image ? '<img src="' + item.image + '" alt="">' : "";
+        // width/height are set explicitly and mirrored in CSS aspect-ratio:
+        // without intrinsic dimensions the browser can't reserve space before
+        // the image loads, so every card shifts on load — a direct Cumulative
+        // Layout Shift penalty. loading="lazy" keeps below-the-fold images out
+        // of the initial load (helps LCP), and decoding="async" stops image
+        // decode from blocking paint.
+        var img = item.image
+          ? '<img src="' + item.image + '" alt="' + esc(item.imageAlt || item.title || "") + '"' +
+            ' width="640" height="360" loading="lazy" decoding="async">'
+          : "";
         var meta = type === "posts" ? (item.readTime || "") : (item.duration || "");
         var audio = type === "podcasts" && item.audioUrl
           ? '<audio controls src="' + item.audioUrl + '"></audio>' : "";

@@ -42,6 +42,7 @@ if DB_AVAILABLE:
         excerpt          = Column(Text, default="")
         content_html     = Column(Text, default="")                       # blog body, pre-rendered HTML (empty for podcasts)
         cover_image_url  = Column(Text, default="")
+        cover_image_alt  = Column(Text, default="")                       # descriptive alt text — accessibility + image search
         audio_url        = Column(Text, default="")                       # podcast only
         duration         = Column(String(20), default="")                 # podcast only, e.g. "10 min"
         read_time        = Column(String(20), default="")                 # blog only, e.g. "4 min read"
@@ -86,6 +87,7 @@ def _pc_to_dict(rec) -> dict:
         "excerpt":         rec.excerpt or "",
         "content_html":    rec.content_html or "",
         "cover_image_url": rec.cover_image_url or "",
+        "cover_image_alt": rec.cover_image_alt or "",
         "audio_url":       rec.audio_url or "",
         "duration":        rec.duration or "",
         "read_time":       rec.read_time or "",
@@ -130,6 +132,7 @@ def db_upsert_published_content(
     excerpt: str = "",
     content_html: str = "",
     cover_image_url: str = "",
+    cover_image_alt: str = "",
     audio_url: str = "",
     duration: str = "",
     read_time: str = "",
@@ -169,6 +172,8 @@ def db_upsert_published_content(
             rec.excerpt         = excerpt
             rec.content_html    = content_html
             rec.cover_image_url = cover_image_url
+            if cover_image_alt:
+                rec.cover_image_alt = cover_image_alt
             rec.audio_url       = audio_url
             rec.duration        = duration
             rec.read_time       = read_time

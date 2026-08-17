@@ -114,6 +114,7 @@ def _blog_out(rec: dict) -> dict:
         "description": rec["excerpt"],
         "fullContent": rec["content_html"],
         "image":       rec["cover_image_url"],
+        "imageAlt":    rec.get("cover_image_alt", ""),
         "date":        rec["published_at"],
         "category":    rec["category"],
         "readTime":    rec["read_time"],
