@@ -197,41 +197,89 @@ def _wa_send_template(
     return None
 
 
+def _retry_transient(fn, *args, attempts: int = 3, backoff: int = 4, label: str = "", **kwargs):
+    """
+    Run fn(*args, **kwargs), retrying on transient failures.
+
+    A single dropped connection previously cost a client their entire run:
+    research_and_send_topics() catches everything, marks the workflow 'error'
+    and returns, so one network blip meant no content that day and no
+    notification. Observed for real — three consecutive
+    `SSL: UNEXPECTED_EOF_WHILE_READING` failures against the Gemini API, every
+    one of which succeeded when retried.
+
+    Re-raises the last exception if all attempts fail, so callers still handle
+    genuine failure rather than receiving a silent None.
+    """
+    import time
+    last = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            last = exc
+            logger.warning(
+                "%s attempt %d/%d failed: %s", label or getattr(fn, "__name__", "call"),
+                attempt, attempts, exc,
+            )
+            if attempt < attempts:
+                time.sleep(backoff * attempt)
+    raise last if last else RuntimeError(f"{label or 'call'} failed with no exception recorded")
+
+
+# Twilio statuses/codes meaning the message will never arrive. 63049 is Meta
+# declining to deliver a MARKETING-category template to a recipient it judges
+# unlikely to engage — the exact failure that silently killed cold demo sends.
+_WA_HARD_FAIL_CODES = (63016, 63007, 63001, 63049, 63003, 63024)
+
+
 def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> None:
     """
-    Spawn a daemon thread that waits `delay` seconds then fetches the Twilio
-    message status. On known hard-failure error codes, marks the workflow as
-    'error' so the pipeline does not remain stuck.
+    Spawn a daemon thread that polls Twilio for this message's final delivery
+    status and marks the workflow 'error' if it will never arrive.
 
-    Error codes handled:
-      63016 — 24h session expired (user must initiate first)
-      63007 — recipient not on WhatsApp
-      63001 — sandbox opt-in required
+    Polls repeatedly rather than once: a Twilio SID only means Twilio ACCEPTED
+    the message — Meta's refusal arrives asynchronously afterwards, often later
+    than the original single 6-second check, so real failures were recorded as
+    successes and the workflow parked waiting on a reply to a message nobody
+    received.
+
+    Deliberately does NOT notify the client over WhatsApp: WhatsApp delivery is
+    exactly what just failed, so that message would fail too. Delivery failures
+    are an operator-facing signal (visible on the Admin client page); it is
+    generation failures — which still have a working channel — that get a
+    client-facing message.
     """
     def _poll() -> None:
         import time
-        time.sleep(delay)
-        try:
-            url = (
-                f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}"
-                f"/Messages/{message_sid}.json"
-            )
-            r = _req.get(url, auth=HTTPBasicAuth(_TWILIO_SID, _TWILIO_TOKEN), timeout=10)
-            d = r.json()
-            status     = d.get("status", "unknown")
-            error_code = d.get("error_code")
-            logger.info(
-                "Delivery poll WF=%s SID=%s status=%s error=%s",
-                workflow_id, message_sid, status, error_code,
-            )
-            if error_code in (63016, 63007, 63001) or status in ("failed", "undelivered"):
-                wf_update(workflow_id, status="error")
-                logger.error(
-                    "WF %s delivery hard-fail: status=%s error_code=%s",
-                    workflow_id, status, error_code,
+        url = (
+            f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}"
+            f"/Messages/{message_sid}.json"
+        )
+        for wait in (delay, 15, 40):
+            time.sleep(wait)
+            try:
+                r = _req.get(url, auth=HTTPBasicAuth(_TWILIO_SID, _TWILIO_TOKEN), timeout=10)
+                d = r.json()
+                status     = d.get("status", "unknown")
+                error_code = d.get("error_code")
+                logger.info(
+                    "Delivery poll WF=%s SID=%s status=%s error=%s",
+                    workflow_id, message_sid, status, error_code,
                 )
-        except Exception as exc:
-            logger.error("_wa_poll_delivery WF=%s: %s", workflow_id, exc)
+                if error_code in _WA_HARD_FAIL_CODES or status in ("failed", "undelivered"):
+                    detail = f"WhatsApp {status}" + (f" (Twilio {error_code})" if error_code else "")
+                    wf_update(workflow_id, status="error", error_detail=detail)
+                    logger.error(
+                        "WF %s delivery hard-fail: status=%s error_code=%s",
+                        workflow_id, status, error_code,
+                    )
+                    return
+                if status in ("delivered", "read"):
+                    return          # confirmed landed — stop polling early
+            except Exception as exc:
+                logger.error("_wa_poll_delivery WF=%s: %s", workflow_id, exc)
+                return
 
     threading.Thread(target=_poll, daemon=True).start()
 
@@ -372,7 +420,10 @@ def research_and_send_topics(
 
     try:
         avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
-        topics = suggest_simple_topics(
+        # Retried: a single dropped connection to the model API used to cost
+        # this client their whole run, silently. See _retry_transient().
+        topics = _retry_transient(
+            suggest_simple_topics,
             website_name     = brand,
             api_key          = eff_key,
             gemini_model     = eff_model,
@@ -382,6 +433,7 @@ def research_and_send_topics(
             niche_profile    = niche_profile,
             audience_profile = audience_profile,
             custom_topics    = custom_topics,
+            label            = "suggest_simple_topics",
         )
         if not topics:
             raise ValueError("Topic suggestion returned no topics")
@@ -450,7 +502,20 @@ def research_and_send_topics(
         logger.info("research_and_send_topics: WF %s ready — %d topics", workflow_id, len(topics))
     except Exception as exc:
         logger.error("research_and_send_topics failed — WF %s: %s", workflow_id, exc)
-        wf_update(workflow_id, status="error")
+        wf_update(workflow_id, status="error", error_detail=f"topic generation failed: {exc}"[:400])
+        # Tell the client. This previously returned silently, so a failed run
+        # was indistinguishable from "we just didn't send anything today" —
+        # which is how 18 errored workflows accumulated on one account without
+        # anyone noticing. Unlike a DELIVERY failure, WhatsApp itself is
+        # working here (it was generation that broke), so this message can
+        # actually arrive. Best-effort: _wa_send_free_form swallows its own
+        # errors, so a failed notification never masks the original failure.
+        _wa_send_free_form(
+            phone,
+            "⚠️ We hit a problem preparing your content today and couldn't get your "
+            "topics out. Nothing was published. We've logged it and you'll be back on "
+            "your normal schedule next run — or reply here and we'll start a fresh one now.",
+        )
 
 
 # ── Blog generation + WhatsApp preview ───────────────────────────────────────
@@ -512,7 +577,11 @@ def generate_and_send_blog(
     try:
         wf_update(workflow_id, status="generating")
 
-        blog = run_content_generation(
+        # Retried for the same reason as topic generation: the client has
+        # already picked a topic by this point, so losing the run to one
+        # transient API error is the most annoying possible failure.
+        blog = _retry_transient(
+            run_content_generation,
             topic          = topic,
             keywords       = seo_keywords,
             website_name   = website,
@@ -522,6 +591,7 @@ def generate_and_send_blog(
             gemini_model   = eff_model,
             content_angle  = content_angle,
             internal_links = internal_links,
+            label          = "run_content_generation",
         )
 
         # ONE shared hero image for the whole run — bold, headline-baked,
@@ -804,7 +874,16 @@ def generate_and_send_blog(
 
     except Exception as exc:
         logger.error("generate_and_send_blog WF %s: %s", workflow_id, exc)
-        wf_update(workflow_id, status="error")
+        wf_update(workflow_id, status="error", error_detail=f"blog generation failed: {exc}"[:400])
+        # The client picked a topic and is now waiting on a draft that will
+        # never arrive — the worst point in the flow to go silent. Same
+        # reasoning as research_and_send_topics: WhatsApp is working here, it
+        # was generation that failed, so this message can actually land.
+        _wa_send_free_form(
+            phone,
+            "⚠️ We hit a problem writing that post and couldn't finish it. Nothing was "
+            "published. Reply START and we'll send you a fresh set of topics to pick from.",
+        )
 
 
 def publish_workflow_to_linkedin(workflow_id: str) -> dict:

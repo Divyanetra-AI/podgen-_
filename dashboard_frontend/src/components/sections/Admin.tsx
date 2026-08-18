@@ -507,6 +507,12 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                           <div className="text-xs text-slate-400">
                             {new Date(w.created_at).toLocaleString()}
                           </div>
+                          {/* Why it failed — without this an errored run shows
+                              only 'error', which says nothing about whether it
+                              was a delivery block, an API outage or bad input. */}
+                          {w.error_detail && (
+                            <div className="text-xs text-rose-600 mt-1">{w.error_detail}</div>
+                          )}
                         </div>
                         {stuck && (
                           <Button

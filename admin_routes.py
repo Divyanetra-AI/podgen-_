@@ -180,6 +180,7 @@ def create_router(verify_session: Callable) -> APIRouter:
                     "created_at":           w["created_at"],
                     "updated_at":           w["updated_at"],
                     "scheduled_publish_at": w["scheduled_publish_at"],
+                    "error_detail":         w.get("error_detail", ""),
                 }
                 for w in workflows
             ]

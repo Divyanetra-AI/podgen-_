@@ -104,6 +104,11 @@ if DB_AVAILABLE:
         # run_due_publishes() clears it back to NULL once actually published,
         # so a workflow is only ever picked up once.
         scheduled_publish_at       = Column(DateTime(timezone=True), nullable=True)
+        # Why a run failed, in operator-readable form ("WhatsApp undelivered
+        # (Twilio 63049)", "topic generation failed: ..."). Without this a
+        # failed workflow shows only 'error' in Admin, which says nothing about
+        # whether it was a delivery block, an API outage or bad input.
+        error_detail               = Column(Text, default="")
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -155,6 +160,7 @@ def _wf_to_dict(rec) -> dict:
         "facebook_image_url":          rec.facebook_image_url         or "",
         "facebook_post_id":            rec.facebook_post_id           or "",
         "scheduled_publish_at": rec.scheduled_publish_at.isoformat() if rec.scheduled_publish_at else "",
+        "error_detail":   rec.error_detail or "",
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }

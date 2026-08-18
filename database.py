@@ -383,6 +383,32 @@ def _run_migrations() -> None:
             "add published_content.cover_image_alt",
             "ALTER TABLE published_content ADD COLUMN IF NOT EXISTS cover_image_alt TEXT DEFAULT ''",
         ),
+        (
+            "add workflows.error_detail",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS error_detail TEXT DEFAULT ''",
+        ),
+        # generated_topics drifted to an older, incompatible shape (per-topic
+        # rows: topic_title/category/trend_score) while the ORM model moved to
+        # per-research-run rows with JSONB. create_all() never reconciles an
+        # existing table, so every db_save_research_topics() insert failed with
+        # UndefinedColumn — silently, since that write is fire-and-forget.
+        # Detected by the legacy marker column; the table is a write-only cache
+        # nothing reads, so dropping it loses nothing and create_all() rebuilds
+        # it correctly on the next boot.
+        (
+            "rebuild generated_topics if drifted to legacy schema",
+            """
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'generated_topics' AND column_name = 'topic_title'
+                ) THEN
+                    DROP TABLE generated_topics;
+                END IF;
+            END $$;
+            """,
+        ),
     ]
 
     for label, sql in migrations:

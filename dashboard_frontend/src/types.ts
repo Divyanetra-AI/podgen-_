@@ -54,6 +54,7 @@ export interface AdminWorkflowSummary {
   created_at: string;
   updated_at: string;
   scheduled_publish_at: string;
+  error_detail: string;
 }
 
 export interface AdminScheduleFields {
