@@ -208,6 +208,9 @@ export interface AdCampaign {
 export type WorkflowStatus =
   | 'submitted'
   | 'researching_topics'
+  // Cold number: the UTILITY consent ping has been sent and we're waiting for
+  // the recipient to reply, which opens the 24h window before topics go out.
+  | 'session_pending'
   | 'waiting_selection'
   | 'generating'
   | 'preview_sent'
