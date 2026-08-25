@@ -92,11 +92,19 @@ export const Admin: React.FC = () => {
     const grantPlan = status === 'approved' ? planOverrides[id] : undefined;
     setClients((rows) =>
       rows
-        ? rows.map((c) =>
-            c.clerk_user_id === id
-              ? { ...c, approval_status: status, plan: (grantPlan || c.plan) as AdminClient['plan'] }
-              : c
-          )
+        ? rows.map((c) => {
+            if (c.clerk_user_id !== id) return c;
+            const effectivePlan = (grantPlan || c.plan) as AdminClient['plan'];
+            // Mirrors the server's _stamp_demo_grant() so the "Demo ends"
+            // badge appears on the same tick as everything else here,
+            // instead of waiting for a manual Refresh. Reconciled with the
+            // real value from the server on next load().
+            const demoExpiresAt =
+              status === 'approved' && effectivePlan === 'demo'
+                ? new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
+                : c.demo_expires_at;
+            return { ...c, approval_status: status, plan: effectivePlan, demo_expires_at: demoExpiresAt };
+          })
         : rows
     );
     try {
@@ -177,6 +185,7 @@ export const Admin: React.FC = () => {
                         <option value="starter">Starter</option>
                         <option value="growth">Growth</option>
                         <option value="pro">Pro</option>
+                        <option value="demo">Demo (2 days)</option>
                       </Select>
                       <Badge
                         color={
@@ -189,6 +198,14 @@ export const Admin: React.FC = () => {
                       >
                         {c.approval_status}
                       </Badge>
+                      {/* Approving with plan "demo" stamps demo_expires_at
+                          server-side — this only renders once that round-trip
+                          has landed back in `clients` via load()/optimistic update. */}
+                      {c.plan === 'demo' && c.demo_expires_at && (
+                        <Badge color="amber">
+                          Demo ends {new Date(c.demo_expires_at).toLocaleDateString()}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -245,7 +262,7 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
   // server on explicit Save (not live-synced) so an admin can freely change
   // several fields before committing, same UX as the client's own WhatsApp
   // Flow schedule card.
-  const [plan, setPlan] = useState<'starter' | 'growth' | 'pro'>('starter');
+  const [plan, setPlan] = useState<'starter' | 'growth' | 'pro' | 'demo'>('starter');
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [runHour, setRunHour] = useState(8);
   const [publishHour, setPublishHour] = useState(-1);
@@ -259,7 +276,7 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
       .then(([d, w]) => {
         setDetail(d);
         setWorkflows(w.workflows);
-        setPlan((d.profile.plan || 'starter') as 'starter' | 'growth' | 'pro');
+        setPlan((d.profile.plan || 'starter') as 'starter' | 'growth' | 'pro' | 'demo');
         setTimezone(d.profile.timezone || 'Asia/Kolkata');
         setRunHour(d.profile.run_hour_local ?? 8);
         setPublishHour(d.profile.publish_hour_local ?? -1);
@@ -358,6 +375,12 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                   <span className="text-slate-500">Plan</span>
                   <Badge color={detail.profile.plan ? 'emerald' : 'slate'}>{detail.profile.plan || 'none'}</Badge>
                 </div>
+                {detail.profile.plan === 'demo' && detail.profile.demo_expires_at && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Demo access ends</span>
+                    <Badge color="amber">{new Date(detail.profile.demo_expires_at).toLocaleString()}</Badge>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Approval status</span>
                   <Badge
@@ -424,6 +447,7 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                     <option value="starter">Starter (weekly)</option>
                     <option value="growth">Growth (3-day)</option>
                     <option value="pro">Pro (weekdays)</option>
+                    <option value="demo">Demo (2 days, manual only)</option>
                   </Select>
                 </Field>
                 <Field label="Topics time">

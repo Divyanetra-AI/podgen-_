@@ -320,6 +320,10 @@ def _run_migrations() -> None:
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS contact_name VARCHAR(120) DEFAULT ''",
         ),
         (
+            "add business_profiles.demo_expires_at",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS demo_expires_at TIMESTAMPTZ",
+        ),
+        (
             "add business_profiles.service_area",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS service_area VARCHAR(160) DEFAULT ''",
         ),

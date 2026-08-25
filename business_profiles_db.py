@@ -19,7 +19,7 @@ from database import DB_AVAILABLE, get_db
 
 logger = logging.getLogger("contentai.business_profiles_db")
 
-PLAN_CADENCE = {"starter": "weekly", "growth": "3_days", "pro": "weekdays"}
+PLAN_CADENCE = {"starter": "weekly", "growth": "3_days", "pro": "weekdays", "demo": ""}
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
@@ -59,6 +59,10 @@ if DB_AVAILABLE:
         onboarding_complete = Column(Boolean, default=False)
         last_run_at         = Column(DateTime(timezone=True), nullable=True)
         next_run_at         = Column(DateTime(timezone=True), nullable=True)
+        # Set only when plan == "demo", at the moment an admin grants it (not
+        # when the client requests it) — the 2-day self-service manual-run
+        # window. None for every non-demo plan.
+        demo_expires_at     = Column(DateTime(timezone=True), nullable=True)
         max_ad_budget_daily = Column(Numeric(10, 2), nullable=True)  # hard ceiling enforced in code, not just prompted — see ads_agent_service.py
         created_at          = Column(
             DateTime(timezone=True),
@@ -97,6 +101,7 @@ def _bp_to_dict(rec) -> dict:
         "onboarding_complete": bool(rec.onboarding_complete),
         "last_run_at":         rec.last_run_at.isoformat() if rec.last_run_at else "",
         "next_run_at":         rec.next_run_at.isoformat() if rec.next_run_at else "",
+        "demo_expires_at":     rec.demo_expires_at.isoformat() if rec.demo_expires_at else "",
         "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
         "created_at":          rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
@@ -153,6 +158,12 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                 .filter(
                     BusinessProfile.onboarding_complete.is_(True),
                     BusinessProfile.approval_status == "approved",
+                    # Demo accounts are manually-triggered only, never on a
+                    # schedule — next_run_at is stamped at onboarding time
+                    # (before a plan is even chosen), so an empty cadence
+                    # string alone would not stop this query from picking one
+                    # up. Excluded explicitly instead.
+                    BusinessProfile.plan != "demo",
                     BusinessProfile.next_run_at.isnot(None),
                     BusinessProfile.next_run_at <= now_utc,
                     # A run with no number to text is guaranteed to fail at the

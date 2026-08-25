@@ -804,6 +804,10 @@ body:has(#dashScreen.active){background:#ffffff}
         <div class="plan-option-name">Pro</div>
         <div class="plan-option-sub">Weekday cadence — daily-strength presence</div>
       </button>
+      <button type="button" class="plan-option" data-plan="demo" onclick="_selectPlanOption('demo')">
+        <div class="plan-option-name">Try it free</div>
+        <div class="plan-option-sub">2-day demo — no recurring schedule, run it yourself once approved</div>
+      </button>
     </div>
 
     <button class="setup-btn" id="planSubmitBtn" onclick="submitPlanSelection()" disabled>Request this plan →</button>
@@ -1124,7 +1128,7 @@ function enterDash(){
 // ════════════════════════════════════════
 // PLAN SELECTION + ONBOARDING
 // ════════════════════════════════════════
-const PLAN_LABELS={starter:'Starter (weekly)',growth:'Growth (daily)',pro:'Pro (daily)'};
+const PLAN_LABELS={starter:'Starter (weekly)',growth:'Growth (daily)',pro:'Pro (daily)',demo:'2-day demo'};
 
 async function choosePlan(plan){
   if(_clerk&&_clerk.user){
@@ -1252,7 +1256,7 @@ async function submitPlanSelection(){
     btn.disabled=false;btn.textContent='Request this plan →';
   }
 }
-const _PLAN_LABELS={starter:'Starter',growth:'Growth',pro:'Pro'};
+const _PLAN_LABELS={starter:'Starter',growth:'Growth',pro:'Pro',demo:'2-day demo'};
 function _renderPendingScreen(status,plan){
   const rejected=status==='rejected';
   const planLabel=_PLAN_LABELS[(plan||(S.businessProfile&&S.businessProfile.plan)||'').toLowerCase()]||'';

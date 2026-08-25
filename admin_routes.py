@@ -20,6 +20,7 @@ the frontend hiding the Admin tab is a UX nicety, not the security boundary.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -72,6 +73,21 @@ def _require_admin(session: dict) -> str:
     return clerk_user_id
 
 
+def _stamp_demo_grant(fields: dict, effective_plan: str) -> None:
+    """
+    Start (or restart) the 2-day self-service manual-run window whenever an
+    admin is granting plan == "demo" — called from both review_client() and
+    update_schedule() so the two can't drift on how a demo grant is timed.
+    The clock starts here, at grant, not at whatever moment the client
+    originally requested a demo. effective_plan is passed in explicitly
+    rather than read off `fields` because review_client() must also stamp a
+    demo the CLIENT already requested (no plan override in this call, so
+    "plan" was never added to `fields`) whenever it's being approved.
+    """
+    if effective_plan == "demo":
+        fields["demo_expires_at"] = datetime.now(timezone.utc) + timedelta(days=2)
+
+
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
@@ -101,16 +117,23 @@ def create_router(verify_session: Callable) -> APIRouter:
         # nobody — which then showed up in this very list. Two such phantom
         # rows (with truncated clerk_user_ids) were found in production. Reject
         # unknown IDs instead of upserting them into existence.
-        if not db_get_business_profile(clerk_user_id):
+        existing = db_get_business_profile(clerk_user_id)
+        if not existing:
             raise HTTPException(status_code=404, detail="No such client.")
 
         fields: dict = {"approval_status": status}
         granted_plan = (req.plan or "").strip().lower()
         if granted_plan:
             if granted_plan not in PLAN_CADENCE:
-                raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', or 'pro'.")
+                raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', 'pro', or 'demo'.")
             fields["plan"]    = granted_plan
             fields["cadence"] = PLAN_CADENCE[granted_plan]
+
+        if status == "approved":
+            # Covers both an admin overriding the plan to "demo" here AND
+            # approving a client who already requested "demo" themselves
+            # (no override in this request, so "plan" was never added above).
+            _stamp_demo_grant(fields, granted_plan or existing.get("plan", ""))
 
         ok = db_upsert_business_profile(clerk_user_id, **fields)
         if not ok:
@@ -228,9 +251,13 @@ def create_router(verify_session: Callable) -> APIRouter:
         if req.plan is not None:
             plan = req.plan.strip().lower()
             if plan not in PLAN_CADENCE:
-                raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', or 'pro'.")
+                raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', 'pro', or 'demo'.")
             fields["plan"] = plan
             fields["cadence"] = PLAN_CADENCE[plan]
+            # Only re-stamps when this call is actively setting plan to
+            # "demo" — editing other schedule fields on an existing demo
+            # client without touching plan leaves demo_expires_at alone.
+            _stamp_demo_grant(fields, plan)
         if req.timezone is not None:
             from zoneinfo import ZoneInfo
             try:

@@ -80,6 +80,18 @@ export const WhatsAppFlow: React.FC<{
   const [demoPhone, setDemoPhone] = useState('');
   const activePhone = isAdmin ? demoPhone : phone;
 
+  // Separate from the admin's own is_demo-flagged runs above: a client can
+  // be granted a 2-day self-service window (plan === 'demo', admin-set
+  // demo_expires_at) during which THEY manually trigger the pipeline on
+  // their own onboarded number/business, same as this whole card always
+  // used to work for every approved client. Everyone else — real paying
+  // clients included — only gets scheduled automatic runs now; see
+  // whatsapp_workflow_routes.py's workflow_start() for the matching
+  // server-side check, which is the actual security boundary.
+  const demoActive =
+    profile.plan === 'demo' && !!profile.demo_expires_at && new Date(profile.demo_expires_at) > new Date();
+  const canRunManually = isAdmin || demoActive;
+
   const [url, setUrl] = useState('');
   const [starting, setStarting] = useState(false);
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
@@ -265,7 +277,11 @@ export const WhatsAppFlow: React.FC<{
               </Field>
             </div>
             <div className="flex items-center gap-3">
-              <Badge>{CADENCE_LABELS[profile.cadence] ?? 'Weekly cadence'} (from your plan)</Badge>
+              <Badge>
+                {profile.plan === 'demo'
+                  ? 'Demo access — no recurring schedule'
+                  : `${CADENCE_LABELS[profile.cadence] ?? 'Weekly cadence'} (from your plan)`}
+              </Badge>
             </div>
             <Button onClick={saveSchedule} loading={savingSchedule}>
               {scheduleSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
@@ -275,12 +291,15 @@ export const WhatsAppFlow: React.FC<{
         </Card>
       )}
 
+      {canRunManually ? (
       <Card>
         <CardHeader
           title="Run the pipeline now"
           sub={
             isAdmin
               ? "Enter the client's number, analyse a URL, and the demo runs on their own WhatsApp."
+              : demoActive
+              ? `Demo access ends ${new Date(profile.demo_expires_at).toLocaleString()} — analyse a URL, select a topic via WhatsApp, and approve the generated blog.`
               : 'Analyse a URL, select a topic via WhatsApp, and approve the generated blog.'
           }
         />
@@ -377,6 +396,18 @@ export const WhatsAppFlow: React.FC<{
           )}
         </div>
       </Card>
+      ) : (
+        <Card>
+          <CardHeader
+            title="Run the pipeline now"
+            sub="Manual runs aren't available on your plan — content is generated and sent for your approval automatically."
+          />
+          <div className="p-6 text-sm text-slate-500">
+            You'll get a WhatsApp message with topic options on your plan's own schedule
+            (<Badge>{CADENCE_LABELS[profile.cadence] ?? profile.cadence}</Badge>) — no need to trigger it yourself.
+          </div>
+        </Card>
+      )}
     </div>
   );
 };

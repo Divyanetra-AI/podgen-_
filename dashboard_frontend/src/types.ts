@@ -11,7 +11,7 @@ export interface BusinessProfile {
   custom_topics: string[];
   onboarding_mode: string;
   whatsapp_phone: string;
-  plan: '' | 'starter' | 'growth' | 'pro';
+  plan: '' | 'starter' | 'growth' | 'pro' | 'demo';
   approval_status: 'pending' | 'approved' | 'rejected';
   cadence: string;
   timezone: string;
@@ -21,6 +21,10 @@ export interface BusinessProfile {
   onboarding_complete: boolean;
   last_run_at: string;
   next_run_at: string;
+  // Set only when plan === 'demo', from the moment an admin grants it — the
+  // 2-day window during which this client may manually trigger the
+  // pipeline themselves. Empty string for every non-demo plan.
+  demo_expires_at: string;
   max_ad_budget_daily: number;
   created_at: string;
   updated_at: string;
@@ -58,7 +62,7 @@ export interface AdminWorkflowSummary {
 }
 
 export interface AdminScheduleFields {
-  plan: 'starter' | 'growth' | 'pro';
+  plan: 'starter' | 'growth' | 'pro' | 'demo';
   timezone: string;
   run_hour_local: number;
   publish_hour_local: number;
