@@ -1392,26 +1392,18 @@ def create_router(verify_session: Callable) -> APIRouter:
         from business_profiles_db import db_get_business_profile
         profile = db_get_business_profile(clerk_user_id) or {}
 
-        # Manual pipeline starts are admin-only, except for a client inside
-        # an admin-granted 2-day demo window — everyone else gets their
-        # content only via scheduler_service.py's automatic runs on their
-        # plan's cadence. Checked before the Zernio/LinkedIn requirement
+        # Manual pipeline starts are admin-only, full stop — including for a
+        # client on a demo plan. A demo is exactly 2 automatic runs
+        # (scheduler_service.py, gated by demo_runs_remaining in
+        # business_profiles_db.db_find_due_profiles()), with no manual path
+        # at all, specifically so it can't be stretched by triggering extra
+        # runs on demand. Checked before the Zernio/LinkedIn requirement
         # below so a locked-out client sees the real reason, not a
         # LinkedIn-connection prompt for a feature they can't use anyway.
-        from datetime import datetime, timezone
-        demo_expires_at = profile.get("demo_expires_at") or ""
-        demo_ok = (
-            profile.get("plan") == "demo"
-            and demo_expires_at
-            and datetime.now(timezone.utc) < datetime.fromisoformat(demo_expires_at)
-        )
-        if not is_super_admin(clerk_user_id) and not demo_ok:
+        if not is_super_admin(clerk_user_id):
             raise HTTPException(
                 status_code=403,
-                detail=(
-                    "Manual pipeline runs are available to demo accounts and admins only. "
-                    "Your content runs automatically on your plan's schedule."
-                ),
+                detail="Manual pipeline runs are admin-only. Your content runs automatically on your plan's schedule.",
             )
 
         zr_profile = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None

@@ -21,10 +21,14 @@ export interface BusinessProfile {
   onboarding_complete: boolean;
   last_run_at: string;
   next_run_at: string;
-  // Set only when plan === 'demo', from the moment an admin grants it — the
-  // 2-day window during which this client may manually trigger the
-  // pipeline themselves. Empty string for every non-demo plan.
+  // Set only when plan === 'demo', from the moment an admin grants it —
+  // informational only (roughly when the 2 automatic runs will be done),
+  // not what actually gates anything. Empty string for every non-demo plan.
   demo_expires_at: string;
+  // The actual cap on a demo: starts at 2 on grant, decremented by the
+  // scheduler on each automatic run, 0 once used up. There is no manual
+  // trigger for demo at all. 0 for every non-demo plan.
+  demo_runs_remaining: number;
   max_ad_budget_daily: number;
   created_at: string;
   updated_at: string;

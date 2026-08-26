@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
@@ -73,19 +74,51 @@ def _require_admin(session: dict) -> str:
     return clerk_user_id
 
 
-def _stamp_demo_grant(fields: dict, effective_plan: str) -> None:
+def _next_calendar_day_at_run_hour(profile: dict) -> datetime:
     """
-    Start (or restart) the 2-day self-service manual-run window whenever an
-    admin is granting plan == "demo" — called from both review_client() and
-    update_schedule() so the two can't drift on how a demo grant is timed.
-    The clock starts here, at grant, not at whatever moment the client
-    originally requested a demo. effective_plan is passed in explicitly
-    rather than read off `fields` because review_client() must also stamp a
-    demo the CLIENT already requested (no plan override in this call, so
-    "plan" was never added to `fields`) whenever it's being approved.
+    Tomorrow's date (relative to right now, in the client's own timezone) at
+    their run_hour_local — unconditionally +1 day, unlike
+    business_routes._compute_first_next_run()'s "today if the slot hasn't
+    passed yet, else tomorrow". A demo's first run must never land same-day:
+    approve today -> first run tomorrow, second run the day after. Reads
+    run_hour_local off the profile (defaults to 8, same default onboarding
+    uses), so it stays on 8am unless the client has changed it themselves
+    from the dashboard's schedule card.
+    """
+    tz = ZoneInfo(profile.get("timezone") or "Asia/Kolkata")
+    now_local = datetime.now(timezone.utc).astimezone(tz)
+    target_local = (now_local + timedelta(days=1)).replace(
+        hour=profile.get("run_hour_local", 8), minute=0, second=0, microsecond=0,
+    )
+    return target_local.astimezone(timezone.utc)
+
+
+def _stamp_demo_grant(fields: dict, effective_plan: str, profile: dict) -> None:
+    """
+    Start (or restart) a demo whenever an admin is granting plan == "demo"
+    — called from both review_client() and update_schedule() so the two
+    can't drift on how a demo grant is set up. effective_plan is passed in
+    explicitly rather than read off `fields` because review_client() must
+    also stamp a demo the CLIENT already requested (no plan override in
+    that call, so "plan" was never added to `fields`) whenever it's being
+    approved.
+
+    A demo is exactly 2 automatic runs, never manual (there is no manual
+    path for demo at all — see whatsapp_workflow_routes.py's workflow_start,
+    admin-only now) and never open-ended: demo_runs_remaining is the actual
+    cap, decremented by scheduler_service.py each time it reaches this
+    profile, and business_profiles_db.db_find_due_profiles() stops
+    returning the row once it hits 0 — no time window to exploit by
+    stalling a reply. demo_expires_at is kept only as a rough "done by"
+    estimate for the admin UI, not something anything actually gates on.
+
+    The first run is tomorrow at their run_hour_local (default 8am), not
+    minutes after approval — approve today, run tomorrow and the day after.
     """
     if effective_plan == "demo":
-        fields["demo_expires_at"] = datetime.now(timezone.utc) + timedelta(days=2)
+        fields["demo_runs_remaining"] = 2
+        fields["demo_expires_at"] = datetime.now(timezone.utc) + timedelta(days=3)
+        fields["next_run_at"] = _next_calendar_day_at_run_hour({**profile, **fields})
 
 
 def create_router(verify_session: Callable) -> APIRouter:
@@ -133,7 +166,7 @@ def create_router(verify_session: Callable) -> APIRouter:
             # Covers both an admin overriding the plan to "demo" here AND
             # approving a client who already requested "demo" themselves
             # (no override in this request, so "plan" was never added above).
-            _stamp_demo_grant(fields, granted_plan or existing.get("plan", ""))
+            _stamp_demo_grant(fields, granted_plan or existing.get("plan", ""), existing)
 
         ok = db_upsert_business_profile(clerk_user_id, **fields)
         if not ok:
@@ -254,10 +287,6 @@ def create_router(verify_session: Callable) -> APIRouter:
                 raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', 'pro', or 'demo'.")
             fields["plan"] = plan
             fields["cadence"] = PLAN_CADENCE[plan]
-            # Only re-stamps when this call is actively setting plan to
-            # "demo" — editing other schedule fields on an existing demo
-            # client without touching plan leaves demo_expires_at alone.
-            _stamp_demo_grant(fields, plan)
         if req.timezone is not None:
             from zoneinfo import ZoneInfo
             try:
@@ -291,6 +320,13 @@ def create_router(verify_session: Callable) -> APIRouter:
             run_hour_local = fields.get("run_hour_local", current.get("run_hour_local", 8))
             tz_name = fields.get("timezone", current.get("timezone", "Asia/Kolkata"))
             fields["next_run_at"] = _compute_first_next_run(run_hour_local, tz_name)
+
+        # Must run LAST — after every other field above, including a
+        # timezone/run_hour_local changed in this same request — since a
+        # demo grant's own "tomorrow, not today" next_run_at has to win over
+        # the generic re-anchor rule just above, not the other way around.
+        if req.plan is not None and plan == "demo":
+            _stamp_demo_grant(fields, plan, {**current, **fields})
 
         ok = db_upsert_business_profile(clerk_user_id, **fields)
         if not ok:

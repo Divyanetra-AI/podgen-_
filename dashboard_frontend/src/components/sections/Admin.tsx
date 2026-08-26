@@ -95,15 +95,20 @@ export const Admin: React.FC = () => {
         ? rows.map((c) => {
             if (c.clerk_user_id !== id) return c;
             const effectivePlan = (grantPlan || c.plan) as AdminClient['plan'];
-            // Mirrors the server's _stamp_demo_grant() so the "Demo ends"
-            // badge appears on the same tick as everything else here,
-            // instead of waiting for a manual Refresh. Reconciled with the
-            // real value from the server on next load().
-            const demoExpiresAt =
-              status === 'approved' && effectivePlan === 'demo'
-                ? new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
-                : c.demo_expires_at;
-            return { ...c, approval_status: status, plan: effectivePlan, demo_expires_at: demoExpiresAt };
+            // Mirrors the server's _stamp_demo_grant() so the demo badge
+            // appears on the same tick as everything else here, instead of
+            // waiting for a manual Refresh. Reconciled with the real value
+            // (including the exact next_run_at the server computed) on next load().
+            const isNewDemoGrant = status === 'approved' && effectivePlan === 'demo';
+            return {
+              ...c,
+              approval_status: status,
+              plan: effectivePlan,
+              demo_expires_at: isNewDemoGrant
+                ? new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
+                : c.demo_expires_at,
+              demo_runs_remaining: isNewDemoGrant ? 2 : c.demo_runs_remaining,
+            };
           })
         : rows
     );
@@ -198,12 +203,12 @@ export const Admin: React.FC = () => {
                       >
                         {c.approval_status}
                       </Badge>
-                      {/* Approving with plan "demo" stamps demo_expires_at
-                          server-side — this only renders once that round-trip
-                          has landed back in `clients` via load()/optimistic update. */}
-                      {c.plan === 'demo' && c.demo_expires_at && (
+                      {/* Approving with plan "demo" stamps these server-side
+                          — this only renders once that round-trip has landed
+                          back in `clients` via load()/optimistic update. */}
+                      {c.plan === 'demo' && (
                         <Badge color="amber">
-                          Demo ends {new Date(c.demo_expires_at).toLocaleDateString()}
+                          Demo — {c.demo_runs_remaining ?? 2} run{c.demo_runs_remaining === 1 ? '' : 's'} left
                         </Badge>
                       )}
                     </div>
@@ -375,10 +380,10 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                   <span className="text-slate-500">Plan</span>
                   <Badge color={detail.profile.plan ? 'emerald' : 'slate'}>{detail.profile.plan || 'none'}</Badge>
                 </div>
-                {detail.profile.plan === 'demo' && detail.profile.demo_expires_at && (
+                {detail.profile.plan === 'demo' && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Demo access ends</span>
-                    <Badge color="amber">{new Date(detail.profile.demo_expires_at).toLocaleString()}</Badge>
+                    <span className="text-slate-500">Demo runs left</span>
+                    <Badge color="amber">{detail.profile.demo_runs_remaining ?? 2} of 2</Badge>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
@@ -447,7 +452,7 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                     <option value="starter">Starter (weekly)</option>
                     <option value="growth">Growth (3-day)</option>
                     <option value="pro">Pro (weekdays)</option>
-                    <option value="demo">Demo (2 days, manual only)</option>
+                    <option value="demo">Demo (2 days, runs automatically)</option>
                   </Select>
                 </Field>
                 <Field label="Topics time">

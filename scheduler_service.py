@@ -189,10 +189,16 @@ def run_due_pipelines() -> None:
         except Exception:
             logger.exception("scheduled pipeline failed for %s", profile.get("clerk_user_id", "?"))
         finally:
-            db_upsert_business_profile(
-                profile["clerk_user_id"],
-                next_run_at=compute_next_run(profile, datetime.now(timezone.utc)),
-            )
+            update_fields = {"next_run_at": compute_next_run(profile, datetime.now(timezone.utc))}
+            # The actual cap on a demo — decremented on every attempt this
+            # profile reaches here, same "always advance, even on failure"
+            # rule as next_run_at above (business_profiles_db.
+            # db_find_due_profiles() only re-includes it while this is > 0).
+            if profile.get("plan") == "demo":
+                remaining = profile.get("demo_runs_remaining")
+                if remaining is not None:
+                    update_fields["demo_runs_remaining"] = max(0, remaining - 1)
+            db_upsert_business_profile(profile["clerk_user_id"], **update_fields)
 
 
 def run_due_publishes() -> None:

@@ -24,7 +24,7 @@ PLAN_CADENCE = {"starter": "weekly", "growth": "3_days", "pro": "weekdays", "dem
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
 if DB_AVAILABLE:
-    from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text, func
+    from sqlalchemy import Boolean, Column, DateTime, Integer, Numeric, String, Text, func, or_
     from sqlalchemy.dialects.postgresql import JSONB
     from database import Base  # type: ignore[attr-defined]
 
@@ -60,9 +60,16 @@ if DB_AVAILABLE:
         last_run_at         = Column(DateTime(timezone=True), nullable=True)
         next_run_at         = Column(DateTime(timezone=True), nullable=True)
         # Set only when plan == "demo", at the moment an admin grants it (not
-        # when the client requests it) — the 2-day self-service manual-run
-        # window. None for every non-demo plan.
+        # when the client requests it) — informational only (roughly when
+        # the 2 automatic runs below will be done), NOT what actually stops
+        # the scheduler. None for every non-demo plan.
         demo_expires_at     = Column(DateTime(timezone=True), nullable=True)
+        # The actual "token" cap on a demo: starts at 2 on grant, decremented
+        # by one every time the scheduler's due-check reaches this profile
+        # (business_profiles_db.db_find_due_profiles() excludes it once this
+        # hits 0). There is no manual-run path for demo at all, so this is
+        # the only way a demo account ever gets used up.
+        demo_runs_remaining = Column(Integer, nullable=True)
         max_ad_budget_daily = Column(Numeric(10, 2), nullable=True)  # hard ceiling enforced in code, not just prompted — see ads_agent_service.py
         created_at          = Column(
             DateTime(timezone=True),
@@ -102,6 +109,7 @@ def _bp_to_dict(rec) -> dict:
         "last_run_at":         rec.last_run_at.isoformat() if rec.last_run_at else "",
         "next_run_at":         rec.next_run_at.isoformat() if rec.next_run_at else "",
         "demo_expires_at":     rec.demo_expires_at.isoformat() if rec.demo_expires_at else "",
+        "demo_runs_remaining": rec.demo_runs_remaining if rec.demo_runs_remaining is not None else 0,
         "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
         "created_at":          rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
@@ -158,12 +166,23 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                 .filter(
                     BusinessProfile.onboarding_complete.is_(True),
                     BusinessProfile.approval_status == "approved",
-                    # Demo accounts are manually-triggered only, never on a
-                    # schedule — next_run_at is stamped at onboarding time
-                    # (before a plan is even chosen), so an empty cadence
-                    # string alone would not stop this query from picking one
-                    # up. Excluded explicitly instead.
-                    BusinessProfile.plan != "demo",
+                    # A demo account DOES run on the scheduler — same
+                    # automatic experience as a real client — but capped at
+                    # exactly demo_runs_remaining uses (2 at grant, see
+                    # admin_routes._stamp_demo_grant), never open-ended.
+                    # There is no manual-run path for demo at all, so this
+                    # count is the ONLY thing that can ever consume it —
+                    # deliberately not time-based, so a demo can't be
+                    # stretched into extra runs by being slow to reply.
+                    # cadence == "" for demo falls through
+                    # compute_next_run()'s "daily / anything else" branch, so
+                    # it advances ~24h at a time on its own with no extra
+                    # code here; scheduler_service.py decrements the count
+                    # each time it reaches this profile.
+                    or_(
+                        BusinessProfile.plan != "demo",
+                        BusinessProfile.demo_runs_remaining > 0,
+                    ),
                     BusinessProfile.next_run_at.isnot(None),
                     BusinessProfile.next_run_at <= now_utc,
                     # A run with no number to text is guaranteed to fail at the

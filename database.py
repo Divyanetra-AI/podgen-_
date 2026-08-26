@@ -324,6 +324,10 @@ def _run_migrations() -> None:
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS demo_expires_at TIMESTAMPTZ",
         ),
         (
+            "add business_profiles.demo_runs_remaining",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS demo_runs_remaining INTEGER",
+        ),
+        (
             "add business_profiles.service_area",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS service_area VARCHAR(160) DEFAULT ''",
         ),
