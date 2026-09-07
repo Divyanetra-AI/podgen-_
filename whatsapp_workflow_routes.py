@@ -1150,27 +1150,45 @@ def publish_workflow_to_public_api(workflow_id: str) -> dict:
 def notify_publish_results(workflow_id: str, phone: str) -> None:
     """
     Background task: publish the approved workflow everywhere it's configured
-    to go — LinkedIn company page (Zernio) and the shared multi-tenant public
-    content API (every client, read by their own site's fetch()/embed widget)
-    — then send one consolidated WhatsApp summary. Runs after the immediate
-    "Blog approved!" reply so the webhook itself stays fast.
+    to go — LinkedIn company page (Zernio), the shared multi-tenant public
+    content API (every client, read by their own site's fetch()/embed
+    widget), and every other connected social platform — then send one
+    consolidated WhatsApp summary. Runs after the immediate "Blog approved!"
+    reply so the webhook itself stays fast.
+
+    A demo account (plan == "demo") only ever gets the social side of this:
+    blog/podcast-to-website and Google Business Profile are skipped outright
+    (not attempted, not just hidden from the summary) — those come with a
+    real plan.
     """
     wf = wf_get(workflow_id) or {}
     clerk_user_id = wf.get("clerk_user_id", "")
 
-    li_result = publish_workflow_to_linkedin(workflow_id)
-    public_api_result = publish_workflow_to_public_api(workflow_id)
-    blog_result = public_api_result.get("blog") or {"success": False, "error": "not generated"}
+    # A demo account (plan == "demo") only ever publishes to social —
+    # blog/podcast-to-website and Google Business Profile are reserved for
+    # real plans, both gated below off this one flag. Does NOT affect the
+    # admin's separate ad-hoc is_demo panel: an admin-run demo's
+    # clerk_user_id is the ADMIN's own account, which is never plan=="demo".
+    from business_profiles_db import db_get_business_profile
+    profile = db_get_business_profile(clerk_user_id) if clerk_user_id else None
+    is_demo = bool(profile and profile.get("plan") == "demo")
 
+    li_result = publish_workflow_to_linkedin(workflow_id)
+
+    blog_result = None
     podcast_result = None
-    if wf.get("podcast_generation_status") == "ready":
-        podcast_result = public_api_result.get("podcast") or {"success": False, "error": "not generated"}
+    if not is_demo:
+        public_api_result = publish_workflow_to_public_api(workflow_id)
+        blog_result = public_api_result.get("blog") or {"success": False, "error": "not generated"}
+        if wf.get("podcast_generation_status") == "ready":
+            podcast_result = public_api_result.get("podcast") or {"success": False, "error": "not generated"}
+
     zr_profile    = db_get_zernio_profile(clerk_user_id) if clerk_user_id else None
     twitter_result   = publish_workflow_to_twitter(workflow_id)   if zr_profile and zr_profile.get("twitter_account_id")   else None
     instagram_result = publish_workflow_to_instagram(workflow_id) if zr_profile and zr_profile.get("instagram_account_id") else None
     gbp_result = (
         publish_workflow_to_google_business(workflow_id)
-        if zr_profile and zr_profile.get("googlebusiness_account_id") else None
+        if zr_profile and zr_profile.get("googlebusiness_account_id") and not is_demo else None
     )
     facebook_result = (
         publish_workflow_to_facebook(workflow_id)
@@ -1183,8 +1201,9 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
     lines = [
         "📣 *Publish results*",
         _line("🔗 LinkedIn", li_result),
-        _line("🌐 Blog (website)", blog_result),
     ]
+    if blog_result is not None:
+        lines.append(_line("🌐 Blog (website)", blog_result))
     if podcast_result is not None:
         lines.append(_line("🎙️ Podcast (website)", podcast_result))
     if twitter_result is not None:
