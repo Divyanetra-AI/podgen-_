@@ -9,6 +9,10 @@ import {
   StopCircle,
   Save,
   Check,
+  UserX,
+  UserCheck,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { Card, CardHeader, Button, Field, Select, Badge, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
 import {
@@ -19,6 +23,8 @@ import {
   triggerAdminRun,
   updateAdminSchedule,
   cancelWorkflow,
+  deactivateClient,
+  reactivateClient,
 } from '../../api';
 import type { AdminClient, AdminClientDetail, AdminWorkflowSummary } from '../../types';
 
@@ -211,6 +217,7 @@ export const Admin: React.FC = () => {
                           Demo — {c.demo_runs_remaining ?? 2} run{c.demo_runs_remaining === 1 ? '' : 's'} left
                         </Badge>
                       )}
+                      {c.deactivated_at && <Badge color="rose">Deactivated</Badge>}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -275,12 +282,26 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSaved, setScheduleSaved] = useState(false);
 
+  // Two-click confirm rather than a modal (none exists in ui.tsx) — first
+  // click arms it, second click within the same render actually fires.
+  // Deactivating is reversible (see admin_routes.py's deactivate_client
+  // docstring: nothing else this client owns is touched), but it does
+  // immediately cut off their dashboard access and automatic runs, so it
+  // shouldn't fire on a single misclick.
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
+  const [deactivating, setDeactivating] = useState(false);
+
+  // Which workflow row's status timeline is expanded — one at a time is
+  // plenty for a debugging view, keeps this a single string instead of a set.
+  const [expandedWf, setExpandedWf] = useState<string | null>(null);
+
   const load = () => {
     setError('');
     Promise.all([getAdminClientDetail(clerkUserId), getAdminClientWorkflows(clerkUserId)])
       .then(([d, w]) => {
         setDetail(d);
         setWorkflows(w.workflows);
+        setConfirmingDeactivate(false);
         setPlan((d.profile.plan || 'starter') as 'starter' | 'growth' | 'pro' | 'demo');
         setTimezone(d.profile.timezone || 'Asia/Kolkata');
         setRunHour(d.profile.run_hour_local ?? 8);
@@ -322,6 +343,29 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
       setError(e instanceof Error ? e.message : 'Failed to trigger run.');
     } finally {
       setRunning(false);
+    }
+  };
+
+  const handleToggleDeactivate = async () => {
+    if (!detail) return;
+    if (!detail.profile.deactivated_at && !confirmingDeactivate) {
+      setConfirmingDeactivate(true);
+      return;
+    }
+    setConfirmingDeactivate(false);
+    setDeactivating(true);
+    setError('');
+    try {
+      if (detail.profile.deactivated_at) {
+        await reactivateClient(clerkUserId);
+      } else {
+        await deactivateClient(clerkUserId);
+      }
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update client status.');
+    } finally {
+      setDeactivating(false);
     }
   };
 
@@ -370,6 +414,27 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
             sub={[detail.profile.contact_name, detail.profile.email, detail.profile.whatsapp_phone]
               .filter(Boolean)
               .join('  ·  ')}
+            action={
+              <Button
+                variant={detail.profile.deactivated_at ? 'secondary' : 'danger'}
+                loading={deactivating}
+                onClick={handleToggleDeactivate}
+              >
+                {detail.profile.deactivated_at ? (
+                  <>
+                    <UserCheck className="w-4 h-4" /> Reactivate
+                  </>
+                ) : confirmingDeactivate ? (
+                  <>
+                    <UserX className="w-4 h-4" /> Click again to confirm
+                  </>
+                ) : (
+                  <>
+                    <UserX className="w-4 h-4" /> Deactivate
+                  </>
+                )}
+              </Button>
+            }
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
@@ -384,6 +449,12 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">Demo runs left</span>
                     <Badge color="amber">{detail.profile.demo_runs_remaining ?? 2} of 2</Badge>
+                  </div>
+                )}
+                {detail.profile.deactivated_at && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Status</span>
+                    <Badge color="rose">Deactivated {new Date(detail.profile.deactivated_at).toLocaleDateString()}</Badge>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
@@ -520,38 +591,63 @@ const ClientDetail: React.FC<{ clerkUserId: string; onBack: () => void }> = ({ c
                 <div className="space-y-2">
                   {workflows.map((w) => {
                     const stuck = !TERMINAL_STATUSES.has(w.status);
+                    const expanded = expandedWf === w.id;
+                    // status_history only records transitions from when this
+                    // column shipped — created_at (the implicit "submitted"
+                    // moment) is prepended so the timeline never looks like
+                    // it's missing its own start.
+                    const timeline = [{ status: 'submitted', at: w.created_at }, ...(w.status_history || [])];
                     return (
-                      <div
-                        key={w.id}
-                        className="flex items-center justify-between gap-4 p-3 border border-slate-200 rounded-xl text-sm"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-800">{w.id}</span>
-                            <Badge color={STATUS_COLOR[w.status] || 'slate'}>{w.status.replace('_', ' ')}</Badge>
+                      <div key={w.id} className="border border-slate-200 rounded-xl text-sm overflow-hidden">
+                        <div className="flex items-center justify-between gap-4 p-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-slate-800">{w.id}</span>
+                              <Badge color={STATUS_COLOR[w.status] || 'slate'}>{w.status.replace('_', ' ')}</Badge>
+                            </div>
+                            <div className="text-slate-500 truncate">
+                              {w.selected_topic || w.website_name || w.url}
+                            </div>
+                            <div className="text-xs text-slate-400">
+                              {new Date(w.created_at).toLocaleString()}
+                            </div>
+                            {/* Why it failed — without this an errored run shows
+                                only 'error', which says nothing about whether it
+                                was a delivery block, an API outage or bad input. */}
+                            {w.error_detail && (
+                              <div className="text-xs text-rose-600 mt-1">{w.error_detail}</div>
+                            )}
                           </div>
-                          <div className="text-slate-500 truncate">
-                            {w.selected_topic || w.website_name || w.url}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() => setExpandedWf(expanded ? null : w.id)}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-emerald-700 cursor-pointer px-2 py-1"
+                            >
+                              {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              Log
+                            </button>
+                            {stuck && (
+                              <Button
+                                variant="danger"
+                                loading={busyWf === w.id}
+                                onClick={() => handleAbandon(w.id)}
+                              >
+                                <StopCircle className="w-4 h-4" /> Abandon
+                              </Button>
+                            )}
                           </div>
-                          <div className="text-xs text-slate-400">
-                            {new Date(w.created_at).toLocaleString()}
-                          </div>
-                          {/* Why it failed — without this an errored run shows
-                              only 'error', which says nothing about whether it
-                              was a delivery block, an API outage or bad input. */}
-                          {w.error_detail && (
-                            <div className="text-xs text-rose-600 mt-1">{w.error_detail}</div>
-                          )}
                         </div>
-                        {stuck && (
-                          <Button
-                            variant="danger"
-                            loading={busyWf === w.id}
-                            onClick={() => handleAbandon(w.id)}
-                            className="shrink-0"
-                          >
-                            <StopCircle className="w-4 h-4" /> Abandon
-                          </Button>
+                        {expanded && (
+                          <div className="border-t border-slate-100 bg-slate-50 px-3 py-2 space-y-1.5">
+                            {timeline.map((entry, i) => (
+                              <div key={i} className="flex items-center gap-2 text-xs">
+                                <Badge color={STATUS_COLOR[entry.status] || 'slate'}>
+                                  {entry.status.replace('_', ' ')}
+                                </Badge>
+                                <span className="text-slate-500">{new Date(entry.at).toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
                     );

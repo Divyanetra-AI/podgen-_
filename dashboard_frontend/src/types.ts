@@ -29,6 +29,9 @@ export interface BusinessProfile {
   // scheduler on each automatic run, 0 once used up. There is no manual
   // trigger for demo at all. 0 for every non-demo plan.
   demo_runs_remaining: number;
+  // Soft-delete kill switch, admin-set. Empty string = active. Everything
+  // this client owns elsewhere is left untouched while this is set.
+  deactivated_at: string;
   max_ad_budget_daily: number;
   created_at: string;
   updated_at: string;
@@ -63,6 +66,10 @@ export interface AdminWorkflowSummary {
   updated_at: string;
   scheduled_publish_at: string;
   error_detail: string;
+  // Append-only — every status this workflow has actually passed through.
+  // Empty for rows that transitioned before this was added; only new
+  // transitions are recorded.
+  status_history: Array<{ status: WorkflowStatus | string; at: string }>;
 }
 
 export interface AdminScheduleFields {

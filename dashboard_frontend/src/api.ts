@@ -201,3 +201,7 @@ export const triggerAdminRun = (clerk_user_id: string) =>
   post<{ success: true }>(`/api/admin/clients/${clerk_user_id}/trigger-run`);
 export const updateAdminSchedule = (clerk_user_id: string, fields: Partial<AdminScheduleFields>) =>
   post<{ success: true; profile: BusinessProfile }>(`/api/admin/clients/${clerk_user_id}/schedule`, fields);
+export const deactivateClient = (clerk_user_id: string) =>
+  post<{ success: true; profile: BusinessProfile }>(`/api/admin/clients/${clerk_user_id}/deactivate`);
+export const reactivateClient = (clerk_user_id: string) =>
+  post<{ success: true; profile: BusinessProfile }>(`/api/admin/clients/${clerk_user_id}/reactivate`);

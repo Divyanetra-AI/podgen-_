@@ -237,6 +237,7 @@ def create_router(verify_session: Callable) -> APIRouter:
                     "updated_at":           w["updated_at"],
                     "scheduled_publish_at": w["scheduled_publish_at"],
                     "error_detail":         w.get("error_detail", ""),
+                    "status_history":       w.get("status_history", []),
                 }
                 for w in workflows
             ]
@@ -268,6 +269,36 @@ def create_router(verify_session: Callable) -> APIRouter:
         background_tasks.add_task(_trigger_pipeline_for_profile, profile)
         logger.info("Admin-triggered pipeline run — client %s", clerk_user_id[:14])
         return {"success": True}
+
+    @router.post("/api/admin/clients/{clerk_user_id}/deactivate")
+    async def deactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
+        """
+        Soft-delete: stamps deactivated_at, which excludes this client from
+        db_find_due_profiles() (no more automatic runs) and makes
+        business_routes.get_me() short-circuit (no more dashboard access).
+        Deliberately does NOT touch workflows, social connections, or
+        already-published content — reactivate_client() below fully
+        restores this client by clearing the one field.
+        """
+        _require_admin(session)
+        if not db_get_business_profile(clerk_user_id):
+            raise HTTPException(status_code=404, detail="No such client.")
+        ok = db_upsert_business_profile(clerk_user_id, deactivated_at=datetime.now(timezone.utc))
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to deactivate client.")
+        logger.info("Client %s: deactivated", clerk_user_id[:14])
+        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
+
+    @router.post("/api/admin/clients/{clerk_user_id}/reactivate")
+    async def reactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
+        _require_admin(session)
+        if not db_get_business_profile(clerk_user_id):
+            raise HTTPException(status_code=404, detail="No such client.")
+        ok = db_upsert_business_profile(clerk_user_id, deactivated_at=None)
+        if not ok:
+            raise HTTPException(status_code=500, detail="Failed to reactivate client.")
+        logger.info("Client %s: reactivated", clerk_user_id[:14])
+        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     @router.post("/api/admin/clients/{clerk_user_id}/schedule")
     async def update_schedule(

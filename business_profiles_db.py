@@ -70,6 +70,13 @@ if DB_AVAILABLE:
         # hits 0). There is no manual-run path for demo at all, so this is
         # the only way a demo account ever gets used up.
         demo_runs_remaining = Column(Integer, nullable=True)
+        # Soft-delete: an admin-set kill switch, not a data-destroying
+        # operation. None = active. Set = excluded from scheduling and
+        # dashboard access (business_routes.get_me() short-circuits), but
+        # every row this client owns elsewhere (workflows, social
+        # connections, already-published content) is left completely
+        # untouched — clearing this back to None fully restores them.
+        deactivated_at      = Column(DateTime(timezone=True), nullable=True)
         max_ad_budget_daily = Column(Numeric(10, 2), nullable=True)  # hard ceiling enforced in code, not just prompted — see ads_agent_service.py
         created_at          = Column(
             DateTime(timezone=True),
@@ -110,6 +117,7 @@ def _bp_to_dict(rec) -> dict:
         "next_run_at":         rec.next_run_at.isoformat() if rec.next_run_at else "",
         "demo_expires_at":     rec.demo_expires_at.isoformat() if rec.demo_expires_at else "",
         "demo_runs_remaining": rec.demo_runs_remaining if rec.demo_runs_remaining is not None else 0,
+        "deactivated_at":     rec.deactivated_at.isoformat() if rec.deactivated_at else "",
         "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
         "created_at":          rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
@@ -166,6 +174,7 @@ def db_find_due_profiles(now_utc: datetime) -> list:
                 .filter(
                     BusinessProfile.onboarding_complete.is_(True),
                     BusinessProfile.approval_status == "approved",
+                    BusinessProfile.deactivated_at.is_(None),
                     # A demo account DOES run on the scheduler — same
                     # automatic experience as a real client — but capped at
                     # exactly demo_runs_remaining uses (2 at grant, see

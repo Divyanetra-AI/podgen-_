@@ -109,6 +109,14 @@ if DB_AVAILABLE:
         # failed workflow shows only 'error' in Admin, which says nothing about
         # whether it was a delivery block, an API outage or bad input.
         error_detail               = Column(Text, default="")
+        # Append-only record of every status this workflow has actually
+        # passed through: [{"status": "waiting_selection", "at": "2026-...-T..."}, ...].
+        # Written centrally by _append_status_history() from wf_update() and
+        # wf_expire_stale() — the two places status ever changes — rather
+        # than at each of the many call sites that trigger a transition.
+        # Rows that transitioned before this column existed have no entries
+        # for that earlier history; only transitions from here on are logged.
+        status_history             = Column(JSONB, default=list)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -161,6 +169,7 @@ def _wf_to_dict(rec) -> dict:
         "facebook_post_id":            rec.facebook_post_id           or "",
         "scheduled_publish_at": rec.scheduled_publish_at.isoformat() if rec.scheduled_publish_at else "",
         "error_detail":   rec.error_detail or "",
+        "status_history": rec.status_history or [],
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -211,6 +220,21 @@ def wf_get(workflow_id: str) -> Optional[dict]:
         return None
 
 
+def _append_status_history(rec, new_status: str) -> None:
+    """
+    Record a status transition on a workflow's append-only timeline —
+    called from wf_update() and wf_expire_stale(), the only two places a
+    workflow's status ever changes. No-ops if new_status isn't actually a
+    change, so re-saving the same status doesn't pad the timeline with
+    duplicate entries.
+    """
+    if new_status == rec.status:
+        return
+    history = list(rec.status_history or [])
+    history.append({"status": new_status, "at": datetime.now(timezone.utc).isoformat()})
+    rec.status_history = history
+
+
 def wf_update(workflow_id: str, **kwargs) -> None:
     """
     Update any subset of workflow fields by keyword argument.
@@ -228,6 +252,8 @@ def wf_update(workflow_id: str, **kwargs) -> None:
             if not rec:
                 logger.warning("wf_update: workflow %s not found", workflow_id)
                 return
+            if "status" in kwargs:
+                _append_status_history(rec, kwargs["status"])
             for field, value in kwargs.items():
                 if hasattr(rec, field):
                     setattr(rec, field, value)
@@ -357,6 +383,7 @@ def wf_expire_stale() -> int:
                     "Expiring workflow %s (%s, %s) — no reply within %sh",
                     rec.id, rec.user_phone, rec.status, WORKFLOW_TTL_HOURS,
                 )
+                _append_status_history(rec, "error")
                 rec.status = "error"
                 rec.updated_at = datetime.now(timezone.utc)
             return len(stale)

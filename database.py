@@ -328,6 +328,14 @@ def _run_migrations() -> None:
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS demo_runs_remaining INTEGER",
         ),
         (
+            "add business_profiles.deactivated_at",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS deactivated_at TIMESTAMPTZ",
+        ),
+        (
+            "add workflows.status_history",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS status_history JSONB DEFAULT '[]'::jsonb",
+        ),
+        (
             "add business_profiles.service_area",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS service_area VARCHAR(160) DEFAULT ''",
         ),

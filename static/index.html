@@ -1258,19 +1258,30 @@ async function submitPlanSelection(){
 }
 const _PLAN_LABELS={starter:'Starter',growth:'Growth',pro:'Pro',demo:'2-day demo'};
 function _renderPendingScreen(status,plan){
+  // 'deactivated' is a distinct terminal state from 'rejected' — a
+  // deactivated account WAS approved and used the product; an admin
+  // switched it off (business_profiles.deactivated_at), not the review
+  // queue rejecting it. Same non-waiting visual treatment (no spinner, a
+  // sign-out link) as rejected, different copy so it doesn't misreport why.
   const rejected=status==='rejected';
+  const deactivated=status==='deactivated';
+  const terminal=rejected||deactivated;
   const planLabel=_PLAN_LABELS[(plan||(S.businessProfile&&S.businessProfile.plan)||'').toLowerCase()]||'';
-  $('pendingBadge').innerHTML=`<span class="setup-badge-dot"></span><span>${rejected?'Not approved':'Account under review'}</span>`;
-  $('pendingHeading').innerHTML=rejected
+  $('pendingBadge').innerHTML=`<span class="setup-badge-dot"></span><span>${deactivated?'Account deactivated':rejected?'Not approved':'Account under review'}</span>`;
+  $('pendingHeading').innerHTML=deactivated
+    ?'Your account has been<br><span class="setup-accent">deactivated</span>'
+    :rejected
     ?'Your account wasn\'t<br><span class="setup-accent">approved</span>'
     :'Your details are<br><span class="setup-accent">being reviewed</span>';
-  $('pendingSub').textContent=rejected
+  $('pendingSub').textContent=deactivated
+    ?'Contact us if you think this is a mistake.'
+    :rejected
     ?'Contact us if you think this is a mistake.'
     :(planLabel
       ?`Thanks — your ${planLabel} plan request has been received. We'll open up your dashboard as soon as an admin approves it.`
       :'Thanks — we\'ve got everything we need. We\'ll open up your dashboard as soon as an admin approves your account.');
-  $('pendingSpinner').style.display=rejected?'none':'block';
-  $('pendingBackLink').style.display=rejected?'block':'none';
+  $('pendingSpinner').style.display=terminal?'none':'block';
+  $('pendingBackLink').style.display=terminal?'block':'none';
 }
 async function checkApprovalStatus(){
   const errEl=$('pendingErr');errEl.textContent='';
@@ -1302,6 +1313,15 @@ async function doLogout(){
 async function openApp(){
   if(_clerk&&_clerk.user){
     const bp=await _ensureBusinessProfile();
+    // Deactivation is the highest-priority gate — an admin explicitly cut
+    // this account off, so it must win over every other routing check
+    // below (onboarding-incomplete, no-plan, pending-review), not just
+    // whichever one happens to match first.
+    if(bp&&bp.deactivated_at){
+      _renderPendingScreen('deactivated',bp.plan);
+      show('pendingScreen');
+      return
+    }
     // Order matters: collect details, THEN pick a plan, THEN gate on review.
     // A brand-new user has no business_profiles row at all, so
     // /api/business/me returns {onboarding_complete:false, plan:''} with no
