@@ -1279,6 +1279,21 @@ async def root():
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 
+# Dedicated Google Ads landing page — deliberately separate from
+# landing_frontend's homepage rather than routing paid traffic there. A paid
+# click benefits from message-match to the search query and a single CTA;
+# the homepage has several (nav links, live simulator, multiple sections)
+# built for an organic visitor browsing freely. Hand-authored static file,
+# same pattern as static/index.html, so it never touches the landing_frontend
+# Vite build. The "Start free trial" CTA still lands on "/" — this page's
+# only job is to convert a cold, high-intent click into that real flow.
+@app.get("/demo")
+async def demo_landing():
+    return FileResponse(
+        "static/demo.html",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ── Topic Research Router (isolated new feature) ─────────────────────────────
