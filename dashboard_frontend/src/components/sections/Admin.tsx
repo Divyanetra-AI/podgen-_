@@ -13,10 +13,12 @@ import {
   UserCheck,
   ChevronDown,
   ChevronUp,
+  Mail,
 } from 'lucide-react';
 import { Card, CardHeader, Button, Field, Select, Badge, Spinner, EmptyState, ErrorBanner, PageHeader } from '../ui';
 import {
   getAdminClients,
+  getAdminLeads,
   reviewClient,
   getAdminClientDetail,
   getAdminClientWorkflows,
@@ -26,7 +28,7 @@ import {
   deactivateClient,
   reactivateClient,
 } from '../../api';
-import type { AdminClient, AdminClientDetail, AdminWorkflowSummary } from '../../types';
+import type { AdminClient, AdminClientDetail, AdminWorkflowSummary, DemoLead } from '../../types';
 
 const TIMEZONES = [
   'Asia/Kolkata',
@@ -46,6 +48,7 @@ const TERMINAL_STATUSES = new Set(['approved', 'rejected', 'error']);
 
 export const Admin: React.FC = () => {
   const [clients, setClients] = useState<AdminClient[] | null>(null);
+  const [leads, setLeads] = useState<DemoLead[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -69,6 +72,11 @@ export const Admin: React.FC = () => {
 
   const load = () => {
     setError('');
+    getAdminLeads()
+      .then((d) => setLeads(d.leads))
+      .catch(() => {
+        /* leads are a secondary panel — a failure here shouldn't block the client list from loading */
+      });
     return getAdminClients()
       .then((d) => setClients(sortPendingFirst(d.clients)))
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load clients.'));
@@ -150,6 +158,34 @@ export const Admin: React.FC = () => {
         <div className="mb-5">
           <ErrorBanner message={error} />
         </div>
+      )}
+
+      {leads !== null && leads.length > 0 && (
+        <Card className="mb-5">
+          <CardHeader
+            title="Demo page leads"
+            sub="Contacts left by visitors who weren't ready for the full sign-up."
+          />
+          <div className="p-6">
+            <div className="space-y-2">
+              {leads.map((l) => (
+                <div
+                  key={l.id}
+                  className="flex items-center justify-between gap-4 p-3 border border-slate-200 rounded-xl text-sm"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+                    <span className="font-semibold text-slate-800 truncate">{l.contact}</span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 text-slate-400">
+                    <Badge>{l.source}</Badge>
+                    <span className="text-xs">{new Date(l.created_at).toLocaleString()}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
       )}
 
       <Card>

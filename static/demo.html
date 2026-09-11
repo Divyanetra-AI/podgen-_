@@ -206,6 +206,23 @@ h2{font-size:clamp(24px,3vw,32px);font-weight:900;letter-spacing:-0.02em;margin:
 .step h3{font-size:17px;font-weight:800;margin:0 0 8px;letter-spacing:-0.01em;}
 .step p{font-size:14.5px;color:var(--ink-2);margin:0;}
 
+/* ── Low-commitment lead capture — the alternative to signing up ────── */
+.lead-card{
+  background:#fff;border:1px solid var(--line);border-radius:18px;
+  padding:28px 30px;display:flex;align-items:center;justify-content:space-between;
+  gap:24px;flex-wrap:wrap;
+}
+.lead-form{display:flex;gap:10px;flex-wrap:wrap;flex:0 0 auto;}
+.lead-form input{
+  font:inherit;font-size:14.5px;padding:11px 14px;border-radius:11px;
+  border:1.5px solid var(--line-2);min-width:240px;color:var(--ink);
+}
+.lead-form input:focus{outline:none;border-color:var(--em-600);}
+.lead-msg{margin-top:14px;font-size:14px;padding:12px 16px;border-radius:12px;}
+.lead-msg.ok{background:var(--em-50);color:var(--em-700);border:1px solid var(--em-300);}
+.lead-msg.err{background:#FEF2F2;color:#B91C1C;border:1px solid #FCA5A5;}
+@media (max-width:700px){.lead-card{flex-direction:column;align-items:stretch;text-align:center;} .lead-form{justify-content:center;}}
+
 /* ── Final CTA ────────────────────────────────────────────────────── */
 .final{
   background:var(--em-600);border-radius:24px;padding:48px 36px;
@@ -307,6 +324,20 @@ footer{background:var(--footer-bg);color:var(--footer-ink);padding:48px 0 32px;b
 </section>
 
 <section class="section container">
+  <div class="lead-card">
+    <div>
+      <h2 style="margin-bottom:8px">Not ready to sign up yet?</h2>
+      <p style="color:var(--ink-2);font-size:15px;margin:0">Leave your email or WhatsApp number — no account needed — and we'll follow up.</p>
+    </div>
+    <form id="leadForm" class="lead-form">
+      <input type="text" id="leadContact" placeholder="Email or WhatsApp number" required>
+      <button type="submit" class="btn btn-primary" id="leadSubmitBtn">Notify me</button>
+    </form>
+  </div>
+  <div id="leadMsg" class="lead-msg" hidden></div>
+</section>
+
+<section class="section container">
   <div class="final">
     <div>
       <h2>See it run on your own business.</h2>
@@ -374,6 +405,50 @@ footer{background:var(--footer-bg);color:var(--footer-ink);padding:48px 0 32px;b
   }
   if(reduced){ script.forEach(function(e){ chat.appendChild(bubble(e)); }); }
   else { play(0); }
+})();
+
+(function(){
+  var form = document.getElementById('leadForm');
+  var input = document.getElementById('leadContact');
+  var btn = document.getElementById('leadSubmitBtn');
+  var msg = document.getElementById('leadMsg');
+
+  function showMsg(text, ok){
+    msg.textContent = text;
+    msg.className = 'lead-msg ' + (ok ? 'ok' : 'err');
+    msg.hidden = false;
+  }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var contact = input.value.trim();
+    if(contact.length < 3){
+      showMsg('Enter an email or phone number so we can reach you.', false);
+      return;
+    }
+    btn.disabled = true;
+    var originalText = btn.textContent;
+    btn.textContent = 'Sending…';
+    fetch('/api/leads', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({contact: contact, source: 'demo_page'})
+    }).then(function(res){
+      return res.json().then(function(data){ return {ok: res.ok, data: data}; });
+    }).then(function(result){
+      if(result.ok){
+        showMsg("Got it — we'll be in touch soon.", true);
+        form.reset();
+      }else{
+        showMsg((result.data && result.data.detail) || 'Something went wrong — please try WhatsApp instead.', false);
+      }
+    }).catch(function(){
+      showMsg('Could not reach the server — please try WhatsApp instead.', false);
+    }).finally(function(){
+      btn.disabled = false;
+      btn.textContent = originalText;
+    });
+  });
 })();
 </script>
 </body>

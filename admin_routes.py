@@ -36,6 +36,7 @@ from business_profiles_db import (
 )
 from business_routes import _compute_first_next_run
 from database import db_get_user_email
+from demo_leads_db import db_list_leads
 from whatsapp_workflow_db import wf_list_by_clerk_user
 from zernio_db import db_get_zernio_profile
 
@@ -128,6 +129,12 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def admin_status(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"is_admin": is_super_admin(clerk_user_id)}
+
+    @router.get("/api/admin/leads")
+    async def list_leads(session: dict = Depends(verify_session)):
+        """Contacts left on static/demo.html's low-commitment lead form."""
+        _require_admin(session)
+        return {"leads": db_list_leads()}
 
     @router.get("/api/admin/clients")
     async def list_clients(session: dict = Depends(verify_session)):

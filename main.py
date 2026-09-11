@@ -31,6 +31,10 @@ from database import (
     db_get_user_settings, db_upsert_user_settings,
     db_upsert_clerk_user,
 )
+# Registers demo_leads with Base's shared metadata (see database.py's
+# table-registration note in CLAUDE.md) — imported here, not just inside the
+# route below, so init_db()'s create_all() actually creates the table.
+from demo_leads_db import db_create_lead
 
 app = FastAPI(title="NetraSocial")
 
@@ -469,6 +473,53 @@ async def status():
 @app.get("/api/clerk-config")
 async def clerk_config():
     return {"publishable_key": CLERK_PUBLISHABLE_KEY}
+
+
+class LeadRequest(BaseModel):
+    contact: str
+    source: str = "demo_page"
+
+
+# The number that gets a real-time WhatsApp ping for every lead — the same
+# one static/demo.html's own "Talk to us on WhatsApp" buttons point at, i.e.
+# the one actually being watched day to day, not a config value nobody set.
+_LEAD_NOTIFY_NUMBER = "+919217436471"
+
+
+@app.post("/api/leads")
+@_public_content_limiter.limit("5/minute;30/day")
+async def create_lead(request: Request, req: LeadRequest, background_tasks: BackgroundTasks):
+    """
+    Unauthenticated, public — static/demo.html's "Not ready to sign up yet?"
+    form. Deliberately outside Clerk/business_profiles entirely: this exists
+    specifically for a visitor who isn't ready for the real onboarding flow
+    (business details, WhatsApp number, admin approval) but is willing to
+    leave a contact for a human to follow up with directly. IP rate-limited
+    (no session to key on) since it's a public write endpoint open to bots.
+    """
+    contact = req.contact.strip()
+    if len(contact) < 3:
+        raise HTTPException(status_code=400, detail="Enter a valid email or phone number.")
+    if len(contact) > 200:
+        raise HTTPException(status_code=400, detail="That doesn't look like a valid contact.")
+
+    lead_id = db_create_lead(contact, req.source.strip()[:40] or "demo_page")
+    if not lead_id:
+        raise HTTPException(status_code=500, detail="Could not save that right now — please try WhatsApp instead.")
+
+    # Best-effort real-time nudge — same 24h-session caveat as every other
+    # free-form send in this codebase (see _wa_send_free_form's docstring),
+    # so this can silently no-op if that window has lapsed. The lead is
+    # already saved either way; this is a convenience, not the record of truth.
+    def _notify():
+        from whatsapp_workflow_routes import _wa_send_free_form
+        _wa_send_free_form(
+            _LEAD_NOTIFY_NUMBER,
+            f"🆕 New demo-page lead ({lead_id}): {contact}",
+        )
+    background_tasks.add_task(_notify)
+
+    return {"success": True}
 
 
 def _fetch_clerk_email(clerk_user_id: str) -> str:

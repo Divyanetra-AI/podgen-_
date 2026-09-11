@@ -10,6 +10,7 @@ import type {
   BusinessProfile,
   CmsCounts,
   CmsPost,
+  DemoLead,
   LinkedInStatus,
   PodcastResult,
   Topic,
@@ -183,6 +184,7 @@ export const abandonWorkflow = (user_phone?: string) =>
 
 // ── Admin ────────────────────────────────────────────────────────────────
 export const getAdminStatus = () => get<{ is_admin: boolean }>('/api/admin/status');
+export const getAdminLeads = () => get<{ leads: DemoLead[] }>('/api/admin/leads');
 export const getAdminClients = () => get<{ clients: AdminClient[] }>('/api/admin/clients');
 export const reviewClient = (
   clerk_user_id: string,

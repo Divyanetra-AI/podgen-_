@@ -41,6 +41,15 @@ export interface AdminClient extends BusinessProfile {
   email: string;
 }
 
+// A contact left on static/demo.html's "Not ready to sign up yet?" form —
+// deliberately not tied to a Clerk user or business profile at all.
+export interface DemoLead {
+  id: string;
+  contact: string;
+  source: string;
+  created_at: string;
+}
+
 export interface AdminClientDetail {
   profile: AdminClient;
   connections: {
