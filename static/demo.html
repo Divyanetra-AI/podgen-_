@@ -140,23 +140,25 @@ header.nav{
   background:radial-gradient(circle,rgba(5,150,105,.14),transparent 70%);
   filter:blur(40px);pointer-events:none;
 }
-.hero-inner{position:relative;z-index:1;text-align:center;max-width:780px;margin:0 auto;}
+.hero-inner{position:relative;z-index:1;text-align:center;max-width:900px;margin:0 auto;}
 .badge{
   display:inline-flex;align-items:center;gap:9px;
   padding:8px 16px;border-radius:100px;
   background:var(--em-50);border:1px solid var(--em-300);
   color:var(--em-700);font-size:13px;font-weight:700;
-  margin-bottom:26px;
+  margin-bottom:24px;
 }
 .badge .dot{width:8px;height:8px;border-radius:50%;background:var(--em-600);animation:pulse 2s infinite;}
 @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
 h1{
-  font-size:clamp(32px,5vw,54px);font-weight:900;letter-spacing:-0.03em;line-height:1.08;
-  margin:0 0 22px;
+  font-size:clamp(32px,4.4vw,52px);font-weight:900;letter-spacing:-0.03em;line-height:1.15;
+  margin:0 auto 20px;max-width:800px;
+  text-wrap:balance;
 }
 h1 .accent{background:linear-gradient(90deg,var(--em-700),var(--em-600));-webkit-background-clip:text;background-clip:text;color:transparent;}
-.sub{font-size:19px;color:var(--ink-2);max-width:560px;margin:0 auto 34px;}
+.sub{font-size:19px;color:var(--ink-2);max-width:560px;margin:0 auto 10px;}
 .sub strong{color:var(--em-700);}
+.mechanism-note{font-size:14.5px;color:var(--ink-3);margin:0 auto 32px;}
 .cta-row{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-bottom:16px;}
 .fineprint{font-size:13px;color:var(--ink-3);}
 
@@ -269,9 +271,9 @@ footer{background:var(--footer-bg);color:var(--footer-ink);padding:48px 0 32px;b
   <div class="hero-glow"></div>
   <div class="container hero-inner">
     <span class="badge"><span class="dot"></span>2-day free trial · no card needed</span>
-    <h1>Stop Paying for a Content Team.<br>Start Building a <span class="accent">Brand</span>.</h1>
+    <h1>Stop Paying for a Content Team. Start Building a <span class="accent">Brand</span>.</h1>
     <p class="sub">Complete, end-to-end content marketing — blog, podcast, and social, everywhere — for a fraction of what an agency or in-house hire costs.</p>
-    <p class="fineprint" style="margin-bottom:28px">No dashboard to learn — the whole thing runs over <strong style="color:var(--ink)">WhatsApp</strong>.</p>
+    <p class="mechanism-note">No dashboard to learn — the whole thing runs over <strong style="color:var(--ink)">WhatsApp</strong>.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="/?start=1" onclick="return trackAndGo('/?start=1', 'REPLACE_WITH_TRIAL_LABEL');">
         Start for free
