@@ -1083,7 +1083,19 @@ async function initClerk(){
         // loginScreen (mid sign-in) or just signed out via doLogout() (which
         // does a full page reload, so this path re-runs from #bootScreen
         // anyway), leave the screen as-is rather than yanking them back.
-        show('landingScreen');
+        //
+        // Exception: a visitor arriving with ?start=1 (the CTA links on
+        // /demo.html, the dedicated ad-landing page) has already seen a
+        // focused pitch and clicked "start" once — landing them on this
+        // marketing page's OWN "start" button a second time is exactly the
+        // dead-end-feeling loop that page exists to avoid. openApp() with no
+        // active session goes straight to show('loginScreen') + mounts
+        // sign-in, same as clicking the landing page's own CTA would.
+        if(new URLSearchParams(location.search).get('start')==='1'){
+          openApp();
+        }else{
+          show('landingScreen');
+        }
       }
     });
     if(!_clerk.user){
