@@ -58,6 +58,64 @@ _WARM_PALETTES = [
     "warm sky blue-to-sand gradient",
 ]
 
+# Platforms where, if real reference images (a named person's photo, a real
+# company logo) are supplied, generation switches from images.generate()'s
+# invented-abstract-graphic path to images.edit()'s real-photo-composite
+# path. Validated by hand: producing a genuine editorial/news-style graphic
+# from real Wikipedia-sourced references reads as dramatically more
+# "real news outlet" than the abstract style below — but only worth the
+# switch on platforms whose post IS the final image (this excludes
+# google_business, which already has its own distinct photorealistic-but-
+# no-faces constraint for an unrelated reason, and blog/podcast, whose
+# covers are deliberately text-free backgrounds, not entity-driven news
+# graphics).
+_ENTITY_MODE_PLATFORMS = {"instagram", "facebook"}
+
+_ENTITY_STYLE_PROMPTS: dict[str, str] = {
+    "instagram": (
+        "You are given real reference images — a photo of a real person and/or a "
+        "real company's logo, central to the topic below. Compose a professional, "
+        "scroll-stopping editorial/breaking-news-style social graphic using them.\n"
+        "Specifications:\n"
+        "  • Preserve any company logo EXACTLY as provided — do not redraw, distort, "
+        "restylize, or recolor it.\n"
+        "  • Keep any person's likeness realistic and recognizable, composed naturally "
+        "into the scene — not distorted, caricatured, or altered.\n"
+        "  • Arrange in a professional editorial/news layout — e.g. the person's photo "
+        "as the dominant visual with the logo placed as a clean corner badge.\n"
+        "  • A SHORT, punchy headline (max ~8 words) baked directly into the image in "
+        "huge, bold, ultra-readable sans-serif type — spelled exactly correctly.\n"
+        "  • Dark, premium news-network color grading (deep navy/charcoal background, "
+        "one accent color) — not a cartoonish gradient.\n"
+        "  • Small brand watermark, bottom corner.\n"
+        "  • Feel: like a real news outlet's breaking-news social graphic, not a "
+        "marketing ad.\n"
+        "  • Render ONLY the headline as baked-in text — no summary sentence, "
+        "disclaimer, or fact-check note anywhere in the image.\n"
+        "  • Keep every piece of text at least 5% of the canvas away from every edge."
+    ),
+    "facebook": (
+        "You are given real reference images — a photo of a real person and/or a "
+        "real company's logo, central to the topic below. Compose a warm but "
+        "professional editorial-style social graphic using them.\n"
+        "Specifications:\n"
+        "  • Preserve any company logo EXACTLY as provided — do not redraw, distort, "
+        "restylize, or recolor it.\n"
+        "  • Keep any person's likeness realistic and recognizable, composed naturally "
+        "into the scene — not distorted, caricatured, or altered.\n"
+        "  • Arrange in a professional editorial/news layout — e.g. the person's photo "
+        "as the dominant visual with the logo placed as a clean corner badge.\n"
+        "  • A SHORT, punchy headline (max ~8 words) baked directly into the image in "
+        "large, bold, ultra-readable sans-serif type — spelled exactly correctly.\n"
+        "  • Feel: like a real news outlet's social post — approachable but credible, "
+        "not a corporate ad unit.\n"
+        "  • Small brand watermark, bottom corner.\n"
+        "  • Render ONLY the headline as baked-in text — no summary sentence, "
+        "disclaimer, or fact-check note anywhere in the image.\n"
+        "  • Keep every piece of text at least 5% of the canvas away from every edge."
+    ),
+}
+
 # ── Model & platform specs ────────────────────────────────────────────────────
 
 _IMAGE_MODEL = "gpt-image-2"
@@ -235,12 +293,13 @@ _PLATFORM_SPECS: dict[str, dict] = {
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def generate_social_image(
-    api_key:      str,
-    platform:     str,
-    topic:        str,
-    post_text:    str = "",
-    website_name: str = "",
-    quality:      str = "",
+    api_key:           str,
+    platform:          str,
+    topic:             str,
+    post_text:         str = "",
+    website_name:      str = "",
+    quality:           str = "",
+    reference_images:  "Optional[list[tuple[bytes, str]]]" = None,
 ) -> "Optional[tuple[str, str]]":
     """
     Generate a platform-specific social media image using OpenAI's gpt-image-2.
@@ -249,6 +308,14 @@ def generate_social_image(
     only — used for the one shared hero image (blog cover/Instagram/Twitter/
     LinkedIn all reuse it, so it's worth the extra cost of "high" there,
     while GBP/Facebook's own dedicated images stay on the cheaper default).
+
+    reference_images, when non-empty and platform is in _ENTITY_MODE_PLATFORMS,
+    switches generation from images.generate() (an invented abstract graphic)
+    to images.edit() composing the supplied real reference photos/logos into
+    an editorial/news-style graphic instead — see entity_image_service.py for
+    where these come from. Empty/None (the common case — most topics name no
+    well-known real entity) or an unsupported platform falls back to the
+    existing abstract-graphic path unchanged.
 
     Returns (base64_str, mime_type) on success, or None on any failure.
     Never raises — all errors are caught and logged.
@@ -262,21 +329,44 @@ def generate_social_image(
     headline = (topic or "").strip()[:120]
     snippet  = (post_text or "").strip()[:280]
 
-    print(f"[Social Image] starting — platform: {spec['label']}, topic: {headline!r}")
-    logger.info("Social image generation — %s: %s", platform, headline)
+    use_entity_mode = bool(reference_images) and platform.lower() in _ENTITY_MODE_PLATFORMS
 
-    prompt = _build_prompt(spec, headline, snippet, brand, platform=platform.lower())
+    print(f"[Social Image] starting — platform: {spec['label']}, topic: {headline!r}, entity_mode: {use_entity_mode}")
+    logger.info("Social image generation — %s: %s (entity_mode=%s)", platform, headline, use_entity_mode)
 
     try:
         from openai import OpenAI
 
         client = OpenAI(api_key=api_key)
-        response = client.images.generate(
-            model   = _IMAGE_MODEL,
-            prompt  = prompt,
-            size    = spec["size"],
-            quality = quality or _QUALITY,
-        )
+
+        if use_entity_mode:
+            import io
+
+            prompt = _build_entity_prompt(platform.lower(), headline, brand)
+            # Plain BytesIO has no filename, so the SDK can't infer a
+            # mimetype from it and the API rejects it as octet-stream —
+            # pass explicit (filename, file, content_type) tuples instead.
+            _EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+            files = [
+                (f"ref_{i}.{_EXT.get(ct, 'png')}", io.BytesIO(img_bytes), ct)
+                for i, (img_bytes, ct) in enumerate(reference_images)
+            ]
+            response = client.images.edit(
+                model   = _IMAGE_MODEL,
+                image   = files,
+                prompt  = prompt,
+                size    = spec["size"],
+                quality = quality or _QUALITY,
+            )
+        else:
+            prompt = _build_prompt(spec, headline, snippet, brand, platform=platform.lower())
+            response = client.images.generate(
+                model   = _IMAGE_MODEL,
+                prompt  = prompt,
+                size    = spec["size"],
+                quality = quality or _QUALITY,
+            )
+
         b64 = response.data[0].b64_json
         if not b64:
             logger.error("generate_social_image: %s returned no image data", platform)
@@ -285,11 +375,11 @@ def generate_social_image(
 
         print(
             f"[Social Image] success — model={_IMAGE_MODEL}, "
-            f"platform={spec['label']}, b64_len={len(b64)}"
+            f"platform={spec['label']}, entity_mode={use_entity_mode}, b64_len={len(b64)}"
         )
         logger.info(
-            "Social image OK — model=%s platform=%s len=%d",
-            _IMAGE_MODEL, platform, len(b64),
+            "Social image OK — model=%s platform=%s entity_mode=%s len=%d",
+            _IMAGE_MODEL, platform, use_entity_mode, len(b64),
         )
         return b64, "image/png"
 
@@ -302,6 +392,16 @@ def generate_social_image(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 _TEXT_FREE_PLATFORMS = {"blog", "podcast", "google_business"}
+
+
+def _build_entity_prompt(platform: str, headline: str, brand: str) -> str:
+    style_prompt = _ENTITY_STYLE_PROMPTS[platform]
+    return "\n".join([
+        style_prompt,
+        "",
+        f"Headline / Topic: {headline}",
+        f"Brand name (watermark): {brand}",
+    ])
 
 
 def _build_prompt(spec: dict, headline: str, snippet: str, brand: str, platform: str = "") -> str:

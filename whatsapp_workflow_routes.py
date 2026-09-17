@@ -59,6 +59,7 @@ from ads_agent_service import propose_ad_campaign
 from ai_content_service import run_content_generation
 from ai_research_service import generate_domain_insight, suggest_simple_topics
 from database import DB_AVAILABLE
+from entity_image_service import extract_topic_entities, fetch_reference_images
 from media_storage import upload_audio, upload_image as media_upload_image
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
@@ -606,12 +607,30 @@ def generate_and_send_blog(
         # only a fallback for when that store isn't configured — its own
         # storage path is literally named "temp" and isn't meant for a URL a
         # public website embeds indefinitely.
+        # Fetch real reference photos relevant to this topic so the hero
+        # image can be composed from real references instead of an invented
+        # abstract graphic: a precise Wikipedia lookup if the topic names a
+        # real, well-known person/company, topped up with real Wikimedia
+        # Commons photos matched to the topic generally (e.g. a real data-
+        # center photo for an on-prem-infra post). reference_images comes
+        # back empty on total failure and generate_social_image() below
+        # falls back to its existing abstract-graphic behavior unchanged.
+        reference_images: list = []
+        try:
+            meta_desc = blog.get("meta_description", "")
+            entities = extract_topic_entities(eff_key, topic, meta_desc, eff_model)
+            reference_images = fetch_reference_images(
+                entities, gemini_api_key=eff_key, topic=topic, snippet=meta_desc, gemini_model=eff_model,
+            )
+        except Exception as exc:
+            logger.warning("generate_and_send_blog: reference image lookup failed: %s", exc)
+
         blog_cover_url = ""
         try:
             img_result = generate_social_image(
                 _OPENAI_API_KEY, "instagram", topic,
                 post_text=blog.get("meta_description", ""), website_name=website,
-                quality="high",
+                quality="high", reference_images=reference_images,
             )
             if img_result:
                 b64, mime = img_result
@@ -685,6 +704,7 @@ def generate_and_send_blog(
                 fb_result = generate_social_image(
                     _OPENAI_API_KEY, "facebook", topic,
                     post_text=facebook_post, website_name=website,
+                    reference_images=reference_images,
                 )
                 if fb_result and _ZERNIO_API_KEY:
                     fbb64, fbmime = fb_result

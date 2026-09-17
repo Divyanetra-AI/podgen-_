@@ -102,6 +102,23 @@ every generated image (blog/podcast covers, social graphics) runs on OpenAI's
 gpt-image-2, chosen for noticeably sharper text/layout rendering than
 Gemini's image model — the only place this codebase crosses providers.
 
+**Social images prefer real reference photos over invented graphics when
+one can be found.** `entity_image_service.py` fetches real photos relevant
+to a topic from Wikimedia (a precise per-title lookup if the topic names a
+well-known real person/company, e.g. a news-style post about a named
+figure; otherwise a handful of Gemini-generated, concrete/photographable
+search queries against Wikimedia Commons, topped up with a small pre-vetted
+generic-category fallback if that finds nothing) — always requesting listed
+thumbnail sizes, never raw originals, since Wikimedia's abuse-throttle
+triggers almost immediately on full-resolution downloads. `whatsapp_workflow_routes.py`
+passes whatever comes back into `generate_social_image()`
+(`social_image_generator.py`), which switches from `images.generate()`
+(an invented abstract graphic) to `images.edit()` composing the real
+reference(s) instead — only for `instagram`/`facebook`, which is also what
+the shared hero image (reused for blog cover/LinkedIn/Twitter) is generated
+as. An empty/failed lookup falls back to the original abstract-graphic path
+unchanged, so this is additive, never a hard dependency.
+
 **WhatsApp pipeline is a state machine**, distinct from the older blocking
 `/api/notify/whatsapp` used for one-off approvals. `whatsapp_workflow_db.py`
 tracks a `workflows` row per session through:
