@@ -106,7 +106,7 @@ _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 _OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
 
 
-_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY consent ping — sent to COLD numbers only, see _recipient_is_cold()
+_TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY consent ping — sent unconditionally, every run, see research_and_send_topics()
 _TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
 _TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # 3-var personalised greeting sent before the topic list — see research_and_send_topics
 
@@ -286,39 +286,6 @@ def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> Non
 
 
 # ── Topic Research Agent (background task) ───────────────────────────────────
-def _recipient_is_cold(phone: str, workflow_id: str, is_demo: bool) -> bool:
-    """
-    True if this number has never actually replied to us before.
-
-    Matters because of WhatsApp template CATEGORY, not politeness: the
-    topics-list template is categorised MARKETING, and Meta throttles
-    marketing templates to recipients unlikely to engage — confirmed in
-    production, where two brand-new demo numbers both came back
-    `undelivered` with error 63049 while the same template delivered fine
-    to an already-engaged number. A cold number therefore needs a UTILITY
-    template first (TWILIO_TEMPLATE_TOPIC_SID, the consent ping); once they
-    reply, their reply opens the 24h session window and everything after it
-    sends freely.
-
-    "Has replied before" is measured by selected_index >= 0 on any earlier
-    workflow for this number — picking a topic is the one unambiguous proof
-    that a real human on that number engaged with us. Demos are always cold
-    by definition: the prospect has never messaged the business number.
-
-    Fails SAFE (returns True) if the history lookup errors — an unnecessary
-    extra consent ping costs one message, whereas wrongly skipping it costs
-    the client their entire run, silently.
-    """
-    if is_demo:
-        return True
-    try:
-        prior = [w for w in wf_get_recent_by_phone(phone, limit=10) if w.get("id") != workflow_id]
-        return not any((w.get("selected_index", -1) or -1) >= 0 for w in prior)
-    except Exception as exc:
-        logger.warning("_recipient_is_cold(%s): %s — assuming cold", phone, exc)
-        return True
-
-
 def research_and_send_topics(
     workflow_id:   str,
     website_name:  str,
@@ -333,15 +300,22 @@ def research_and_send_topics(
     Background task: generate 5 topics using the exact same prompt as the
     Blog tab's /api/suggest/topics (suggest_simple_topics — one shared
     implementation so both flows produce matching-quality topics), then send
-    the topic list straight away and move the workflow to 'waiting_selection'.
+    a UTILITY consent-ping template first (unconditionally, every run) and
+    move the workflow to 'session_pending' — the topics list itself only
+    goes out once the client replies (webhook handler, main.py) and moves
+    it to 'waiting_selection'.
     Runs after workflow_start() returns so the HTTP request isn't held open.
 
-    The topics list is itself sent as a pre-approved Twilio Content Template
-    (_TMPL_TOPICS_LIST), which — like the old separate "are you ready to
-    receive messages?" consent-ping template — bypasses WhatsApp's 24h
-    session window on its own. That made the consent ping a redundant extra
-    round-trip rather than a real requirement, so it's skipped now; the
-    topics list itself is normally the first message the client receives.
+    The topics list (_TMPL_TOPICS_LIST) is a MARKETING-categorised template,
+    and Meta throttles marketing templates per-recipient based on its own
+    continuously-reassessed engagement score — confirmed in production
+    (Twilio error 63049, "Meta chose not to deliver this WhatsApp marketing
+    message") on a client who had engaged fine for weeks, then silently
+    started failing every run once Meta's own scoring of that number
+    changed, with no change on our side. A UTILITY template isn't subject to
+    that throttle, so sending it first and waiting for a reply — which opens
+    a real 24h session — routes around the block entirely rather than
+    guessing which recipients are currently at risk.
 
     If TWILIO_TEMPLATE_GREETING_SID is configured, a personalised greeting
     (also an approved template — required, since it can be the very first
@@ -457,14 +431,21 @@ def research_and_send_topics(
                     "3": insight,
                 })
 
-        # Cold number: send the UTILITY consent ping and STOP here. The
-        # topics are already saved on the workflow; main.py's webhook
-        # handler sends them the moment this number replies (the
+        # Always send the UTILITY consent ping first and STOP here — every
+        # run, automatic or admin-triggered, not just numbers we think are
+        # "cold". The topics-list template is MARKETING-categorised, and
+        # Meta throttles marketing templates per-recipient based on its own
+        # continuously-reassessed engagement score — a number that engaged
+        # fine last week can still get silently `undelivered` (Twilio 63049)
+        # today. A one-time "has this number ever replied before" check
+        # (the previous approach) can't catch that; sending the Utility ping
+        # unconditionally sidesteps the marketing-throttle entirely, every
+        # time. The topics are already saved on the workflow; main.py's
+        # webhook handler sends them the moment this number replies (the
         # session_pending branch), by which point their reply has opened
         # the 24h window and delivery is no longer template-category
-        # dependent. Skipping this step is what silently broke cold-prospect
-        # demos — see _recipient_is_cold() for the full explanation.
-        if _TMPL_TOPIC_SID and _recipient_is_cold(phone, workflow_id, is_demo):
+        # dependent.
+        if _TMPL_TOPIC_SID:
             ping_sid = _wa_send_template(phone, _TMPL_TOPIC_SID)
             if ping_sid:
                 wf_update(workflow_id, status="session_pending")
