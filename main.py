@@ -1082,21 +1082,36 @@ async def whatsapp_webhook(
         status = wf["status"]
 
         if status == "session_pending":
-            # User replied to the consent-ping template — session is now open.
-            # Send the 5-topic selection (template if configured, free-form fallback).
+            # User just replied to the consent-ping template, so the 24h
+            # session is unambiguously open RIGHT NOW — send the 5-topic
+            # selection as a free-form message, not the MARKETING-
+            # categorised _TMPL_TOPICS_LIST template. A template send is
+            # still subject to Meta's per-recipient marketing-template
+            # throttle regardless of an open session (confirmed in
+            # production, Twilio 63049) — free-form has no template
+            # category at all, so it isn't at risk of that block. The
+            # previous version preferred the template here even with a
+            # confirmed-open session, and discarded the send result outright
+            # (unconditionally marking 'waiting_selection'), which is exactly
+            # how a client could see the consent ping succeed and then
+            # receive nothing — the failure was silently swallowed.
             topics = wf["topics"]
-            if _TMPL_TOPICS_LIST and topics:
-                variables = {str(i + 1): topics[i]["title"] for i in range(min(5, len(topics)))}
-                _wa_send_template(sender_plain, _TMPL_TOPICS_LIST, variables)
-            elif topics:
+            sid = None
+            if topics:
                 lines = [f"{i + 1}. {t['title']}" for i, t in enumerate(topics)]
-                _wa_send_free_form(
+                sid = _wa_send_free_form(
                     sender_plain,
                     "Here are 5 blog topics for your website:\n\n"
                     + "\n".join(lines)
                     + "\n\nReply with a number (1-5) to select your topic.",
                 )
-            wf_update(wf_id, status="waiting_selection")
+            if not sid and _TMPL_TOPICS_LIST and topics:
+                variables = {str(i + 1): topics[i]["title"] for i in range(min(5, len(topics)))}
+                sid = _wa_send_template(sender_plain, _TMPL_TOPICS_LIST, variables)
+            if sid:
+                wf_update(wf_id, status="waiting_selection")
+            else:
+                wf_update(wf_id, status="error", error_detail="Failed to send topic list after consent reply")
             return _TWIML_OK
 
         if status == "waiting_selection" and upper in ("1", "2", "3", "4", "5"):
