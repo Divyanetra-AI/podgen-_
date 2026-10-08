@@ -15,7 +15,9 @@ twilio>=9.0.0
 openai>=2.0.0
 
 # ── Neon PostgreSQL ──────────────────────────────────────────────────────────
-sqlalchemy>=2.0.0
+# <2.1: SQLAlchemy 2.1 switched the default postgresql:// driver to psycopg
+# (v3), which isn't installed — an unpinned rebuild silently drops the DB.
+sqlalchemy>=2.0.0,<2.1
 psycopg2-binary>=2.9.0
 
 # ── HTTP client (CMS integration) ────────────────────────────────────────────
