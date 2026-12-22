@@ -262,6 +262,43 @@ def wf_update(workflow_id: str, **kwargs) -> None:
         logger.error("wf_update(%s): %s", workflow_id, exc)
 
 
+def wf_claim_status(workflow_id: str, from_status: str, to_status: str, **kwargs) -> bool:
+    """
+    Atomically transition a workflow from from_status to to_status (and set
+    any extra fields), returning True only for the caller that won.
+
+    SELECT ... FOR UPDATE filtered on the expected current status: a second
+    concurrent transaction blocks on the row lock, then re-evaluates the
+    WHERE against the committed row and finds nothing — so duplicate WhatsApp
+    replies can't both start the same generation run. Status history is
+    recorded the same way wf_update() does it.
+    """
+    if not DB_AVAILABLE:
+        return False
+    try:
+        with get_db() as db:
+            if db is None:
+                return False
+            rec = (
+                db.query(WorkflowModel)
+                .filter(WorkflowModel.id == workflow_id, WorkflowModel.status == from_status)
+                .with_for_update()
+                .first()
+            )
+            if not rec:
+                return False
+            _append_status_history(rec, to_status)
+            rec.status = to_status
+            for field, value in kwargs.items():
+                if hasattr(rec, field):
+                    setattr(rec, field, value)
+            rec.updated_at = datetime.now(timezone.utc)
+            return True
+    except Exception as exc:
+        logger.error("wf_claim_status(%s, %s -> %s): %s", workflow_id, from_status, to_status, exc)
+        return False
+
+
 def wf_find_active_by_phone(phone: str) -> Optional[dict]:
     """
     Return the most recent LIVE non-terminal workflow for a phone number.

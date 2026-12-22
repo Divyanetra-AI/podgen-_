@@ -162,7 +162,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "plan": plan, "cadence": PLAN_CADENCE[plan]}
 
     @router.post("/api/business/onboard")
-    async def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
+    def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         current = db_get_business_profile(clerk_user_id) or {}
 

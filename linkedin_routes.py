@@ -19,6 +19,7 @@ OAuth flow (popup-based, no page navigation):
 """
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -341,12 +342,17 @@ def _callback_html(
     status_label = "Connected!" if success else "Connection Failed"
     accent_color = "#10b981"    if success else "#ef4444"
 
+    # message/person_name can carry untrusted text (LinkedIn's error /
+    # error_description query params, exception strings) — escape for the
+    # HTML body, and escape <, > and & inside the JSON so "</script>" can't
+    # close the script element.
     payload = json.dumps({
         "type":        "LINKEDIN_AUTH",
         "success":     success,
         "message":     message,
         "person_name": person_name,
-    })
+    }).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    safe_message = html.escape(message or "", quote=True)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -393,7 +399,7 @@ def _callback_html(
 <div class="card">
   <div class="icon">{icon}</div>
   <div class="status">{status_label}</div>
-  <div class="msg">{message}</div>
+  <div class="msg">{safe_message}</div>
   <div class="sub">Closing window…</div>
   <div class="bar"><div class="fill"></div></div>
 </div>

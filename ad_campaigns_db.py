@@ -180,6 +180,32 @@ def db_update_ad_campaign(campaign_id: str, **fields) -> bool:
         return False
 
 
+def db_claim_ad_campaign(campaign_id: str, from_status: str, to_status: str) -> Optional[dict]:
+    """
+    Atomically move a campaign from from_status to to_status in a single
+    conditional UPDATE ... WHERE status = from_status RETURNING. Returns the
+    claimed row as a dict, or None if it wasn't in from_status (e.g. a
+    concurrent APPROVE from the dashboard and WhatsApp — only one wins).
+    """
+    if not DB_AVAILABLE or not campaign_id:
+        return None
+    try:
+        from sqlalchemy import update
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = db.execute(
+                update(AdCampaign)
+                .where(AdCampaign.id == campaign_id, AdCampaign.status == from_status)
+                .values(status=to_status, updated_at=datetime.now(timezone.utc))
+                .returning(AdCampaign)
+            ).scalars().first()
+            return _ac_to_dict(rec) if rec else None
+    except Exception as exc:
+        logger.error("db_claim_ad_campaign(%s): %s", campaign_id, exc)
+        return None
+
+
 def db_get_ad_campaign(campaign_id: str) -> Optional[dict]:
     if not DB_AVAILABLE or not campaign_id:
         return None

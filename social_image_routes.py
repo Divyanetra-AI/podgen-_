@@ -44,7 +44,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.post("/api/generate-social-image")
     @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-    async def generate_social_image_endpoint(
+    def generate_social_image_endpoint(
         request: Request,
         req: SocialImageRequest,
         session: dict = Depends(verify_session),
