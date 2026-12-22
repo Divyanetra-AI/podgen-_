@@ -229,6 +229,23 @@ export interface AdCampaign {
   updated_at: string;
 }
 
+export interface GbpReview {
+  id: string;
+  clerk_user_id: string;
+  phone: string;
+  platform: 'googlebusiness' | 'facebook';
+  account_id: string;
+  zernio_review_id: string;
+  rating: number;
+  review_text: string;
+  drafted_reply: string;
+  status: 'pending_approval' | 'approved' | 'rejected' | 'posted' | 'error';
+  error: string;
+  review_created_at: string;
+  created_at: string;
+  replied_at: string;
+}
+
 export type WorkflowStatus =
   | 'submitted'
   | 'researching_topics'

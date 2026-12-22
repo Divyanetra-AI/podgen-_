@@ -27,12 +27,14 @@ from zoneinfo import ZoneInfo
 
 from ad_campaigns_db import db_list_all_live_campaigns, db_update_ad_campaign
 from ads_agent_service import summarize_campaign_performance
-from business_profiles_db import db_find_due_profiles, db_upsert_business_profile
+from business_profiles_db import db_find_due_profiles, db_get_business_profile, db_upsert_business_profile
+from gbp_reviews_db import db_create_gbp_review, db_review_exists
+from review_response_service import generate_review_reply
 from web_utils import _clean_brand_name, _scrape_url
 from whatsapp_workflow_db import wf_create, wf_find_active_by_phone, wf_find_due_for_publish, wf_update
 from whatsapp_workflow_routes import _wa_send_free_form, notify_publish_results, research_and_send_topics
-from zernio_db import db_get_zernio_profile
-from zernio_service import list_ads
+from zernio_db import db_get_zernio_profile, db_list_googlebusiness_connected_profiles
+from zernio_service import list_ads, list_reviews
 
 logger = logging.getLogger("contentai.scheduler_service")
 
@@ -290,6 +292,81 @@ def send_ad_performance_digests() -> None:
             logger.exception("send_ad_performance_digests failed for %s", clerk_user_id[:14])
 
 
+def check_new_reviews() -> None:
+    """
+    Poll job (every hour): for every client with a connected Google Business
+    Profile location, fetch unreplied reviews from Zernio's inbox, draft a
+    reply for any not already tracked, and ping the client on WhatsApp for
+    approval. Never posts anything itself — gbp_reviews_routes.py's
+    post_review_reply() is the only place a reply actually goes out, exactly
+    the same proposal-then-approve shape as the ads flow above. One client's
+    Zernio lookup failing must not block the others.
+    """
+    import os
+
+    api_key      = os.getenv("ZERNIO_API_KEY", "")
+    gemini_key   = os.getenv("GEMINI_API_KEY", "")
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+    if not api_key or not gemini_key:
+        return
+
+    connected = db_list_googlebusiness_connected_profiles()
+    if not connected:
+        return
+
+    for zr in connected:
+        clerk_user_id = zr["clerk_user_id"]
+        try:
+            profile = db_get_business_profile(clerk_user_id) or {}
+            phone = profile.get("whatsapp_phone", "")
+            if not phone:
+                continue
+
+            result = list_reviews(
+                api_key, zr["zernio_profile_id"], platform="googlebusiness",
+                account_id=zr["googlebusiness_account_id"], has_reply=False, limit=10,
+            )
+            for review in result.get("reviews", []):
+                review_id = review.get("id", "")
+                if not review_id or db_review_exists(review_id):
+                    continue
+
+                rating = int(review.get("rating") or 0)
+                text = review.get("text", "")
+                reply = generate_review_reply(
+                    gemini_key, profile.get("business_name", ""), text, rating, gemini_model,
+                )
+                if not reply:
+                    continue
+
+                review_created_at = None
+                created = review.get("created", "")
+                if created:
+                    try:
+                        review_created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                    except ValueError:
+                        pass
+
+                row = db_create_gbp_review(
+                    clerk_user_id=clerk_user_id, phone=phone, platform="googlebusiness",
+                    account_id=zr["googlebusiness_account_id"], zernio_review_id=review_id,
+                    rating=rating, review_text=text, drafted_reply=reply,
+                    review_created_at=review_created_at,
+                )
+                if not row:
+                    continue
+
+                stars = "⭐" * max(rating, 1)
+                _wa_send_free_form(
+                    phone,
+                    f"{stars} New Google review ({rating}/5):\n\"{text[:300] or '(no comment)'}\"\n\n"
+                    f"Suggested reply:\n\"{reply}\"\n\n"
+                    f"Reply APPROVE REVIEW {row['id']} to post it, or REJECT REVIEW {row['id']} to skip.",
+                )
+        except Exception:
+            logger.exception("check_new_reviews failed for %s", clerk_user_id[:14])
+
+
 def start_scheduler() -> None:
     """Call once from main.py's startup_event()."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -305,5 +382,9 @@ def start_scheduler() -> None:
     scheduler.add_job(run_due_publishes, "interval", minutes=15, id="publish_scheduler", max_instances=1, next_run_time=now)
     scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1, next_run_time=now)
     scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1, next_run_time=now)
+    scheduler.add_job(check_new_reviews, "interval", hours=1, id="gbp_review_scheduler", max_instances=1, next_run_time=now)
     scheduler.start()
-    logger.info("Pipeline scheduler started — polling every 15 minutes; ad metrics every 6h; ad digest daily.")
+    logger.info(
+        "Pipeline scheduler started — polling every 15 minutes; ad metrics every 6h; "
+        "ad digest daily; GBP reviews hourly."
+    )

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Free Google Business Profile Health Report — NetraSocial</title>
+<meta name="description" content="Instantly check what's costing your business customers on Google Search and Maps — free, no account needed.">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/static/brand/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/brand/apple-touch-icon.png">
+<meta name="theme-color" content="#059669">
+
+<!--
+  Hand-written CSS, no Tailwind — same standalone-static-page pattern as
+  static/demo.html (not part of the landing_frontend Vite build). Colors
+  copied verbatim from static/demo.html's own copy of landing_frontend's
+  Tailwind palette, so this reads as the same product.
+-->
+<style>
+:root{
+  --bg:#FAFAF8; --ink:#0F172A; --ink-2:#475569; --ink-3:#64748B;
+  --line:#E2E8F0; --line-2:#CBD5E1;
+  --em-50:#ECFDF5; --em-100:#D1FAE5; --em-300:#6EE7B7; --em-600:#059669; --em-700:#047857;
+  --amber-50:#FFFBEB; --amber-300:#FCD34D; --amber-700:#B45309;
+  --rose-50:#FEF2F2; --rose-300:#FCA5A5; --rose-700:#B91C1C;
+}
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.5;-webkit-font-smoothing:antialiased;
+}
+a{color:inherit;}
+.container{max-width:720px;margin:0 auto;padding:0 24px;}
+img{max-width:100%;}
+
+header.nav{position:sticky;top:0;z-index:50;background:rgba(255,255,255,0.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);}
+.nav-inner{max-width:720px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none;}
+.brand img{height:26px;width:auto;}
+.brand span{font-size:20px;font-weight:900;letter-spacing:-0.03em;color:var(--ink);white-space:nowrap;}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:14.5px;padding:12px 22px;border-radius:12px;text-decoration:none;cursor:pointer;border:1.5px solid transparent;transition:transform .12s ease,background .15s ease;}
+.btn:active{transform:translateY(1px);}
+.btn:disabled{opacity:.6;cursor:default;}
+.btn-primary{background:var(--em-600);color:#fff;box-shadow:0 8px 20px -8px rgba(5,150,105,.45);}
+.btn-primary:hover{background:var(--em-700);}
+.btn-block{width:100%;}
+
+.hero{padding:56px 0 8px;text-align:center;}
+.badge{display:inline-flex;align-items:center;gap:9px;padding:8px 16px;border-radius:100px;background:var(--em-50);border:1px solid var(--em-300);color:var(--em-700);font-size:13px;font-weight:700;margin-bottom:20px;}
+h1{font-size:clamp(28px,4vw,40px);font-weight:900;letter-spacing:-0.03em;line-height:1.15;margin:0 0 16px;text-wrap:balance;}
+.sub{font-size:17px;color:var(--ink-2);max-width:520px;margin:0 auto 36px;}
+
+.card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:28px;margin-bottom:20px;}
+.field{display:block;margin-bottom:16px;}
+.field label{display:block;font-size:13px;font-weight:700;color:var(--ink-2);margin-bottom:6px;}
+.field input{width:100%;font:inherit;font-size:15px;padding:12px 14px;border-radius:11px;border:1.5px solid var(--line-2);color:var(--ink);}
+.field input:focus{outline:none;border-color:var(--em-600);}
+
+#resultPanel{display:none;}
+.score-row{display:flex;align-items:center;gap:20px;margin-bottom:8px;}
+.score-ring{width:84px;height:84px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;flex-shrink:0;color:#fff;}
+.score-ring.good{background:var(--em-600);}
+.score-ring.mid{background:var(--amber-700);}
+.score-ring.bad{background:var(--rose-700);}
+.score-label{font-size:13px;color:var(--ink-3);font-weight:700;text-transform:uppercase;letter-spacing:.06em;}
+.score-name{font-size:19px;font-weight:800;margin:2px 0 0;}
+.issue{display:flex;gap:10px;padding:12px 0;border-top:1px solid var(--line);font-size:14.5px;color:var(--ink-2);}
+.issue:first-of-type{border-top:none;}
+.issue .dot{width:7px;height:7px;border-radius:50%;background:var(--rose-700);margin-top:7px;flex-shrink:0;}
+
+.lock{position:relative;margin-top:8px;padding-top:14px;border-top:1px solid var(--line);}
+.lock-blur{filter:blur(5px);user-select:none;pointer-events:none;}
+.lock-overlay{position:absolute;inset:14px 0 0;background:linear-gradient(to bottom,transparent,var(--bg) 55%);display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;}
+.unlock-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px;text-align:center;box-shadow:0 12px 30px -12px rgba(15,23,42,.15);}
+.unlock-card p{margin:0 0 12px;font-size:14px;color:var(--ink-2);font-weight:600;}
+.unlock-form{display:flex;gap:8px;flex-wrap:wrap;}
+.unlock-form input{flex:1;min-width:180px;font:inherit;font-size:14px;padding:11px 13px;border-radius:10px;border:1.5px solid var(--line-2);}
+
+.narrative{font-size:14.5px;color:var(--ink-2);background:var(--em-50);border:1px solid var(--em-300);border-radius:14px;padding:16px 18px;margin-top:16px;}
+
+.msg{margin-top:14px;font-size:14px;padding:12px 16px;border-radius:12px;}
+.msg.err{background:var(--rose-50);color:var(--rose-700);border:1px solid var(--rose-300);}
+.msg.ok{background:var(--em-50);color:var(--em-700);border:1px solid var(--em-300);}
+
+.final{background:var(--em-600);border-radius:20px;padding:32px 28px;text-align:center;color:#fff;margin-top:24px;}
+.final h2{font-size:22px;font-weight:900;margin:0 0 6px;letter-spacing:-0.02em;}
+.final p{color:rgba(255,255,255,.85);margin:0 0 18px;font-size:14.5px;}
+.final .btn-primary{background:#fff;color:var(--em-700);box-shadow:none;}
+.final .btn-primary:hover{background:#EAF6EF;}
+
+footer{padding:32px 0;text-align:center;font-size:12.5px;color:var(--ink-3);}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/">
+      <img src="/static/brand/netrasocial-mark.png" alt="" aria-hidden="true">
+      <span>NetraSocial</span>
+    </a>
+    <a class="btn btn-primary" href="/?start=1">Start for free</a>
+  </div>
+</header>
+
+<section class="hero container">
+  <span class="badge">Free · no account needed</span>
+  <h1>Is your Google listing losing you customers?</h1>
+  <p class="sub">Enter your business name and we'll check your Google Business Profile the way a customer actually sees it — in about 5 seconds.</p>
+</section>
+
+<div class="container">
+  <div class="card" id="formCard">
+    <form id="reportForm">
+      <div class="field">
+        <label for="bizName">Business name</label>
+        <input type="text" id="bizName" placeholder="e.g. Peacock Salon" required>
+      </div>
+      <div class="field">
+        <label for="bizLocation">City / area</label>
+        <input type="text" id="bizLocation" placeholder="e.g. Andheri, Mumbai">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="submitBtn">Check my listing</button>
+    </form>
+    <div id="formMsg"></div>
+  </div>
+
+  <div class="card" id="resultPanel">
+    <div class="score-row">
+      <div class="score-ring" id="scoreRing">–</div>
+      <div>
+        <div class="score-label">GBP health score</div>
+        <div class="score-name" id="resultName"></div>
+      </div>
+    </div>
+    <div id="firstIssue"></div>
+
+    <div class="lock" id="lockSection">
+      <div class="lock-blur" id="lockedIssues"></div>
+      <div class="lock-overlay">
+        <div class="unlock-card">
+          <p id="unlockCount">See the rest of your issues</p>
+          <form class="unlock-form" id="unlockForm">
+            <input type="text" id="unlockContact" placeholder="Email or WhatsApp number" required>
+            <button type="submit" class="btn btn-primary" id="unlockBtn">Unlock report</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div id="fullReport" style="display:none;">
+      <div id="allIssues"></div>
+      <div class="narrative" id="narrativeBox" style="display:none;"></div>
+    </div>
+
+    <div class="final">
+      <h2>We can fix all of this for you.</h2>
+      <p>NetraSocial keeps your Google listing, posts, and reviews handled automatically — from WhatsApp.</p>
+      <a class="btn btn-primary" href="/?start=1">Start your free trial</a>
+    </div>
+  </div>
+</div>
+
+<footer>© 2026 NetraSocial</footer>
+
+<script>
+(function(){
+  var form = document.getElementById('reportForm');
+  var submitBtn = document.getElementById('submitBtn');
+  var formMsg = document.getElementById('formMsg');
+  var resultPanel = document.getElementById('resultPanel');
+  var lastReport = null;
+
+  function esc(s){ return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+
+  function showFormMsg(text){
+    formMsg.innerHTML = '<div class="msg err">' + esc(text) + '</div>';
+  }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var name = document.getElementById('bizName').value.trim();
+    var location = document.getElementById('bizLocation').value.trim();
+    if(name.length < 2){ showFormMsg('Enter your business name.'); return; }
+
+    formMsg.innerHTML = '';
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Checking…';
+
+    fetch('/api/gbp-report', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({business_name: name, location: location})
+    }).then(function(res){
+      return res.json().then(function(data){ return {ok: res.ok, data: data}; });
+    }).then(function(result){
+      if(!result.ok){
+        showFormMsg((result.data && result.data.detail) || 'Something went wrong — try again.');
+        return;
+      }
+      if(!result.data.found){
+        showFormMsg(result.data.message || "We couldn't find that listing.");
+        return;
+      }
+      lastReport = result.data;
+      renderReport(lastReport);
+    }).catch(function(){
+      showFormMsg('Could not reach the server — please try again.');
+    }).finally(function(){
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Check my listing';
+    });
+  });
+
+  function renderReport(data){
+    document.getElementById('formCard').style.display = 'none';
+    resultPanel.style.display = 'block';
+    document.getElementById('resultName').textContent = data.business_name;
+
+    var ring = document.getElementById('scoreRing');
+    ring.textContent = data.score;
+    ring.className = 'score-ring ' + (data.score >= 75 ? 'good' : data.score >= 45 ? 'mid' : 'bad');
+
+    var issues = data.issues || [];
+    var first = document.getElementById('firstIssue');
+    var lockedIssues = document.getElementById('lockedIssues');
+    var unlockCount = document.getElementById('unlockCount');
+    var lockSection = document.getElementById('lockSection');
+
+    if(issues.length === 0){
+      first.innerHTML = '<div class="issue"><span class="dot" style="background:#059669"></span>No major public-facing issues found — nice work.</div>';
+      lockSection.style.display = 'none';
+    } else {
+      first.innerHTML = '<div class="issue"><span class="dot"></span>' + esc(issues[0]) + '</div>';
+      var rest = issues.slice(1);
+      if(rest.length === 0){
+        lockSection.style.display = 'none';
+      } else {
+        lockedIssues.innerHTML = rest.map(function(i){
+          return '<div class="issue"><span class="dot"></span>' + esc(i) + '</div>';
+        }).join('');
+        unlockCount.textContent = 'See ' + rest.length + ' more issue' + (rest.length === 1 ? '' : 's') + ' + full report';
+      }
+    }
+  }
+
+  var unlockForm = document.getElementById('unlockForm');
+  var unlockBtn = document.getElementById('unlockBtn');
+
+  unlockForm.addEventListener('submit', function(e){
+    e.preventDefault();
+    var contact = document.getElementById('unlockContact').value.trim();
+    if(contact.length < 3) return;
+
+    unlockBtn.disabled = true;
+    unlockBtn.textContent = 'Unlocking…';
+
+    fetch('/api/leads', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({contact: contact, source: 'gbp_report'})
+    }).then(function(){
+      document.getElementById('lockSection').style.display = 'none';
+      var full = document.getElementById('fullReport');
+      full.style.display = 'block';
+      document.getElementById('allIssues').innerHTML =
+        (lastReport.issues || []).map(function(i){
+          return '<div class="issue"><span class="dot"></span>' + esc(i) + '</div>';
+        }).join('');
+      if(lastReport.narrative){
+        var box = document.getElementById('narrativeBox');
+        box.style.display = 'block';
+        box.textContent = lastReport.narrative;
+      }
+    }).catch(function(){
+      unlockBtn.disabled = false;
+      unlockBtn.textContent = 'Unlock report';
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -131,6 +131,36 @@ def db_get_clerk_user_id_by_zernio_profile_id(zernio_profile_id: str) -> Optiona
         return None
 
 
+def db_list_googlebusiness_connected_profiles() -> list:
+    """
+    Every client with a connected Google Business Profile location — used by
+    the scheduler's periodic review poll, which then looks up each client's
+    business_profiles row separately for name/phone. Read-only, one query.
+    """
+    if not DB_AVAILABLE:
+        return []
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(ZernioProfile)
+                .filter(ZernioProfile.googlebusiness_account_id != "")
+                .all()
+            )
+            return [
+                {
+                    "clerk_user_id":             rec.clerk_user_id,
+                    "zernio_profile_id":         rec.zernio_profile_id,
+                    "googlebusiness_account_id": rec.googlebusiness_account_id,
+                }
+                for rec in recs
+            ]
+    except Exception as exc:
+        logger.error("db_list_googlebusiness_connected_profiles: %s", exc)
+        return []
+
+
 def db_delete_zernio_profile(clerk_user_id: str) -> bool:
     """Remove the local Zernio mapping for a user (does not delete the remote profile)."""
     if not DB_AVAILABLE:

@@ -7,6 +7,7 @@ import {
   Share2,
   Globe,
   Megaphone,
+  Star,
   MessageCircle,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -42,6 +43,7 @@ export function buildNavGroups(isAdmin: boolean): NavGroup[] {
         { id: 'website', label: 'Connect Website', icon: Globe },
         { id: 'socials', label: 'Connect Socials', icon: Share2 },
         { id: 'ads', label: 'Ad Campaigns', icon: Megaphone },
+        { id: 'reviews', label: 'Google Business', icon: Star },
       ],
     },
     {

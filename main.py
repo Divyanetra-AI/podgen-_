@@ -138,6 +138,8 @@ async def startup_event():
         init_ad_accounts_tables()
         from ad_campaigns_db import init_ad_campaigns_tables
         init_ad_campaigns_tables()
+        from gbp_reviews_db import init_gbp_reviews_tables
+        init_gbp_reviews_tables()
         _backfill_primary_client_business_profile()
         from scheduler_service import start_scheduler
         start_scheduler()
@@ -1064,6 +1066,40 @@ async def whatsapp_webhook(
 
         return _TWIML_OK
 
+    # ── GBP review reply approval routing ───────────────────────────────────────
+    # APPROVE REVIEW / REJECT REVIEW are distinct, unambiguous phrases that never
+    # collide with the blog flow's bare APPROVE/REJECT. An id is optional (e.g.
+    # "APPROVE REVIEW GR-AB12CD34") — needed when more than one review is pending
+    # for this client at once, since unlike ads a business can get several
+    # reviews in the same window; falls back to the most recently drafted
+    # pending review when no id is given. post_review_reply() (gbp_reviews_routes.py)
+    # is the only place zernio_service.reply_to_review() gets called, shared with
+    # POST /api/gbp/reviews/{id}/approve — the dashboard can also post a reply,
+    # not just WhatsApp.
+    if upper.startswith("APPROVE REVIEW") or upper.startswith("REJECT REVIEW"):
+        from gbp_reviews_db import db_find_pending_by_phone as _find_pending_review, db_update_gbp_review
+        from whatsapp_workflow_routes import _wa_send_free_form
+        from gbp_reviews_routes import post_review_reply
+
+        is_approve = upper.startswith("APPROVE REVIEW")
+        rest = text[len("APPROVE REVIEW" if is_approve else "REJECT REVIEW"):].strip()
+        review = _find_pending_review(sender_plain, review_id=rest)
+        if not review:
+            _wa_send_free_form(sender_plain, "No pending review found for this number.")
+            return _TWIML_OK
+
+        if is_approve:
+            result = post_review_reply(review["id"])
+            if result.get("success"):
+                _wa_send_free_form(sender_plain, "✅ Reply posted to your Google review.")
+            else:
+                _wa_send_free_form(sender_plain, f"❌ Failed to post reply: {result.get('error', 'unknown error')}")
+        else:
+            db_update_gbp_review(review["id"], status="rejected")
+            _wa_send_free_form(sender_plain, "❌ Review reply skipped.")
+
+        return _TWIML_OK
+
     # ── Pipeline state-machine routing (new) ──────────────────────────────────
     # Check the workflows table first. If this sender has an active pipeline
     # workflow, handle it and return early without touching the approvals dict.
@@ -1360,6 +1396,16 @@ async def demo_landing():
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 
+# Free GBP Health Report — public lead magnet, same hand-authored static
+# pattern as /demo above; POST /api/gbp-report (gbp_report_routes.py) is the
+# only backend surface it talks to, no Clerk/Zernio involved.
+@app.get("/gbp-report")
+async def gbp_report_landing():
+    return FileResponse(
+        "static/gbp-report.html",
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
+
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ── Topic Research Router (isolated new feature) ─────────────────────────────
@@ -1409,6 +1455,18 @@ app.include_router(_create_public_content_router(verify_session))
 # ── Ads (connect ad accounts, budget ceiling, campaign list — see ads_routes.py) ──
 from ads_routes import create_router as _create_ads_router
 app.include_router(_create_ads_router(verify_session))
+
+# ── GBP review auto-responder (see gbp_reviews_routes.py) ───────────────────
+from gbp_reviews_routes import create_router as _create_gbp_reviews_router
+app.include_router(_create_gbp_reviews_router(verify_session))
+
+# ── GBP listing optimization + review-request link (connected clients) ──────
+from gbp_listing_routes import create_router as _create_gbp_listing_router
+app.include_router(_create_gbp_listing_router(verify_session))
+
+# ── Free GBP Health Report — public lead magnet (see gbp_report_routes.py) ──
+from gbp_report_routes import create_router as _create_gbp_report_router
+app.include_router(_create_gbp_report_router(verify_session))
 
 if __name__ == "__main__":
     import uvicorn

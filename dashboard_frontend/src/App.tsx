@@ -27,6 +27,7 @@ import { ContentLibrary } from './components/sections/ContentLibrary';
 import { ConnectWebsite } from './components/sections/ConnectWebsite';
 import { ConnectSocials } from './components/sections/ConnectSocials';
 import { AdCampaigns } from './components/sections/AdCampaigns';
+import { Reviews } from './components/sections/Reviews';
 import { WhatsAppFlow } from './components/sections/WhatsAppFlow';
 import { Settings } from './components/sections/Settings';
 import { Admin } from './components/sections/Admin';
@@ -118,6 +119,9 @@ export default function App() {
         break;
       case 'ads':
         content = <AdCampaigns profile={profile} />;
+        break;
+      case 'reviews':
+        content = <Reviews />;
         break;
       case 'whatsapp':
         content = <WhatsAppFlow profile={profile} onProfileChange={refreshProfile} isAdmin={isAdmin} />;

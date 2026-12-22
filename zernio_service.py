@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from typing import List, Optional
+from urllib.parse import quote
 
 import requests
 
@@ -340,4 +341,126 @@ def list_ads(
         logger.warning("list_ads: HTTP %d — %s", resp.status_code, resp.text[:300])
     except Exception as exc:
         logger.error("list_ads: %s", exc)
+
+
+# ── Reviews API (docs.zernio.com/reviews) ───────────────────────────────────
+# Unified inbox across Facebook Pages and Google Business Profile.
+
+def list_reviews(
+    api_key:      str,
+    profile_id:   str,
+    platform:     str = "googlebusiness",
+    account_id:   str = "",
+    has_reply:    Optional[bool] = None,
+    limit:        int = 25,
+    cursor:       str = "",
+) -> dict:
+    """
+    List reviews from the unified inbox. Returns
+    {"reviews": [...], "has_more": bool, "next_cursor": str} — each review
+    dict has id/platform/rating/text/created/hasReply/reply. Never raises;
+    returns an empty result on any failure so a poll loop can just skip it.
+    """
+    params: dict = {"profileId": profile_id, "platform": platform, "limit": limit}
+    if account_id:
+        params["accountId"] = account_id
+    if has_reply is not None:
+        params["hasReply"] = str(has_reply).lower()
+    if cursor:
+        params["cursor"] = cursor
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/inbox/reviews",
+            params  = params,
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            pagination = data.get("pagination") or {}
+            return {
+                "reviews":     data.get("data", []),
+                "has_more":    bool(pagination.get("hasMore")),
+                "next_cursor": pagination.get("nextCursor", ""),
+            }
+        logger.error("list_reviews: HTTP %d — %s", resp.status_code, resp.text[:400])
+    except Exception as exc:
+        logger.error("list_reviews: %s", exc)
+    return {"reviews": [], "has_more": False, "next_cursor": ""}
+
+
+def get_location_details(api_key: str, account_id: str) -> Optional[dict]:
+    """
+    Fetch the connected Google Business Profile location's full listing —
+    description, categories, phone, website, hours, and (nested under
+    "location") placeId/reviewUrl/mapsUri/isVerified. Only ever callable for
+    an account the client has already connected (see gbp_listing_routes.py);
+    unlike the reviews inbox there's no "unauthenticated by name" variant —
+    Google's GBP management API only exposes a listing to its verified
+    owner. Returns the raw parsed response, or None on failure.
+    """
+    try:
+        resp = requests.get(
+            f"{_BASE_URL}/accounts/{account_id}/gmb-location-details",
+            headers=_headers(api_key),
+            timeout=_TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        logger.error("get_location_details: HTTP %d — %s", resp.status_code, resp.text[:400])
+    except Exception as exc:
+        logger.error("get_location_details: %s", exc)
+    return None
+
+
+def update_location_details(api_key: str, account_id: str, fields: dict) -> dict:
+    """
+    Update one or more top-level fields on the connected GBP listing (e.g.
+    {"profile": {"description": "..."}}) — the dict's keys double as the
+    required updateMask, so only ever pass the fields actually being
+    changed. Returns {"success": True} or {"success": False, "error": ...}.
+    """
+    if not fields:
+        return {"success": False, "error": "No fields to update."}
+    body = dict(fields)
+    body["updateMask"] = ",".join(fields.keys())
+    try:
+        resp = requests.put(
+            f"{_BASE_URL}/accounts/{account_id}/gmb-location-details",
+            json    = body,
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return {"success": True}
+        logger.error("update_location_details: HTTP %d — %s", resp.status_code, resp.text[:400])
+        return {"success": False, "error": resp.text[:400] or f"HTTP {resp.status_code}"}
+    except Exception as exc:
+        logger.error("update_location_details: %s", exc)
+        return {"success": False, "error": str(exc)}
+
+
+def reply_to_review(api_key: str, review_id: str, account_id: str, message: str) -> dict:
+    """
+    Post a reply to a review (Google Business Profile or Facebook Page).
+    review_id is URL-encoded here since GBP review ids are themselves full
+    resource paths (accounts/.../locations/.../reviews/...) containing
+    slashes. Returns {"success": True, "reply_id": ...} or
+    {"success": False, "error": ...}.
+    """
+    try:
+        resp = requests.post(
+            f"{_BASE_URL}/inbox/reviews/{quote(review_id, safe='')}/reply",
+            json    = {"accountId": account_id, "message": message[:4000]},
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code in (200, 201):
+            reply = resp.json().get("reply", {})
+            return {"success": True, "reply_id": reply.get("id", "")}
+        logger.error("reply_to_review: HTTP %d — %s", resp.status_code, resp.text[:400])
+        return {"success": False, "error": resp.text[:400] or f"HTTP {resp.status_code}"}
+    except Exception as exc:
+        logger.error("reply_to_review: %s", exc)
+        return {"success": False, "error": str(exc)}
     return []
