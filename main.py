@@ -1052,7 +1052,9 @@ async def _verify_twilio_signature(request: Request, label: str) -> None:
 async def whatsapp_webhook(
     request: Request,
     From: str = Form(...),
-    Body: str = Form(...),
+    Body: str = Form(""),
+    ButtonPayload: str = Form(""),
+    ListId: str = Form(""),
     background_tasks: BackgroundTasks = BackgroundTasks(),
 ):
     """Twilio calls this when someone messages +918796289594 on WhatsApp."""
@@ -1062,13 +1064,37 @@ async def whatsapp_webhook(
     await _verify_twilio_signature(request, "WhatsApp")
     # The handler body is all blocking I/O (Twilio REST, DB, Zernio ad
     # launch) — run it in the threadpool so it can't stall the event loop.
-    return await run_in_threadpool(_handle_whatsapp_webhook, From, Body, background_tasks)
+    return await run_in_threadpool(
+        _handle_whatsapp_webhook, From, Body, background_tasks, ButtonPayload or ListId,
+    )
 
 
-def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundTasks):
+# Button / list-row ids in the WhatsApp content templates, mapped to the typed
+# reply each one stands for — so a tap runs exactly the same code path as the
+# typed command, and typed replies keep working unchanged.
+_INTERACTIVE_REPLIES = {
+    "show_topics":   "YES",
+    "not_this_week": "NOT THIS WEEK",
+    "approve":       "APPROVE",
+    "reject":        "REJECT",
+    "approve_ad":    "APPROVE AD",
+    "reject_ad":     "REJECT AD",
+    "set_budget":    "SET BUDGET",
+    **{f"topic_{i}": str(i) for i in range(1, 6)},
+}
+
+# Replies to the opening message that mean "not now": the run ends instead of
+# sending topics. Anything else (including "yes") sends the topic list.
+_DECLINE_REPLIES = {"NO", "N", "NOPE", "NOT NOW", "NOT THIS WEEK", "SKIP", "SKIP THIS WEEK", "STOP"}
+
+
+def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundTasks, payload: str = ""):
     sender       = _normalize_wa(From)               # whatsapp:+NNNN  (for sending)
     sender_plain = From.replace("whatsapp:", "").strip()  # +NNNN  (for DB lookup)
-    text  = Body.strip()
+    text  = (Body or "").strip()
+    mapped = _INTERACTIVE_REPLIES.get((payload or "").strip().lower())
+    if mapped:
+        text = mapped
     upper = text.upper()
 
     _TWIML_OK = PlainTextResponse('<?xml version="1.0"?><Response></Response>', media_type="application/xml")
@@ -1107,6 +1133,11 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
             _wa_send_free_form(sender_plain, "❌ Ad campaign skipped.")
 
         elif upper.startswith("SET BUDGET"):
+            if not text[len("SET BUDGET"):].strip():
+                # The "Change budget" button (or a bare SET BUDGET) carries no
+                # amount yet — ask for it instead of reporting a parse error.
+                _wa_send_free_form(sender_plain, "Reply with the new daily budget, like: SET BUDGET 500")
+                return _TWIML_OK
             try:
                 amount = float(text[len("SET BUDGET"):].strip().replace(",", "").replace("₹", ""))
                 # float() also accepts "-500", "nan" and "inf" — reject
@@ -1131,6 +1162,9 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
     from whatsapp_workflow_routes import (
         _wa_send_free_form,
         _wa_send_template,
+        _CONTENT_TOPIC_PICKER,
+        _topic_index_from_reply,
+        _topic_picker_variables,
         generate_and_send_blog,
         notify_publish_results,
         _TMPL_TOPICS_LIST,
@@ -1155,9 +1189,26 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
             # (unconditionally marking 'waiting_selection'), which is exactly
             # how a client could see the consent ping succeed and then
             # receive nothing — the failure was silently swallowed.
+            if upper in _DECLINE_REPLIES:
+                # "Not this week" / "no": end this run instead of sending the
+                # topics anyway. The next scheduled run is unaffected.
+                wf_update(wf_id, status="rejected")
+                _wa_send_free_form(
+                    sender_plain,
+                    "No problem, we'll skip this one. Your next scheduled update will arrive as usual.",
+                )
+                return _TWIML_OK
             topics = wf["topics"]
             sid = None
-            if topics:
+            # Tap-to-choose list first (the reply just opened the 24h window,
+            # so in-session content needs no Meta approval); the numbered text
+            # and the approved topics-list template stay as fallbacks.
+            if topics and _CONTENT_TOPIC_PICKER:
+                sid = _wa_send_template(
+                    sender_plain, _CONTENT_TOPIC_PICKER,
+                    _topic_picker_variables(wf.get("website_name", ""), topics),
+                )
+            if topics and not sid:
                 lines = [f"{i + 1}. {t['title']}" for i, t in enumerate(topics)]
                 sid = _wa_send_free_form(
                     sender_plain,
@@ -1173,6 +1224,13 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
             else:
                 wf_update(wf_id, status="error", error_detail="Failed to send topic list after consent reply")
             return _TWIML_OK
+
+        if status == "waiting_selection" and upper not in ("1", "2", "3", "4", "5"):
+            # A list-row tap that arrived without its row id: match the row's
+            # visible text back to the topic it shows.
+            idx = _topic_index_from_reply(text, wf["topics"] or [])
+            if idx is not None:
+                upper = str(idx + 1)
 
         if status == "waiting_selection" and upper in ("1", "2", "3", "4", "5"):
             # User selected a topic number.
@@ -1198,7 +1256,10 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
         if status == "waiting_approval":
             # User sent APPROVE or REJECT for the pipeline-generated blog.
             if upper.startswith("APPROVE"):
-                wf_update(wf_id, status="approved")
+                # Atomic claim: a double tap on the Approve button (or a
+                # Twilio retry) must not publish twice.
+                if not wf_claim_status(wf_id, "waiting_approval", "approved"):
+                    return _TWIML_OK
 
                 # Publish immediately (legacy/default behavior) unless this
                 # client has explicitly set a separate publish_hour_local —
@@ -1229,7 +1290,8 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                     )
             elif upper.startswith("REJECT"):
                 reason = text[6:].strip()
-                wf_update(wf_id, status="rejected")
+                if not wf_claim_status(wf_id, "waiting_approval", "rejected"):
+                    return _TWIML_OK
                 _wa_send_free_form(
                     sender_plain,
                     f"❌ Blog declined. Reason noted: {reason or '(none)'}",
