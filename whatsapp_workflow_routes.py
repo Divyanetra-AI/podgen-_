@@ -38,7 +38,9 @@ import json
 import logging
 import os
 import threading
+from datetime import datetime, timezone
 from typing import Callable, Optional
+from zoneinfo import ZoneInfo
 
 import google.generativeai as genai
 import openai_text_client as oa_client
@@ -110,6 +112,21 @@ _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY
 _TMPL_TOPICS_LIST  = os.getenv("TWILIO_TEMPLATE_TOPICS_LIST_SID", "")   # 5-topic list
 _TMPL_GREETING     = os.getenv("TWILIO_TEMPLATE_GREETING_SID", "")     # 3-var personalised greeting sent before the topic list — see research_and_send_topics
 
+# Interactive WhatsApp content (buttons / list). Every one is optional: unset
+# means the plain-text message that was sent before, so these can be deployed
+# ahead of Meta approval and switched on one by one from Render's env.
+#   Meta-approved templates (may start a conversation / arrive after 24h):
+_TMPL_OPENING        = os.getenv("TWILIO_TEMPLATE_OPENING_SID", "")         # {{1}} greeting + first name, {{2}} business — buttons show_topics / not_this_week
+_TMPL_DRAFT_REMINDER = os.getenv("TWILIO_TEMPLATE_DRAFT_REMINDER_SID", "")  # {{1}} draft title, {{2}} business — buttons approve / reject
+#   In-session content (sent only inside the 24h window, no Meta approval):
+_CONTENT_TOPIC_PICKER = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_SID", "")    # list: {{1}} business, {{2}}-{{6}} row names, {{7}}-{{11}} row descriptions
+_CONTENT_DECISION     = os.getenv("TWILIO_CONTENT_DECISION_SID", "")        # buttons approve / reject: {{1}} title, {{2}} workflow ref
+_CONTENT_AD_PROPOSAL  = os.getenv("TWILIO_CONTENT_AD_PROPOSAL_SID", "")     # buttons approve_ad / set_budget / reject_ad: {{1}}-{{6}}, see _ad_proposal_variables
+
+# WhatsApp list rows: the row name is short, the description a bit longer.
+_LIST_ROW_TITLE_MAX = 24
+_LIST_ROW_DESC_MAX  = 72
+
 _TWILIO_MESSAGES_URL = (
     f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}/Messages.json"
     if _TWILIO_SID else ""
@@ -121,6 +138,128 @@ class WorkflowStartRequest(BaseModel):
     user_phone:   str = ""  # optional — falls back to the client's onboarded business_profiles phone
     website_name: str = ""
     is_demo:      bool = False  # set by the admin WhatsApp Flow panel — see research_and_send_topics()
+
+
+def _one_line(value: str, limit: int = 0) -> str:
+    """
+    Make a value safe for a WhatsApp template variable: Meta rejects
+    variables containing newlines, tabs or 4+ consecutive spaces, and an empty
+    value fails the send outright.
+    """
+    text = " ".join((value or "").split())
+    if limit and len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return text
+
+
+def _short_label(title: str, limit: int = _LIST_ROW_TITLE_MAX) -> str:
+    """Cut a topic title to a list row name, at a word boundary where possible."""
+    text = _one_line(title)
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    if " " in cut[limit // 2:]:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip(" ,:;-") + "…"
+
+
+def _greeting_for(local_hour: int) -> str:
+    """Time-of-day greeting for the opening message (client's local hour, 0-23)."""
+    if 5 <= local_hour < 12:
+        return "Good morning"
+    if 12 <= local_hour < 17:
+        return "Good afternoon"
+    if 17 <= local_hour < 21:
+        return "Good evening"
+    return "Good night"
+
+
+def _opening_variables(contact_name: str, business: str, tz_name: str,
+                       now: Optional[datetime] = None) -> dict:
+    """
+    Variables for TWILIO_TEMPLATE_OPENING_SID.
+
+    {{1}} = greeting + first name in ONE variable ("Good morning Riya"): the
+    greeting depends on the client's local time at send (their scheduled
+    run_hour_local for scheduler runs, the click time for dashboard runs), and
+    Meta rejects a template with two adjacent variables, so the two parts
+    can't be split. Falls back to "there" when no name is known (admin demos).
+    {{2}} = business name.
+    """
+    try:
+        tz = ZoneInfo(tz_name or "Asia/Kolkata")
+    except Exception:
+        tz = ZoneInfo("Asia/Kolkata")
+    local = (now or datetime.now(timezone.utc)).astimezone(tz)
+    first = _one_line(contact_name).split(" ")[0].title() if _one_line(contact_name) else "there"
+    return {
+        "1": f"{_greeting_for(local.hour)} {first}",
+        "2": _one_line(business, 60) or "your business",
+    }
+
+
+def _topic_picker_variables(business: str, topics: list) -> dict:
+    """
+    Variables for TWILIO_CONTENT_TOPIC_PICKER_SID (5-row list).
+    {{1}} business, {{2}}-{{6}} row names (topic 1-5), {{7}}-{{11}} row
+    descriptions (the full title, cut to the description limit). Row ids are
+    fixed in the content itself as topic_1 .. topic_5.
+    """
+    titles = [t.get("title", "") for t in topics[:5]]
+    titles += [f"Topic {i + 1}" for i in range(len(titles), 5)]
+    variables = {"1": _one_line(business, 60) or "your business"}
+    for i, title in enumerate(titles):
+        variables[str(2 + i)] = _short_label(title) or f"Topic {i + 1}"
+        variables[str(7 + i)] = _one_line(title, _LIST_ROW_DESC_MAX) or f"Topic {i + 1}"
+    return variables
+
+
+def _topic_index_from_reply(reply: str, topics: list) -> Optional[int]:
+    """
+    Map a tapped list row back to a topic index when Twilio only gives us the
+    row's visible text (Body) rather than its id — matches the full title or
+    the shortened row name. None when nothing matches.
+    """
+    wanted = _one_line(reply).lower()
+    if not wanted:
+        return None
+    for i, t in enumerate(topics[:5]):
+        title = t.get("title", "")
+        if wanted in (_one_line(title).lower(), _short_label(title).lower()):
+            return i
+    return None
+
+
+def _ad_proposal_variables(proposal: dict, campaign_id: str) -> dict:
+    """
+    Variables for TWILIO_CONTENT_AD_PROPOSAL_SID:
+    {{1}} summary, {{2}} platform, {{3}} daily budget, {{4}} start date,
+    {{5}} end date, {{6}} campaign ref.
+    """
+    return {
+        "1": _one_line(proposal.get("summary", ""), 600) or "A paid campaign for this post.",
+        "2": _one_line(str(proposal.get("platform", ""))) or "-",
+        "3": _one_line(str(proposal.get("budget", {}).get("amount", ""))) or "-",
+        "4": _one_line(str(proposal.get("schedule", {}).get("startDate", ""))) or "-",
+        "5": _one_line(str(proposal.get("schedule", {}).get("endDate", ""))) or "-",
+        "6": campaign_id,
+    }
+
+
+def send_draft_reminder(phone: str, workflow: dict) -> Optional[str]:
+    """
+    Send the approved draft-reminder template (TWILIO_TEMPLATE_DRAFT_REMINDER_SID)
+    for a workflow still at waiting_approval. Returns the message SID, or None
+    if the template isn't configured or the send failed.
+    {{1}} draft title, {{2}} business name.
+    """
+    if not _TMPL_DRAFT_REMINDER:
+        return None
+    title = workflow.get("selected_topic") or (workflow.get("blog_json") or {}).get("seo_title", "")
+    return _wa_send_template(phone, _TMPL_DRAFT_REMINDER, {
+        "1": _one_line(title, 120) or "your latest post",
+        "2": _one_line(workflow.get("website_name", ""), 60) or "your business",
+    })
 
 
 class WorkflowAbandonRequest(BaseModel):
@@ -385,9 +524,14 @@ def research_and_send_topics(
     audience_profile = None
     custom_topics    = None
     contact_name     = ""
-    if clerk_user_id and not is_demo:
+    profile          = {}
+    if clerk_user_id:
         from business_profiles_db import db_get_business_profile
         profile = db_get_business_profile(clerk_user_id) or {}
+    # The client's timezone sets the opening message's greeting; on admin
+    # demos it is the admin's, which is the best guess available.
+    tz_name = profile.get("timezone") or "Asia/Kolkata"
+    if clerk_user_id and not is_demo:
         niche_profile    = profile.get("niche_json") or None
         audience_profile = profile.get("audience_json") or None
         custom_topics    = profile.get("custom_topics") or None
@@ -445,8 +589,17 @@ def research_and_send_topics(
         # session_pending branch), by which point their reply has opened
         # the 24h window and delivery is no longer template-category
         # dependent.
-        if _TMPL_TOPIC_SID:
+        # Prefer the approved opening template with Show my topics / Not this
+        # week buttons; fall back to the older consent ping if it isn't set
+        # up yet or its send fails.
+        ping_sid = None
+        if _TMPL_OPENING:
+            ping_sid = _wa_send_template(
+                phone, _TMPL_OPENING, _opening_variables(contact_name, brand, tz_name),
+            )
+        if not ping_sid and _TMPL_TOPIC_SID:
             ping_sid = _wa_send_template(phone, _TMPL_TOPIC_SID)
+        if _TMPL_OPENING or _TMPL_TOPIC_SID:
             if ping_sid:
                 wf_update(workflow_id, status="session_pending")
                 _wa_poll_delivery(ping_sid, workflow_id)
@@ -860,12 +1013,22 @@ def generate_and_send_blog(
                 media_url=podcast_audio_url,
             )
 
-        decision_prompt = (
-            f"Reply *APPROVE* to publish\n"
-            f"Reply *REJECT <reason>* to decline\n\n"
-            f"Ref: #{workflow_id}"
-        )
-        sid = _wa_send_free_form(phone, decision_prompt)
+        # Approve / Reject buttons when configured (sent minutes after the
+        # client picked a topic, so the 24h window is open); the typed
+        # prompt below stays the fallback and typed replies keep working.
+        sid = None
+        if _CONTENT_DECISION:
+            sid = _wa_send_template(phone, _CONTENT_DECISION, {
+                "1": _one_line(seo_title, 200) or _one_line(topic, 200) or "your new post",
+                "2": workflow_id,
+            })
+        if not sid:
+            decision_prompt = (
+                f"Reply *APPROVE* to publish\n"
+                f"Reply *REJECT <reason>* to decline\n\n"
+                f"Ref: #{workflow_id}"
+            )
+            sid = _wa_send_free_form(phone, decision_prompt)
         if sid:
             _wa_poll_delivery(sid, workflow_id)
             wf_update(workflow_id, status="waiting_approval")
@@ -1258,7 +1421,12 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
                         targeting=proposal["targeting"],
                         summary=proposal["summary"],
                     )
-                    if campaign:
+                    ad_sid = None
+                    if campaign and _CONTENT_AD_PROPOSAL:
+                        ad_sid = _wa_send_template(
+                            phone, _CONTENT_AD_PROPOSAL, _ad_proposal_variables(proposal, campaign["id"]),
+                        )
+                    if campaign and not ad_sid:
                         ad_msg = (
                             f"📈 *Want to boost this as an ad?*\n\n"
                             f"{proposal['summary']}\n\n"

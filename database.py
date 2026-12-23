@@ -388,6 +388,10 @@ def _run_migrations() -> None:
             "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS scheduled_publish_at TIMESTAMPTZ",
         ),
         (
+            "add workflows.draft_reminder_sent_at",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS draft_reminder_sent_at TIMESTAMPTZ",
+        ),
+        (
             "add published_content.faq_json",
             "ALTER TABLE published_content ADD COLUMN IF NOT EXISTS faq_json TEXT DEFAULT ''",
         ),
