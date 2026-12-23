@@ -74,11 +74,17 @@ def _callback_html(success: bool, message: str = "") -> str:
     <script> body — that's what keeps a crafted error_message from breaking
     out of the JS string literal.
     """
+    import html as _html
     import json as _json
     icon  = "🔗" if success else "⚠️"
-    text  = "Connected — you can close this window." if success else (message or "Connection failed.")
-    title = "Connected — ContentAI" if success else "Connection Failed — ContentAI"
-    payload = _json.dumps({"type": "ZERNIO_LINKEDIN_CONNECTED", "success": success, "message": message})
+    text  = _html.escape("Connected — you can close this window." if success else (message or "Connection failed."), quote=True)
+    title = _html.escape("Connected — ContentAI" if success else "Connection Failed — ContentAI", quote=True)
+    # json.dumps alone doesn't stop "</script>" inside a string from closing
+    # the script element — escape <, > and & as JSON unicode escapes too.
+    payload = (
+        _json.dumps({"type": "ZERNIO_LINKEDIN_CONNECTED", "success": success, "message": message})
+        .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    )
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <title>{title}</title>
@@ -91,7 +97,7 @@ def _callback_html(success: bool, message: str = "") -> str:
 <body><div class="card"><div class="icon">{icon}</div><div>{text}</div></div>
 <script>
   try {{ if (window.opener && !window.opener.closed) {{
-    window.opener.postMessage({payload}, "*");
+    window.opener.postMessage({payload}, window.location.origin);
   }} }} catch (e) {{}}
   setTimeout(() => window.close(), {"1200" if success else "4000"});
 </script>

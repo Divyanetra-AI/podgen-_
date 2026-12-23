@@ -161,6 +161,37 @@ def db_upsert_business_profile(clerk_user_id: str, **fields) -> bool:
         return False
 
 
+def db_claim_demo_run(clerk_user_id: str) -> Optional[int]:
+    """
+    Atomically consume one demo run: a single conditional UPDATE ... WHERE
+    demo_runs_remaining > 0 RETURNING, so concurrent admin triggers can't
+    overspend the quota. Returns the remaining count after the decrement, or
+    None if there was no run left to consume (or the DB is unavailable).
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return None
+    try:
+        from sqlalchemy import update
+        with get_db() as db:
+            if db is None:
+                return None
+            return db.execute(
+                update(BusinessProfile)
+                .where(
+                    BusinessProfile.clerk_user_id == clerk_user_id,
+                    BusinessProfile.demo_runs_remaining > 0,
+                )
+                .values(
+                    demo_runs_remaining=BusinessProfile.demo_runs_remaining - 1,
+                    updated_at=datetime.now(timezone.utc),
+                )
+                .returning(BusinessProfile.demo_runs_remaining)
+            ).scalar()
+    except Exception as exc:
+        logger.error("db_claim_demo_run(%s): %s", clerk_user_id, exc)
+        return None
+
+
 def db_find_due_profiles(now_utc: datetime) -> list:
     """Return onboarded profiles whose next_run_at has arrived — the scheduler's core query."""
     if not DB_AVAILABLE:

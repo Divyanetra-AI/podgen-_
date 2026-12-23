@@ -60,7 +60,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.post("/api/research-topics")
     @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-    async def research_topics_endpoint(
+    def research_topics_endpoint(
         request: Request,
         req: ResearchRequest,
         session: dict = Depends(verify_session),

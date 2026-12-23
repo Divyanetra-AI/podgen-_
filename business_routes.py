@@ -162,7 +162,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "plan": plan, "cadence": PLAN_CADENCE[plan]}
 
     @router.post("/api/business/onboard")
-    async def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
+    def onboard(req: OnboardRequest, session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         current = db_get_business_profile(clerk_user_id) or {}
 
@@ -325,15 +325,18 @@ def create_router(verify_session: Callable) -> APIRouter:
     async def get_me(session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         profile = db_get_business_profile(clerk_user_id)
+        # Lets the frontend route super admins straight to the dashboard
+        # (Admin tab) instead of the onboarding / review screens.
+        is_admin = is_super_admin(clerk_user_id)
         if not profile:
-            return {"onboarding_complete": False, "plan": ""}
+            return {"onboarding_complete": False, "plan": "", "is_admin": is_admin}
         # Self-heal: admins auto-approve on set_plan(), but a profile row
         # created before approval_status existed (or before this admin was
         # added to SUPER_ADMIN_EMAILS) would otherwise be stuck at the
         # column's 'pending' default forever, since nothing re-calls
         # set_plan() on an existing account. Every /me fetch (i.e. every
         # login) corrects it here instead.
-        if is_super_admin(clerk_user_id) and profile.get("approval_status") != "approved":
+        if is_admin and profile.get("approval_status") != "approved":
             db_upsert_business_profile(clerk_user_id, approval_status="approved")
             profile["approval_status"] = "approved"
 
@@ -354,6 +357,7 @@ def create_router(verify_session: Callable) -> APIRouter:
                 "Profile %s marked incomplete — complete but no usable WhatsApp number",
                 clerk_user_id[:14],
             )
+        profile["is_admin"] = is_admin
         return profile
 
     @router.patch("/api/business/profile")

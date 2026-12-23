@@ -46,7 +46,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.post("/api/generate-social")
     @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-    async def generate_social_endpoint(
+    def generate_social_endpoint(
         request: Request,
         req: SocialRequest,
         session: dict = Depends(verify_session),

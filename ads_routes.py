@@ -38,7 +38,7 @@ from pydantic import BaseModel
 import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
 from ad_accounts_db import db_get_ad_account, db_get_ad_accounts
 import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
-from ad_campaigns_db import db_get_ad_campaign, db_list_ad_campaigns, db_update_ad_campaign
+from ad_campaigns_db import db_claim_ad_campaign, db_get_ad_campaign, db_list_ad_campaigns, db_update_ad_campaign
 from business_profiles_db import db_get_business_profile, db_upsert_business_profile
 from zernio_db import db_get_zernio_profile, db_upsert_zernio_profile
 from zernio_service import create_ad, create_profile, get_connect_url
@@ -76,6 +76,17 @@ def launch_ad_campaign(campaign_id: str) -> dict:
     max_budget = profile.get("max_ad_budget_daily", 0) or 0
     if not max_budget:
         return {"success": False, "error": "No ad budget ceiling set on this account."}
+
+    # The status check above is only a fast path for a friendly message — the
+    # real guard is this atomic proposed → launching claim. The dashboard and
+    # the WhatsApp APPROVE AD reply both call this function; without the
+    # claim, two near-simultaneous approvals could both reach create_ad() and
+    # launch (and spend on) the same campaign twice.
+    claimed = db_claim_ad_campaign(campaign_id, "proposed", "launching")
+    if not claimed:
+        current = db_get_ad_campaign(campaign_id) or {}
+        return {"success": False, "error": f"Campaign is already {current.get('status') or 'being processed'}."}
+    campaign = claimed  # fresh row — budget may have changed via SET BUDGET since the read above
     budget_amount = min(campaign["budget_amount"], max_budget)
 
     ad_account = db_get_ad_account(campaign["clerk_user_id"], campaign["platform"])
@@ -84,14 +95,21 @@ def launch_ad_campaign(campaign_id: str) -> dict:
         db_update_ad_campaign(campaign_id, status="error")
         return {"success": False, "error": "Ad account not properly connected."}
 
-    result = create_ad(
-        zernio_api_key, campaign["platform"],
-        ad_account["account_id"], ad_account["ad_account_id"],
-        campaign["name"], campaign["goal"],
-        {"amount": budget_amount, "type": campaign["budget_type"]},
-        {"startDate": campaign["schedule_start"], "endDate": campaign["schedule_end"]},
-        campaign["creative"], campaign["targeting"],
-    )
+    try:
+        result = create_ad(
+            zernio_api_key, campaign["platform"],
+            ad_account["account_id"], ad_account["ad_account_id"],
+            campaign["name"], campaign["goal"],
+            {"amount": budget_amount, "type": campaign["budget_type"]},
+            {"startDate": campaign["schedule_start"], "endDate": campaign["schedule_end"]},
+            campaign["creative"], campaign["targeting"],
+        )
+    except Exception as exc:
+        # Never leave the row stuck in "launching". "error" (not "proposed")
+        # on purpose: the ad may have been created before the failure, so it
+        # must not become re-approvable and risk a second launch.
+        logger.error("launch_ad_campaign(%s): create_ad raised: %s", campaign_id, exc)
+        result = {"success": False, "error": "Ad platform request failed."}
     if result.get("success"):
         db_update_ad_campaign(
             campaign_id, status="live",

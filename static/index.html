@@ -1334,6 +1334,9 @@ async function openApp(){
       show('pendingScreen');
       return
     }
+    // Super admins (SUPER_ADMIN_EMAILS) skip onboarding / plan / review —
+    // they need the Admin tab, not a client account.
+    if(bp&&bp.is_admin){S.isAdmin=true;enterDash();return}
     // Order matters: collect details, THEN pick a plan, THEN gate on review.
     // A brand-new user has no business_profiles row at all, so
     // /api/business/me returns {onboarding_complete:false, plan:''} with no
