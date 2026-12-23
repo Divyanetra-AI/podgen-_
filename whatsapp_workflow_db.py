@@ -17,6 +17,7 @@ Status state machine:
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -47,6 +48,16 @@ TERMINAL_STATUSES = {"approved", "rejected", "error", "published"}
 # that client every morning from then on. Observed in production with
 # workflows stuck for 27h, 72h, and one for 609h (25 days).
 WORKFLOW_TTL_HOURS = 24
+
+# The one exception: a draft waiting on APPROVE / REJECT. When the approved
+# draft-reminder template is configured (TWILIO_TEMPLATE_DRAFT_REMINDER_SID),
+# a template can reach the client after the 24h window closes, so the draft
+# stays answerable: the reminder goes out DRAFT_REMINDER_AFTER_HOURS after the
+# run started, and the client has until APPROVAL_TTL_HOURS to tap it. Without
+# the template nothing can reach them after 24h, so the draft expires with
+# everything else, as before.
+DRAFT_REMINDER_AFTER_HOURS = 24
+APPROVAL_TTL_HOURS = 48 if os.getenv("TWILIO_TEMPLATE_DRAFT_REMINDER_SID") else WORKFLOW_TTL_HOURS
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
@@ -117,6 +128,9 @@ if DB_AVAILABLE:
         # Rows that transitioned before this column existed have no entries
         # for that earlier history; only transitions from here on are logged.
         status_history             = Column(JSONB, default=list)
+        # When the approved draft-reminder template was sent for this
+        # workflow (scheduler_service.send_draft_reminders) — at most once.
+        draft_reminder_sent_at     = Column(DateTime(timezone=True), nullable=True)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -170,6 +184,7 @@ def _wf_to_dict(rec) -> dict:
         "scheduled_publish_at": rec.scheduled_publish_at.isoformat() if rec.scheduled_publish_at else "",
         "error_detail":   rec.error_detail or "",
         "status_history": rec.status_history or [],
+        "draft_reminder_sent_at": rec.draft_reminder_sent_at.isoformat() if rec.draft_reminder_sent_at else "",
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -262,6 +277,95 @@ def wf_update(workflow_id: str, **kwargs) -> None:
         logger.error("wf_update(%s): %s", workflow_id, exc)
 
 
+def wf_claim_status(workflow_id: str, from_status: str, to_status: str, **kwargs) -> bool:
+    """
+    Atomically transition a workflow from from_status to to_status (and set
+    any extra fields), returning True only for the caller that won.
+
+    SELECT ... FOR UPDATE filtered on the expected current status: a second
+    concurrent transaction blocks on the row lock, then re-evaluates the
+    WHERE against the committed row and finds nothing — so duplicate WhatsApp
+    replies can't both start the same generation run. Status history is
+    recorded the same way wf_update() does it.
+    """
+    if not DB_AVAILABLE:
+        return False
+    try:
+        with get_db() as db:
+            if db is None:
+                return False
+            rec = (
+                db.query(WorkflowModel)
+                .filter(WorkflowModel.id == workflow_id, WorkflowModel.status == from_status)
+                .with_for_update()
+                .first()
+            )
+            if not rec:
+                return False
+            _append_status_history(rec, to_status)
+            rec.status = to_status
+            for field, value in kwargs.items():
+                if hasattr(rec, field):
+                    setattr(rec, field, value)
+            rec.updated_at = datetime.now(timezone.utc)
+            return True
+    except Exception as exc:
+        logger.error("wf_claim_status(%s, %s -> %s): %s", workflow_id, from_status, to_status, exc)
+        return False
+
+
+def _live_filter(now: datetime):
+    """
+    SQL condition for "still answerable": created within WORKFLOW_TTL_HOURS,
+    or a draft at waiting_approval created within APPROVAL_TTL_HOURS. Shared
+    by the active lookup and the expiry sweep so the two can never disagree.
+    """
+    from sqlalchemy import and_, or_
+    return or_(
+        WorkflowModel.created_at >= now - timedelta(hours=WORKFLOW_TTL_HOURS),
+        and_(
+            WorkflowModel.status == "waiting_approval",
+            WorkflowModel.created_at >= now - timedelta(hours=APPROVAL_TTL_HOURS),
+        ),
+    )
+
+
+def wf_claim_draft_reminders(now: Optional[datetime] = None, limit: int = 50) -> list:
+    """
+    Atomically pick drafts due a reminder — at waiting_approval, started more
+    than DRAFT_REMINDER_AFTER_HOURS ago, still answerable, no reminder sent
+    yet — and stamp draft_reminder_sent_at so each gets at most one.
+    Returns them as dicts. Locked rows are skipped, so an overlapping call
+    can't claim the same draft twice.
+    """
+    if not DB_AVAILABLE:
+        return []
+    now = now or datetime.now(timezone.utc)
+    try:
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(WorkflowModel)
+                .filter(
+                    WorkflowModel.status == "waiting_approval",
+                    WorkflowModel.draft_reminder_sent_at.is_(None),
+                    WorkflowModel.created_at < now - timedelta(hours=DRAFT_REMINDER_AFTER_HOURS),
+                    _live_filter(now),
+                )
+                .order_by(WorkflowModel.created_at)
+                .limit(limit)
+                .with_for_update(skip_locked=True)
+                .all()
+            )
+            for rec in recs:
+                rec.draft_reminder_sent_at = now
+            return [_wf_to_dict(rec) for rec in recs]
+    except Exception as exc:
+        logger.error("wf_claim_draft_reminders: %s", exc)
+        return []
+
+
 def wf_find_active_by_phone(phone: str) -> Optional[dict]:
     """
     Return the most recent LIVE non-terminal workflow for a phone number.
@@ -279,13 +383,12 @@ def wf_find_active_by_phone(phone: str) -> Optional[dict]:
         with get_db() as db:
             if db is None:
                 return None
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=WORKFLOW_TTL_HOURS)
             rec = (
                 db.query(WorkflowModel)
                 .filter(
                     WorkflowModel.user_phone == phone,
                     ~WorkflowModel.status.in_(TERMINAL_STATUSES),
-                    WorkflowModel.created_at >= cutoff,
+                    _live_filter(datetime.now(timezone.utc)),
                 )
                 .order_by(WorkflowModel.created_at.desc())
                 .first()
@@ -369,12 +472,12 @@ def wf_expire_stale() -> int:
         with get_db() as db:
             if db is None:
                 return 0
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=WORKFLOW_TTL_HOURS)
+            from sqlalchemy import not_
             stale = (
                 db.query(WorkflowModel)
                 .filter(
                     ~WorkflowModel.status.in_(TERMINAL_STATUSES),
-                    WorkflowModel.created_at < cutoff,
+                    not_(_live_filter(datetime.now(timezone.utc))),
                 )
                 .all()
             )

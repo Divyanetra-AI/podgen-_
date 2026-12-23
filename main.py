@@ -1,12 +1,13 @@
 from fastapi import FastAPI, HTTPException, Header, Depends, Form, BackgroundTasks, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 import google.generativeai as genai
 from dotenv import load_dotenv
-import os, json, secrets, base64
+import os, json, secrets, base64, math
 from datetime import datetime, timedelta, timezone
 
 load_dotenv()
@@ -302,6 +303,38 @@ def verify_session(authorization: Optional[str] = Header(default=None)) -> dict:
         "api_key":         db_settings.get("api_key", ""),
     }
     user_settings_cache[user_id] = session
+    return session
+
+
+def require_approved_client(session: dict = Depends(verify_session)) -> dict:
+    """
+    verify_session + tenant gate for endpoints that spend Gemini/OpenAI budget.
+    The caller must have a business_profiles row that an admin has approved
+    and that isn't deactivated — previously only the scheduler and the
+    frontend's routing enforced this, so any Clerk signup could call the
+    generation APIs directly. Super admins bypass the gate. The primary
+    client passes normally: its profile is backfilled/auto-approved at
+    startup (_backfill_primary_client_business_profile).
+
+    Returns the same session dict as verify_session, so it can be passed to
+    a router factory in verify_session's place.
+    """
+    if not DB_AVAILABLE:
+        # Memory-only mode (no DATABASE_URL — local dev): there are no
+        # business_profiles to check against, so the gate can't apply.
+        print("[NetraSocial] WARNING: no database — approved-client gate skipped.")
+        return session
+    clerk_user_id = session.get("_clerk_user_id", "")
+    if is_super_admin(clerk_user_id):
+        return session
+    from business_profiles_db import db_get_business_profile
+    profile = db_get_business_profile(clerk_user_id)
+    if not profile:
+        raise HTTPException(status_code=403, detail="Complete onboarding before using content generation.")
+    if profile.get("deactivated_at"):
+        raise HTTPException(status_code=403, detail="This account has been deactivated.")
+    if profile.get("approval_status") != "approved":
+        raise HTTPException(status_code=403, detail="Your account is awaiting admin approval.")
     return session
 
 
@@ -614,7 +647,7 @@ async def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify
 
 @app.post("/api/suggest/topics")
 @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-async def suggest_topics(request: Request, req: TopicSuggestRequest, session: dict = Depends(verify_session)):
+def suggest_topics(request: Request, req: TopicSuggestRequest, session: dict = Depends(require_approved_client)):
     """
     Delegates to ai_research_service.suggest_simple_topics() — the single
     shared implementation also used by the WhatsApp pipeline's topic step,
@@ -641,7 +674,7 @@ async def suggest_topics(request: Request, req: TopicSuggestRequest, session: di
 
 @app.post("/api/generate/blog")
 @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-async def generate_blog(request: Request, req: BlogRequest, session: dict = Depends(verify_session)):
+def generate_blog(request: Request, req: BlogRequest, session: dict = Depends(require_approved_client)):
     model = get_model()
 
     prompt = f"""You are an expert SEO content strategist and writer for {req.website_name}.
@@ -738,7 +771,7 @@ Return ONLY raw JSON (no markdown fences, no extra text):
 
 @app.post("/api/generate/podcast")
 @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-async def generate_podcast(request: Request, req: PodcastRequest, session: dict = Depends(verify_session)):
+def generate_podcast(request: Request, req: PodcastRequest, session: dict = Depends(require_approved_client)):
     # TTS bills per second of audio and duration_minutes was otherwise
     # unbounded — 30 matches the longest option the UI itself ever offers
     # (Podcast.tsx's DURATIONS list), so this only ever blocks values no
@@ -787,7 +820,7 @@ class AudioRequest(BaseModel):
 
 @app.post("/api/generate/audio")
 @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-async def generate_audio(request: Request, req: AudioRequest, session: dict = Depends(verify_session)):
+def generate_audio(request: Request, req: AudioRequest, session: dict = Depends(require_approved_client)):
     api_key = SERVER_KEY
     result = _generate_audio_service(req.script_text, api_key, req.voice)
     if not result:
@@ -984,38 +1017,86 @@ def _compute_deferred_publish_time(publish_hour_local, tz_name: str):
     return target_local.astimezone(timezone.utc)
 
 
+# Explicit local-dev escape hatch for the Twilio signature check below. Never
+# set this in production: with it, anyone who finds the webhook URL can forge
+# APPROVE AD (real ad spend) or approve/reject replies for any phone number.
+_ALLOW_UNSIGNED_WEBHOOKS = os.getenv("ALLOW_UNSIGNED_WEBHOOKS", "").strip() == "1"
+
+
+async def _verify_twilio_signature(request: Request, label: str) -> None:
+    """
+    Verify an inbound webhook really came from Twilio. Fails closed: with no
+    TWILIO_AUTH_TOKEN configured the request is rejected (403), unless
+    ALLOW_UNSIGNED_WEBHOOKS=1 is set explicitly for local development.
+    """
+    if not TWILIO_TOKEN:
+        if _ALLOW_UNSIGNED_WEBHOOKS:
+            print(f"[NetraSocial] WARNING: ALLOW_UNSIGNED_WEBHOOKS=1 — {label} webhook signature NOT verified (local dev only).")
+            return
+        print(f"[NetraSocial] ERROR: TWILIO_AUTH_TOKEN not set — rejecting unsigned {label} webhook.")
+        raise HTTPException(status_code=403, detail="Webhook signature verification is not configured.")
+
+    from twilio.request_validator import RequestValidator
+    form = await request.form()
+    params = {k: str(v) for k, v in form.items()}
+    signature = request.headers.get("X-Twilio-Signature", "")
+    # Render (and most PaaS reverse proxies) terminate TLS and forward
+    # over plain HTTP internally — request.url.scheme would read "http"
+    # here and every signature check would fail behind such a proxy, so
+    # trust X-Forwarded-Proto for the URL Twilio actually signed against.
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    signed_url = str(request.url.replace(scheme=proto))
+    if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
+        raise HTTPException(status_code=403, detail="Invalid Twilio signature")
+
+
 @app.post("/api/webhook/whatsapp", response_class=PlainTextResponse)
 async def whatsapp_webhook(
     request: Request,
     From: str = Form(...),
-    Body: str = Form(...),
+    Body: str = Form(""),
+    ButtonPayload: str = Form(""),
+    ListId: str = Form(""),
     background_tasks: BackgroundTasks = BackgroundTasks(),
 ):
     """Twilio calls this when someone messages +918796289594 on WhatsApp."""
     # Verify this really came from Twilio before acting on it — without this,
     # anyone who finds this URL could spoof "APPROVE AD" (spends real ad
-    # budget) or blog approve/reject replies for any phone number. Skipped
-    # (with a warning) only when TWILIO_AUTH_TOKEN isn't set, e.g. local dev
-    # without a configured Twilio account.
-    if TWILIO_TOKEN:
-        from twilio.request_validator import RequestValidator
-        form = await request.form()
-        params = {k: str(v) for k, v in form.items()}
-        signature = request.headers.get("X-Twilio-Signature", "")
-        # Render (and most PaaS reverse proxies) terminate TLS and forward
-        # over plain HTTP internally — request.url.scheme would read "http"
-        # here and every signature check would fail behind such a proxy, so
-        # trust X-Forwarded-Proto for the URL Twilio actually signed against.
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-        signed_url = str(request.url.replace(scheme=proto))
-        if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
-            raise HTTPException(status_code=403, detail="Invalid Twilio signature")
-    else:
-        print("[NetraSocial] WARNING: TWILIO_AUTH_TOKEN not set — webhook signature NOT verified.")
+    # budget) or blog approve/reject replies for any phone number.
+    await _verify_twilio_signature(request, "WhatsApp")
+    # The handler body is all blocking I/O (Twilio REST, DB, Zernio ad
+    # launch) — run it in the threadpool so it can't stall the event loop.
+    return await run_in_threadpool(
+        _handle_whatsapp_webhook, From, Body, background_tasks, ButtonPayload or ListId,
+    )
 
+
+# Button / list-row ids in the WhatsApp content templates, mapped to the typed
+# reply each one stands for — so a tap runs exactly the same code path as the
+# typed command, and typed replies keep working unchanged.
+_INTERACTIVE_REPLIES = {
+    "show_topics":   "YES",
+    "not_this_week": "NOT THIS WEEK",
+    "approve":       "APPROVE",
+    "reject":        "REJECT",
+    "approve_ad":    "APPROVE AD",
+    "reject_ad":     "REJECT AD",
+    "set_budget":    "SET BUDGET",
+    **{f"topic_{i}": str(i) for i in range(1, 6)},
+}
+
+# Replies to the opening message that mean "not now": the run ends instead of
+# sending topics. Anything else (including "yes") sends the topic list.
+_DECLINE_REPLIES = {"NO", "N", "NOPE", "NOT NOW", "NOT THIS WEEK", "SKIP", "SKIP THIS WEEK", "STOP"}
+
+
+def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundTasks, payload: str = ""):
     sender       = _normalize_wa(From)               # whatsapp:+NNNN  (for sending)
     sender_plain = From.replace("whatsapp:", "").strip()  # +NNNN  (for DB lookup)
-    text  = Body.strip()
+    text  = (Body or "").strip()
+    mapped = _INTERACTIVE_REPLIES.get((payload or "").strip().lower())
+    if mapped:
+        text = mapped
     upper = text.upper()
 
     _TWIML_OK = PlainTextResponse('<?xml version="1.0"?><Response></Response>', media_type="application/xml")
@@ -1054,8 +1135,18 @@ async def whatsapp_webhook(
             _wa_send_free_form(sender_plain, "❌ Ad campaign skipped.")
 
         elif upper.startswith("SET BUDGET"):
+            if not text[len("SET BUDGET"):].strip():
+                # The "Change budget" button (or a bare SET BUDGET) carries no
+                # amount yet — ask for it instead of reporting a parse error.
+                _wa_send_free_form(sender_plain, "Reply with the new daily budget, like: SET BUDGET 500")
+                return _TWIML_OK
             try:
                 amount = float(text[len("SET BUDGET"):].strip().replace(",", "").replace("₹", ""))
+                # float() also accepts "-500", "nan" and "inf" — reject
+                # anything that isn't a finite positive amount.
+                if not math.isfinite(amount) or amount <= 0:
+                    _wa_send_free_form(sender_plain, "Budget must be a positive amount — reply like: SET BUDGET 500")
+                    return _TWIML_OK
                 profile = db_get_business_profile(campaign["clerk_user_id"]) or {}
                 max_budget = profile.get("max_ad_budget_daily", 0) or 0
                 amount = min(amount, max_budget) if max_budget else amount
@@ -1103,10 +1194,13 @@ async def whatsapp_webhook(
     # ── Pipeline state-machine routing (new) ──────────────────────────────────
     # Check the workflows table first. If this sender has an active pipeline
     # workflow, handle it and return early without touching the approvals dict.
-    from whatsapp_workflow_db import wf_find_active_by_phone, wf_update
+    from whatsapp_workflow_db import wf_claim_status, wf_find_active_by_phone, wf_update
     from whatsapp_workflow_routes import (
         _wa_send_free_form,
         _wa_send_template,
+        _CONTENT_TOPIC_PICKER,
+        _topic_index_from_reply,
+        _topic_picker_variables,
         generate_and_send_blog,
         notify_publish_results,
         _TMPL_TOPICS_LIST,
@@ -1131,9 +1225,26 @@ async def whatsapp_webhook(
             # (unconditionally marking 'waiting_selection'), which is exactly
             # how a client could see the consent ping succeed and then
             # receive nothing — the failure was silently swallowed.
+            if upper in _DECLINE_REPLIES:
+                # "Not this week" / "no": end this run instead of sending the
+                # topics anyway. The next scheduled run is unaffected.
+                wf_update(wf_id, status="rejected")
+                _wa_send_free_form(
+                    sender_plain,
+                    "No problem, we'll skip this one. Your next scheduled update will arrive as usual.",
+                )
+                return _TWIML_OK
             topics = wf["topics"]
             sid = None
-            if topics:
+            # Tap-to-choose list first (the reply just opened the 24h window,
+            # so in-session content needs no Meta approval); the numbered text
+            # and the approved topics-list template stay as fallbacks.
+            if topics and _CONTENT_TOPIC_PICKER:
+                sid = _wa_send_template(
+                    sender_plain, _CONTENT_TOPIC_PICKER,
+                    _topic_picker_variables(wf.get("website_name", ""), topics),
+                )
+            if topics and not sid:
                 lines = [f"{i + 1}. {t['title']}" for i, t in enumerate(topics)]
                 sid = _wa_send_free_form(
                     sender_plain,
@@ -1150,13 +1261,26 @@ async def whatsapp_webhook(
                 wf_update(wf_id, status="error", error_detail="Failed to send topic list after consent reply")
             return _TWIML_OK
 
+        if status == "waiting_selection" and upper not in ("1", "2", "3", "4", "5"):
+            # A list-row tap that arrived without its row id: match the row's
+            # visible text back to the topic it shows.
+            idx = _topic_index_from_reply(text, wf["topics"] or [])
+            if idx is not None:
+                upper = str(idx + 1)
+
         if status == "waiting_selection" and upper in ("1", "2", "3", "4", "5"):
             # User selected a topic number.
             idx    = int(upper) - 1
             topics = wf["topics"]
             if 0 <= idx < len(topics):
                 selected = topics[idx]["title"]
-                wf_update(wf_id, selected_index=idx, selected_topic=selected)
+                # Atomic waiting_selection → generating claim: two quick
+                # replies (or a Twilio retry) must not both start a run.
+                if not wf_claim_status(
+                    wf_id, "waiting_selection", "generating",
+                    selected_index=idx, selected_topic=selected,
+                ):
+                    return _TWIML_OK
                 _wa_send_free_form(
                     sender_plain,
                     f"✦ Great choice! Generating your blog post on:\n\n"
@@ -1168,7 +1292,10 @@ async def whatsapp_webhook(
         if status == "waiting_approval":
             # User sent APPROVE or REJECT for the pipeline-generated blog.
             if upper.startswith("APPROVE"):
-                wf_update(wf_id, status="approved")
+                # Atomic claim: a double tap on the Approve button (or a
+                # Twilio retry) must not publish twice.
+                if not wf_claim_status(wf_id, "waiting_approval", "approved"):
+                    return _TWIML_OK
 
                 # Publish immediately (legacy/default behavior) unless this
                 # client has explicitly set a separate publish_hour_local —
@@ -1199,7 +1326,8 @@ async def whatsapp_webhook(
                     )
             elif upper.startswith("REJECT"):
                 reason = text[6:].strip()
-                wf_update(wf_id, status="rejected")
+                if not wf_claim_status(wf_id, "waiting_approval", "rejected"):
+                    return _TWIML_OK
                 _wa_send_free_form(
                     sender_plain,
                     f"❌ Blog declined. Reason noted: {reason or '(none)'}",
@@ -1259,21 +1387,14 @@ async def whatsapp_webhook(
 @app.post("/api/webhook/sms", response_class=PlainTextResponse)
 async def sms_webhook(request: Request, From: str = Form(...), Body: str = Form(...)):
     """Twilio calls this when the recipient replies to the SMS."""
-    # Same signature check as the WhatsApp webhook above (main.py:879-893) —
-    # this one was missing entirely, letting anyone forge an APPROVE/REJECT
-    # for any pending approval with a single unauthenticated POST.
-    if TWILIO_TOKEN:
-        from twilio.request_validator import RequestValidator
-        form = await request.form()
-        params = {k: str(v) for k, v in form.items()}
-        signature = request.headers.get("X-Twilio-Signature", "")
-        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-        signed_url = str(request.url.replace(scheme=proto))
-        if not RequestValidator(TWILIO_TOKEN).validate(signed_url, params, signature):
-            raise HTTPException(status_code=403, detail="Invalid Twilio signature")
-    else:
-        print("[NetraSocial] WARNING: TWILIO_AUTH_TOKEN not set — SMS webhook signature NOT verified.")
+    # Same signature check as the WhatsApp webhook above — this one was
+    # missing entirely, letting anyone forge an APPROVE/REJECT for any
+    # pending approval with a single unauthenticated POST.
+    await _verify_twilio_signature(request, "SMS")
+    return await run_in_threadpool(_handle_sms_webhook, From, Body)
 
+
+def _handle_sms_webhook(From: str, Body: str):
     sender = From.strip()
     text = Body.strip().upper()
 
@@ -1410,15 +1531,18 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ── Topic Research Router (isolated new feature) ─────────────────────────────
 from topic_routes import create_router as _create_topic_router
-app.include_router(_create_topic_router(verify_session))
+# Billable routers (each has only Gemini/OpenAI generation endpoints) get
+# require_approved_client — same session dict as verify_session, plus the
+# approved / not-deactivated tenant gate.
+app.include_router(_create_topic_router(require_approved_client))
 
 # ── AI Content Generation Router (Phase 5) ────────────────────────────────────
 from content_routes import create_router as _create_content_router
-app.include_router(_create_content_router(verify_session))
+app.include_router(_create_content_router(require_approved_client))
 
 # ── Social Post Generation Router (Phase 6) ───────────────────────────────────
 from social_routes import create_router as _create_social_router
-app.include_router(_create_social_router(verify_session))
+app.include_router(_create_social_router(require_approved_client))
 
 # ── Internal CMS Dashboard Router ────────────────────────────────────────────
 from internal_cms_routes import create_router as _create_internal_cms_router
@@ -1426,7 +1550,7 @@ app.include_router(_create_internal_cms_router(verify_session))
 
 # ── Social Image Generation Router ───────────────────────────────────────────
 from social_image_routes import create_router as _create_social_image_router
-app.include_router(_create_social_image_router(verify_session))
+app.include_router(_create_social_image_router(require_approved_client))
 
 # ── LinkedIn OAuth + Publishing Router ───────────────────────────────────────
 from linkedin_routes import create_router as _create_linkedin_router

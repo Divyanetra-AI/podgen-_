@@ -43,7 +43,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.post("/api/generate-content")
     @_public_content_limiter.limit(GEN_RATE_LIMIT, key_func=_authenticated_rate_key)
-    async def generate_content_endpoint(
+    def generate_content_endpoint(
         request: Request,
         req: ContentRequest,
         session: dict = Depends(verify_session),

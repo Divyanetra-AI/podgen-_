@@ -30,6 +30,7 @@ from pydantic import BaseModel
 from admin_utils import is_super_admin
 from business_profiles_db import (
     PLAN_CADENCE,
+    db_claim_demo_run,
     db_get_business_profile,
     db_list_all_business_profiles,
     db_upsert_business_profile,
@@ -271,6 +272,10 @@ def create_router(verify_session: Callable) -> APIRouter:
             raise HTTPException(status_code=404, detail="No such client.")
         if not profile.get("whatsapp_phone"):
             raise HTTPException(status_code=400, detail="Client has no WhatsApp number on file.")
+        # A demo is capped at demo_runs_remaining, same as the scheduler —
+        # consume one atomically before dispatching, or refuse.
+        if profile.get("plan") == "demo" and db_claim_demo_run(clerk_user_id) is None:
+            raise HTTPException(status_code=403, detail="Demo client has 0 runs remaining.")
 
         from scheduler_service import _trigger_pipeline_for_profile
         background_tasks.add_task(_trigger_pipeline_for_profile, profile)

@@ -31,8 +31,13 @@ from business_profiles_db import db_find_due_profiles, db_get_business_profile, 
 from gbp_reviews_db import db_create_gbp_review, db_review_exists
 from review_response_service import generate_review_reply
 from web_utils import _clean_brand_name, _scrape_url
-from whatsapp_workflow_db import wf_create, wf_find_active_by_phone, wf_find_due_for_publish, wf_update
-from whatsapp_workflow_routes import _wa_send_free_form, notify_publish_results, research_and_send_topics
+from whatsapp_workflow_db import (
+    wf_claim_draft_reminders, wf_create, wf_find_active_by_phone, wf_find_due_for_publish, wf_update,
+)
+from whatsapp_workflow_routes import (
+    _TMPL_DRAFT_REMINDER, _wa_send_free_form, notify_publish_results, research_and_send_topics,
+    send_draft_reminder,
+)
 from zernio_db import db_get_zernio_profile, db_list_googlebusiness_connected_profiles
 from zernio_service import list_ads, list_reviews
 
@@ -94,6 +99,11 @@ def _nudge_stuck_workflow(phone: str, existing: dict) -> None:
     WhatsApp session) and returns None rather than raising, same as every
     other proactive send in this codebase (send_performance_digest).
     """
+    if existing["status"] == "waiting_approval" and _TMPL_DRAFT_REMINDER:
+        # send_draft_reminders() already reminds the client with the approved
+        # template, which (unlike this free-form nudge) still arrives after the
+        # 24h window, so don't send them two reminders.
+        return
     reason = _STUCK_STATUS_NUDGE.get(
         existing["status"], "your last pipeline run is still waiting on a reply from you",
     )
@@ -367,6 +377,27 @@ def check_new_reviews() -> None:
             logger.exception("check_new_reviews failed for %s", clerk_user_id[:14])
 
 
+def send_draft_reminders() -> None:
+    """
+    Poll job (every 15 min): remind clients about a draft still waiting on
+    APPROVE / REJECT, once, DRAFT_REMINDER_AFTER_HOURS after the run started,
+    using the Meta-approved draft-reminder template (its Approve / Reject
+    buttons work after the 24h window). No-op until
+    TWILIO_TEMPLATE_DRAFT_REMINDER_SID is set.
+    """
+    if not _TMPL_DRAFT_REMINDER:
+        return
+    for wf in wf_claim_draft_reminders():
+        try:
+            sid = send_draft_reminder(wf["user_phone"], wf)
+            if sid:
+                logger.info("Draft reminder sent — WF %s", wf["id"])
+            else:
+                logger.warning("Draft reminder send failed — WF %s", wf["id"])
+        except Exception:
+            logger.exception("send_draft_reminders failed for WF %s", wf.get("id", "?"))
+
+
 def start_scheduler() -> None:
     """Call once from main.py's startup_event()."""
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -380,6 +411,7 @@ def start_scheduler() -> None:
     # 8:20, then still have to wait out the remaining schedule).
     scheduler.add_job(run_due_pipelines, "interval", minutes=15, id="pipeline_scheduler", max_instances=1, next_run_time=now)
     scheduler.add_job(run_due_publishes, "interval", minutes=15, id="publish_scheduler", max_instances=1, next_run_time=now)
+    scheduler.add_job(send_draft_reminders, "interval", minutes=15, id="draft_reminders", max_instances=1, next_run_time=now)
     scheduler.add_job(refresh_ad_metrics, "interval", hours=6, id="ad_metrics_refresh", max_instances=1, next_run_time=now)
     scheduler.add_job(send_ad_performance_digests, "interval", hours=24, id="ad_performance_digest", max_instances=1, next_run_time=now)
     scheduler.add_job(check_new_reviews, "interval", hours=1, id="gbp_review_scheduler", max_instances=1, next_run_time=now)
