@@ -62,6 +62,7 @@ from ai_content_service import run_content_generation
 from ai_research_service import generate_domain_insight, suggest_simple_topics
 from database import DB_AVAILABLE
 from entity_image_service import extract_topic_entities, fetch_reference_images
+from evidence_service import verify_topic_evidence
 from media_storage import upload_audio, upload_image as media_upload_image
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
@@ -106,6 +107,16 @@ _GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 _GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 _OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.6-sol")
+
+
+def _topic_engine_v2() -> bool:
+    """
+    Topic Engine v2 switch (TOPIC_ENGINE_V2, off by default). Read on every
+    call rather than once at import, so turning it off in Render's env takes
+    effect on the next run, with no redeploy. Off = the exact previous
+    behaviour: same prompts, same citation lookup, no evidence check.
+    """
+    return os.getenv("TOPIC_ENGINE_V2", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY consent ping — sent unconditionally, every run, see research_and_send_topics()
@@ -552,6 +563,7 @@ def research_and_send_topics(
             niche_profile    = niche_profile,
             audience_profile = audience_profile,
             custom_topics    = custom_topics,
+            engine_v2        = _topic_engine_v2(),
             label            = "suggest_simple_topics",
         )
         if not topics:
@@ -712,6 +724,18 @@ def generate_and_send_blog(
     try:
         wf_update(workflow_id, status="generating")
 
+        # Topic Engine v2, second (deep) check: fetch the picked topic's real
+        # source pages and keep only facts quoted word for word from them.
+        # The writer then cites only those pages and may state only those
+        # figures. verify_topic_evidence never raises — an empty pack just
+        # means the article states no specific figures.
+        evidence_pack = None
+        if _topic_engine_v2():
+            evidence_pack = verify_topic_evidence(
+                topic_card or {"title": topic}, website, eff_key, eff_model,
+            )
+            wf_update(workflow_id, topic_evidence=evidence_pack)
+
         # Retried for the same reason as topic generation: the client has
         # already picked a topic by this point, so losing the run to one
         # transient API error is the most annoying possible failure.
@@ -726,6 +750,7 @@ def generate_and_send_blog(
             gemini_model   = eff_model,
             content_angle  = content_angle,
             internal_links = internal_links,
+            evidence_pack  = evidence_pack,
             label          = "run_content_generation",
         )
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Optional
 
 import google.generativeai as genai
@@ -117,8 +118,14 @@ def suggest_simple_topics(
     niche_profile: Optional[dict] = None,
     audience_profile: Optional[dict] = None,
     custom_topics: Optional[list] = None,
+    engine_v2: bool = False,
 ) -> list:
     """
+    engine_v2 (Topic Engine v2, Phase 1 — off unless the caller passes True):
+    keeps each news story's real article link (`sources`), stops forcing a
+    statistic into every topic and title, and rewrites any title whose figure
+    is not in the research. False keeps every prompt exactly as before.
+
     The single shared topic-suggestion prompt — originally only in main.py's
     /api/suggest/topics (the Blog tab), now the one implementation both the
     Blog tab and the WhatsApp pipeline call, so they always produce the same
@@ -312,6 +319,19 @@ def suggest_simple_topics(
     # categories. Explicitly naming categories and asking for breadth across
     # them, over a much larger pool, gives Step 2 actual variety to select
     # from instead of forcing diversity out of a too-small, already-skewed set.
+    if engine_v2:
+        story_fields_line = (
+            "For each story, give: the real headline, the exact date, the source publication, "
+            "the full URL of the article you found it in (copied exactly — leave it out rather "
+            "than guess), any key figure exactly as the article reports it, and which category "
+            "above it falls into."
+        )
+    else:
+        story_fields_line = (
+            "For each story, give: the real headline, the exact date, the source publication, "
+            "and which category above it falls into."
+        )
+
     research_prompt = f"""You are researching real, current news for {website_name}, a business in this space.
 {context_block}{niche_block}{audience_block}{custom_topics_block}
 Search broadly and thoroughly for real, specific news from the last 7-14 days relevant to {website_name}'s industry.
@@ -328,7 +348,7 @@ Actively cover a genuine MIX of these categories — do not let any single one d
 
 Find as many distinct real stories as you can, up to 100 — but only ones you can actually verify from search. Do NOT invent or pad the list to hit a number; if you can only verify 30, return 30.{avoid_block}
 
-For each story, give: the real headline, the exact date, the source publication, and which category above it falls into. Write as a plain numbered list — no JSON, no markdown formatting."""
+{story_fields_line} Write as a plain numbered list — no JSON, no markdown formatting."""
 
     research = client.models.generate_content(
         model=gemini_model,
@@ -430,6 +450,40 @@ For each story, give: the real headline, the exact date, the source publication,
                 f"list below over these wherever the research pool allows it: {', '.join(overused)}."
             )
 
+    # Original selection rules (engine_v2=False) — kept byte-for-byte.
+    formats_block_v1 = f"""Non-news formats — pick {other_count} DIFFERENT ones from this list. EVERY one of them, not just the news topics, MUST cite a specific real proof point in `based_on` — a real statistic, a named benchmark/study, a concrete named example (a real company, tool, or incident), or a specific quoted figure. A concept description with no real number or named example attached ("the emerging need for X") is NOT acceptable — that reads as philosophy, not fact, which is exactly what this batch must avoid:
+  - EXPLAINER: "What is X, and why does it matter" — ground it in a specific real example or stat of X in use/failing, not just a definition. Evergreen topic, non-evergreen proof.
+  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular/searched-for in this space right now — cite real adoption evidence (a named company using it, a real benchmark result), not just "this is popular."
+  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, with a real number or outcome differentiating them (a benchmark, a cost difference, a documented failure of one) — not a wishy-washy "it depends."
+  - HOW-TO: a practical, actionable guide — anchor it to a real, specific problem (cite a real incident, stat, or named case this solves), not abstract advice.
+  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception — must cite a specific real case, benchmark, or documented failure that proves the myth wrong, not just an assertion that it's wrong.
+  - PREDICTION: a genuine, specific forward-looking view — must be grounded in a real, current data point or trend line that justifies it ("X is already happening at this rate, which leads to Y"), not just an opinion about the future."""
+    title_rule_v1 = f"""For every topic, name something real and specific — never vague or generic. Where possible, put the concrete number or named example directly IN THE TITLE, not just in the description — a title that states a real fact ("73% of X still can't Y") reads as important and urgent; a title that only describes a topic ("What is X and why it matters") reads as a generic explainer, even when the underlying research is solid. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon."""
+
+    # Topic Engine v2: the old rules REQUIRED a statistic in every topic and
+    # asked for the number in the title, with a made-up example ("73% of X
+    # still can't Y") that the model copied into real titles. With no search
+    # in this step, any figure not already in the research text could only be
+    # invented. Now: a concrete named example is still required, but a figure
+    # is allowed only if it appears in the research pool above.
+    formats_block_v2 = f"""Non-news formats — pick {other_count} DIFFERENT ones from this list. EVERY one of them must be anchored in `based_on` to something concrete and real — a named company, tool, study, incident or practice — not a vague concept ("the emerging need for X"). A figure may appear in `based_on` ONLY if that exact figure is in the research pool above; never supply statistics from memory:
+  - EXPLAINER: "What is X, and why does it matter" — grounded in a specific real example of X in use or failing, not just a definition.
+  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular in this space right now — name who is using it.
+  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, with a clear, concrete difference that helps the reader decide.
+  - HOW-TO: a practical, actionable guide anchored to a real, specific problem this audience has.
+  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception, backed by a named real case or documented failure.
+  - PREDICTION: a specific forward-looking view grounded in a real, current development named in the research pool."""
+    title_rule_v2 = f"""For every topic, name something real and specific — never vague or generic. Titles must NOT contain a statistic, percentage or money figure unless that exact figure appears in the research pool above; otherwise make the title specific through the named company, product, regulation or problem instead. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon."""
+    if engine_v2:
+        formats_block, title_rule = formats_block_v2, title_rule_v2
+        source_url_field = (
+            ',\n      "source_url": "For a news topic: the article URL listed for that story in the pool '
+            'above, copied exactly. Empty string if the pool gives none — never write a URL that is not in the pool."'
+        )
+    else:
+        formats_block, title_rule = formats_block_v1, title_rule_v1
+        source_url_field = ""
+
     structure_prompt = f"""Here is a broad pool of real, verified news research for {website_name}'s industry:
 {research_text}
 {niche_pillars_line}{audience_questions_line}{custom_topics_line}{recent_types_line}{avoid_block}
@@ -438,15 +492,9 @@ Build a genuinely DIVERSE batch of {count} blog topics: exactly {news_count} NEW
 
 NEWS-REACTIVE ({news_count} of them): pick from the research pool above, anchored to one specific, real, named story, framed as what it means for the reader. No more than 1 may be a funding/acquisition story. If picking multiple, they must be genuinely different categories (e.g. one product launch, one regulatory move) — not two of the same shape. Skip any story listed above as already covered — if the pool's only strong stories are ones already covered, pick the non-news formats instead rather than rewording an old story into a "new" headline.
 
-Non-news formats — pick {other_count} DIFFERENT ones from this list. EVERY one of them, not just the news topics, MUST cite a specific real proof point in `based_on` — a real statistic, a named benchmark/study, a concrete named example (a real company, tool, or incident), or a specific quoted figure. A concept description with no real number or named example attached ("the emerging need for X") is NOT acceptable — that reads as philosophy, not fact, which is exactly what this batch must avoid:
-  - EXPLAINER: "What is X, and why does it matter" — ground it in a specific real example or stat of X in use/failing, not just a definition. Evergreen topic, non-evergreen proof.
-  - POPULAR DEEP DIVE: a specific technique, framework, or practice genuinely popular/searched-for in this space right now — cite real adoption evidence (a named company using it, a real benchmark result), not just "this is popular."
-  - COMPARISON: "X vs Y" — two real, named approaches/tools/strategies, with a real number or outcome differentiating them (a benchmark, a cost difference, a documented failure of one) — not a wishy-washy "it depends."
-  - HOW-TO: a practical, actionable guide — anchor it to a real, specific problem (cite a real incident, stat, or named case this solves), not abstract advice.
-  - MYTH-BUST / MISTAKE: takes a clear stance correcting a common misconception — must cite a specific real case, benchmark, or documented failure that proves the myth wrong, not just an assertion that it's wrong.
-  - PREDICTION: a genuine, specific forward-looking view — must be grounded in a real, current data point or trend line that justifies it ("X is already happening at this rate, which leads to Y"), not just an opinion about the future.
+{formats_block}
 
-For every topic, name something real and specific — never vague or generic. Where possible, put the concrete number or named example directly IN THE TITLE, not just in the description — a title that states a real fact ("73% of X still can't Y") reads as important and urgent; a title that only describes a topic ("What is X and why it matters") reads as a generic explainer, even when the underlying research is solid. VARY your phrasing across all {count} titles so the batch doesn't read as templated. Write every title in plain, everyday language — not {website_name}'s own internal product names or jargon.
+{title_rule}
 
 Return ONLY raw JSON (no markdown fences, no extra text):
 {{
@@ -458,7 +506,7 @@ Return ONLY raw JSON (no markdown fences, no extra text):
       "topic_type": "news | explainer | popular_topic | comparison | how_to | mythbust | prediction",
       "based_on": "For news: the real headline/story from the pool above. For others: the concept, comparison, technique, misconception, or trend this covers.",
       "event_date": "YYYY-MM-DD if this is a news topic, else empty string",
-      "source": "Publication named in the pool above if this is a news topic, else empty string"
+      "source": "Publication named in the pool above if this is a news topic, else empty string"{source_url_field}
     }}
   ]
 }}
@@ -468,6 +516,8 @@ Return exactly {count} topic objects: {news_count} news-reactive (each based on 
     response = client.models.generate_content(model=gemini_model, contents=structure_prompt)
     result = _safe_parse(response.text, {"topics": []})
     topics = result.get("topics", []) if isinstance(result, dict) else []
+    if engine_v2:
+        topics = _v2_ground_topics(topics, research_text, gm, client, gemini_model, website_name)
 
     # Thread the angle into content_angle — generate_and_send_blog() already
     # reads topic_card["content_angle"] and passes it to the writer (see
@@ -518,6 +568,88 @@ Return exactly {count} topic objects: {news_count} news-reactive (each based on 
         f"[Topics] suggest_simple_topics — {len(topics)} topics generated for "
         f"{website_name!r} (grounding chunks: {chunk_count})"
     )
+    return topics
+
+
+_URL_RE = re.compile(r"https?://[^\s<>\"'\]\)]+")
+
+
+def _v2_ground_topics(topics: list, research_text: str, grounding_metadata, client,
+                      gemini_model: str, website_name: str) -> list:
+    """
+    Topic Engine v2 clean-up after the selection step (which has no search):
+
+    - `source_url` is kept as `sources` ONLY if that exact URL appears in the
+      grounded research text or the grounding metadata, so the selection step
+      cannot invent a link. The deep check (evidence_service) fetches these
+      later; nothing here is treated as verified yet.
+    - Any title stating a figure that is not in the research text gets one
+      rewrite (a single tool-free call for all such titles together). If that
+      fails, the title is kept and logged — never silently dropped, since the
+      client needs a full list.
+    """
+    from evidence_service import resolve_urls, unsupported_numbers
+
+    pool_urls = {u.rstrip(".,;:") for u in _URL_RE.findall(research_text or "")}
+    for chunk in (getattr(grounding_metadata, "grounding_chunks", None) or []) if grounding_metadata else []:
+        web = getattr(chunk, "web", None)
+        if web and getattr(web, "uri", None):
+            pool_urls.add(web.uri)
+
+    for t in topics:
+        if not isinstance(t, dict):
+            continue
+        url = (t.pop("source_url", "") or "").strip().rstrip(".,;:")
+        if url and url in pool_urls:
+            t["sources"] = [{"url": url, "title": t.get("source", "") or ""}]
+        else:
+            if url:
+                logger.info("topic source URL not in research pool, dropped: %s", url[:120])
+            t["sources"] = []
+
+    # Google's grounding links are temporary redirects; store the real
+    # article address instead so the link still works when the deep check
+    # (or anyone reading the stored topics) opens it later.
+    resolved = resolve_urls([s["url"] for t in topics if isinstance(t, dict) for s in t.get("sources", [])])
+    for t in topics:
+        if isinstance(t, dict):
+            for s in t.get("sources", []):
+                s["url"] = resolved.get(s["url"], s["url"])
+
+    bad = [
+        (i, t["title"]) for i, t in enumerate(topics)
+        if isinstance(t, dict) and t.get("title") and unsupported_numbers(t["title"], research_text)
+    ]
+    if bad:
+        listing = "\n".join(f'{i}: {title}' for i, title in bad)
+        prompt = f"""These blog titles for {website_name} state figures that could not be checked
+against the research. Rewrite each one WITHOUT any number, percentage or money
+amount — keep the same subject and make it specific through the named company,
+product, regulation or problem instead. Under 70 characters each.
+
+{listing}
+
+Return ONLY JSON: {{"titles": {{"<number>": "<new title>"}}}}"""
+        try:
+            from google.genai import types as gt
+            resp = client.models.generate_content(
+                model=gemini_model, contents=prompt,
+                config=gt.GenerateContentConfig(response_mime_type="application/json"),
+            )
+            new_titles = (_safe_parse(resp.text, {"titles": {}}) or {}).get("titles", {}) or {}
+        except Exception as exc:
+            logger.warning("title figure rewrite failed: %s", exc)
+            new_titles = {}
+        for i, old in bad:
+            new = (new_titles.get(str(i)) or "").strip()
+            if new and not unsupported_numbers(new, research_text):
+                topics[i]["title"] = new[:90]
+            else:
+                logger.warning("title still states an unchecked figure, kept as is: %r", old)
+        print(f"[Topics] v2 — rewrote {len(bad)} title(s) with unchecked figures")
+
+    linked = sum(1 for t in topics if isinstance(t, dict) and t.get("sources"))
+    print(f"[Topics] v2 — {linked}/{len(topics)} topics kept a source link from the research")
     return topics
 
 

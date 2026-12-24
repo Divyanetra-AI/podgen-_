@@ -63,9 +63,15 @@ def generate_article(
     content_angle: str = "",
     internal_links: List[dict] | None = None,
     external_sources: List[dict] | None = None,
+    evidence: List[dict] | None = None,
 ) -> dict:
     """
     Call the model to produce a fully-structured SEO article.
+
+    evidence: checked facts from evidence_service.verify_topic_evidence()
+    ([{"claim", "url"}, ...]). None = the original behaviour, unchanged.
+    A list (even an empty one) switches on Topic Engine v2's rule: the only
+    specific figures the article may state are the ones in this list.
     Returns a dict with keys:
       seo_title, meta_description, primary_keyword, keywords,
       reading_time, word_count, table_of_contents,
@@ -122,6 +128,43 @@ relates to it, and NEVER write a URL that isn't in this list — an invented
 citation is worse than no citation:
 {ext_candidates}"""
 
+    # Topic Engine v2: two prompt lines used to contradict each other — one
+    # said never state an unsupported figure, the other said "include
+    # statistics throughout", and the model resolved that by inventing them.
+    # With an evidence list the figure rule is explicit and checkable.
+    if evidence is not None:
+        fact_lines = "\n".join(
+            f"  - {f['claim']} (source: {f['url']})"
+            for f in evidence if f.get("claim") and f.get("url")
+        )
+        if fact_lines:
+            evidence_line = f"""
+
+Verified facts — checked word for word against the source pages. These are
+the ONLY specific numbers, percentages, money amounts or statistics you may
+state. Cite the source as a Markdown link where you use one:
+{fact_lines}"""
+        else:
+            evidence_line = """
+
+No verified figures are available for this topic. Do NOT state any specific
+statistic, percentage, money amount or survey result — write qualitatively."""
+        expertise_rule = """- Write from genuine, specific expertise: concrete examples and precise
+  claims beat generic statements. Any specific number, percentage, money
+  amount or statistic MUST come from the verified facts above — if it isn't
+  there, don't state it; never invent a study, survey or figure."""
+        body_rule = (
+            "Include concrete examples and real use cases throughout; any statistic must come from\n"
+            "the verified facts above."
+        )
+    else:
+        evidence_line = ""
+        expertise_rule = """- Write from genuine, specific expertise: concrete examples, real numbers,
+  and precise claims beat generic statements. Never state a specific
+  statistic, date, or fact you cannot support — vague ("many businesses...")
+  is safer than a confident-sounding invented specific."""
+        body_rule = "Include specific examples, statistics, and real use cases throughout."
+
     # article_content is deliberately requested OUTSIDE the JSON object, as
     # raw Markdown after a plain-text delimiter — not as a JSON string value.
     # Long free-text with embedded quotes/apostrophes is exactly what breaks
@@ -135,7 +178,7 @@ Topic: {topic}
 Target keywords: {kw_str}
 Tone: {tone}
 Target length: ~{target_words} words
-Brand: {website_name}{angle_line}{links_line}{external_links_line}
+Brand: {website_name}{angle_line}{links_line}{external_links_line}{evidence_line}
 
 SEO and trust requirements — these affect how search engines and AI answer
 engines (Google AI Overviews, ChatGPT, Perplexity) rank and cite this piece,
@@ -143,10 +186,7 @@ not just how it reads:
 - Weave 2-3 of the target keywords above naturally into H2 section headings
   themselves, not just the body text under them — do not force it into every
   heading, only where it reads naturally.
-- Write from genuine, specific expertise: concrete examples, real numbers,
-  and precise claims beat generic statements. Never state a specific
-  statistic, date, or fact you cannot support — vague ("many businesses...")
-  is safer than a confident-sounding invented specific.
+{expertise_rule}
 - Keep it broadly readable: vary sentence length, avoid stacking more than
   one jargon term per sentence, and keep paragraphs to 2-4 sentences so the
   piece stays scannable, not a wall of text.
@@ -198,7 +238,7 @@ Markdown text (NOT inside the JSON, NOT quoted, NOT escaped):
 
 CRITICAL: the article must be complete, well-structured Markdown targeting {target_words} words.
 Use ## for H2 sections, ### for H3 sub-sections, **bold** for key terms, and - for bullet lists.
-Include specific examples, statistics, and real use cases throughout. Quotes, apostrophes, and
+{body_rule} Quotes, apostrophes, and
 special characters in the article are fine to use naturally — this part is plain text, not JSON."""
 
     try:
@@ -240,3 +280,38 @@ special characters in the article are fine to use naturally — this part is pla
 
     result["article_content"] = article_content
     return result
+
+
+def rewrite_unsupported_figures(model, article: str, figures: List[str]) -> str:
+    """
+    Topic Engine v2 draft check: ask the model to reword ONLY the sentences
+    that state `figures` (numbers not found in the verified facts) so they no
+    longer state them, leaving the rest of the article as it was. Returns the
+    original article unchanged if the call fails or comes back implausibly
+    short, so this can never lose a draft.
+    """
+    if not figures or not article:
+        return article
+    prompt = f"""Below is a Markdown article. These figures appear in it but are NOT supported
+by any verified source: {", ".join(figures)}
+
+Rewrite ONLY the sentences, headings or list items that state one of these
+figures so they no longer state it — use accurate qualitative wording instead
+(e.g. "a large share", "several", "many teams"). Do not add any new numbers.
+Keep every other sentence, heading, link and the Markdown structure exactly
+as it is. Return ONLY the full rewritten Markdown article, nothing else.
+
+{article}"""
+    try:
+        new = (model.generate_content(
+            prompt, generation_config={"response_mime_type": "text/plain"},
+        ).text or "").strip()
+    except Exception as exc:
+        logger.warning("rewrite_unsupported_figures failed: %s", exc)
+        return article
+    new = _strip_fences(new) if new.startswith("```") else new
+    if len(new) < 0.6 * len(article):
+        logger.warning("rewrite_unsupported_figures: rewrite too short (%d vs %d chars), kept original",
+                       len(new), len(article))
+        return article
+    return new

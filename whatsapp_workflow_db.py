@@ -131,6 +131,10 @@ if DB_AVAILABLE:
         # When the approved draft-reminder template was sent for this
         # workflow (scheduler_service.send_draft_reminders) — at most once.
         draft_reminder_sent_at     = Column(DateTime(timezone=True), nullable=True)
+        # Topic Engine v2: the checked evidence pack for the picked topic
+        # (evidence_service.verify_topic_evidence) — {facts, sources,
+        # checked_at, note}. Empty when TOPIC_ENGINE_V2 is off.
+        topic_evidence             = Column(JSONB, default=dict)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -185,6 +189,7 @@ def _wf_to_dict(rec) -> dict:
         "error_detail":   rec.error_detail or "",
         "status_history": rec.status_history or [],
         "draft_reminder_sent_at": rec.draft_reminder_sent_at.isoformat() if rec.draft_reminder_sent_at else "",
+        "topic_evidence": rec.topic_evidence or {},
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
