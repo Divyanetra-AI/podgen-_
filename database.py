@@ -407,6 +407,10 @@ def _run_migrations() -> None:
             "add workflows.error_detail",
             "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS error_detail TEXT DEFAULT ''",
         ),
+        (
+            "add workflows.topic_evidence",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS topic_evidence JSONB DEFAULT '{}'::jsonb",
+        ),
         # generated_topics drifted to an older, incompatible shape (per-topic
         # rows: topic_title/category/trend_score) while the ORM model moved to
         # per-research-run rows with JSONB. create_all() never reconciles an
