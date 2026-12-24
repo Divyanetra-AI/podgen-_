@@ -11,6 +11,7 @@ import type {
   CmsCounts,
   CmsPost,
   DemoLead,
+  GbpReview,
   LinkedInStatus,
   PodcastResult,
   Topic,
@@ -167,6 +168,25 @@ export const approveAdCampaign = (id: string) =>
   post<{ success: true; campaign: AdCampaign }>(`/api/ads/campaigns/${id}/approve`);
 export const rejectAdCampaign = (id: string) =>
   post<{ success: true; campaign: AdCampaign }>(`/api/ads/campaigns/${id}/reject`);
+
+// ── GBP review auto-responder ───────────────────────────────────────────────
+export const getGbpReviews = () => get<{ reviews: GbpReview[] }>('/api/gbp/reviews');
+export const approveGbpReview = (id: string) =>
+  post<{ success: true; review: GbpReview }>(`/api/gbp/reviews/${id}/approve`);
+export const rejectGbpReview = (id: string) =>
+  post<{ success: true; review: GbpReview }>(`/api/gbp/reviews/${id}/reject`);
+export const regenerateGbpReview = (id: string) =>
+  post<{ success: true; review: GbpReview }>(`/api/gbp/reviews/${id}/regenerate`);
+
+// ── GBP listing optimization + review-request link ──────────────────────────
+export const getGbpListing = () =>
+  get<{ description: string; issues: string[]; categories: string; website: string }>('/api/gbp/listing');
+export const draftGbpDescription = () =>
+  post<{ success: true; description: string }>('/api/gbp/listing/description/draft');
+export const applyGbpDescription = (description: string) =>
+  post<{ success: true }>('/api/gbp/listing/description/apply', { description });
+export const getGbpReviewLink = () =>
+  get<{ review_url: string; message: string; whatsapp_share_url: string }>('/api/gbp/review-link');
 
 // ── WhatsApp pipeline ───────────────────────────────────────────────────────
 export const startWorkflow = (params: { url: string; user_phone?: string; website_name?: string; is_demo?: boolean }) =>

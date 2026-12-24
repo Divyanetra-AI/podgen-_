@@ -30,3 +30,6 @@ env/
 # Built frontend bundles are deliberately NOT ignored — static/landing and
 # static/dashboard are committed so the deploy host serves them without
 # needing a Node build step (see each vite.config.ts).
+
+# macOS Finder metadata
+.DS_Store
