@@ -135,6 +135,12 @@ if DB_AVAILABLE:
         # (evidence_service.verify_topic_evidence) — {facts, sources,
         # checked_at, note}. Empty when TOPIC_ENGINE_V2 is off.
         topic_evidence             = Column(JSONB, default=dict)
+        # Topic Engine v2 (Phase 2): the full checked pool of up to 10 topics in
+        # page order, each with an embedding for the 90-day repeat check.
+        # `topics` still holds only what was shown (page 1 while the 2-page
+        # list is off). topic_batch_id identifies the pool.
+        topic_pool                 = Column(JSONB, default=list)
+        topic_batch_id             = Column(Text, default="")
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -190,6 +196,11 @@ def _wf_to_dict(rec) -> dict:
         "status_history": rec.status_history or [],
         "draft_reminder_sent_at": rec.draft_reminder_sent_at.isoformat() if rec.draft_reminder_sent_at else "",
         "topic_evidence": rec.topic_evidence or {},
+        # Embeddings stay in the database: 10 x 256 numbers per run would bloat
+        # every API response that returns a workflow (admin lists, dashboard).
+        "topic_pool":     [{k: v for k, v in t.items() if k != "embedding"}
+                           for t in (rec.topic_pool or []) if isinstance(t, dict)],
+        "topic_batch_id": rec.topic_batch_id or "",
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -618,6 +629,55 @@ def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
             return history
     except Exception as exc:
         logger.error("wf_get_recent_topic_history(%s): %s", clerk_user_id, exc)
+        return []
+
+
+def wf_get_topic_history_window(clerk_user_id: str, days: int = 90, max_runs: int = 80) -> list:
+    """
+    Topic Engine v2: every topic actually SHOWN to this client in the last
+    `days` days (most recent first), for the 90-day repeat check. Same dict
+    shape as wf_get_recent_topic_history plus `embedding` — taken from the
+    run's topic_pool when that run was made by the v2 engine, so it is never
+    computed twice; older runs have none and the engine embeds them on the fly.
+
+    Only `topics` (what was shown) counts, never the rest of `topic_pool`:
+    page-2 topics a client never saw are not "already covered".
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return []
+    try:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        with get_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(WorkflowModel.topics, WorkflowModel.topic_pool, WorkflowModel.selected_index)
+                .filter(WorkflowModel.clerk_user_id == clerk_user_id,
+                        WorkflowModel.created_at >= since)
+                .order_by(WorkflowModel.created_at.desc())
+                .limit(max_runs)
+                .all()
+            )
+            history = []
+            for topics, pool, sel in recs:
+                sel = sel if sel is not None else -1
+                vec_by_title = {
+                    p.get("title"): p.get("embedding")
+                    for p in (pool or []) if isinstance(p, dict) and p.get("embedding")
+                }
+                for i, t in enumerate(topics or []):
+                    if isinstance(t, dict) and t.get("title"):
+                        history.append({
+                            "title":      t["title"],
+                            "based_on":   t.get("based_on", ""),
+                            "topic_type": t.get("topic_type", ""),
+                            "selected":   (i == sel),
+                            "answered":   (sel >= 0),
+                            "embedding":  vec_by_title.get(t["title"]),
+                        })
+            return history
+    except Exception as exc:
+        logger.error("wf_get_topic_history_window(%s): %s", clerk_user_id, exc)
         return []
 
 

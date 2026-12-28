@@ -78,6 +78,11 @@ if DB_AVAILABLE:
         # untouched — clearing this back to None fully restores them.
         deactivated_at      = Column(DateTime(timezone=True), nullable=True)
         max_ad_budget_daily = Column(Numeric(10, 2), nullable=True)  # hard ceiling enforced in code, not just prompted — see ads_agent_service.py
+        # Topic Engine v2: the client's audience brief (topic_engine.build_audience_brief)
+        # — audience, top questions, themes, words to avoid, topic-type mix. Rebuilt when
+        # the profile inputs change or it is 30+ days old, not every run.
+        audience_brief      = Column(JSONB, default=dict)
+        audience_brief_at   = Column(DateTime(timezone=True), nullable=True)
         created_at          = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -119,6 +124,8 @@ def _bp_to_dict(rec) -> dict:
         "demo_runs_remaining": rec.demo_runs_remaining if rec.demo_runs_remaining is not None else 0,
         "deactivated_at":     rec.deactivated_at.isoformat() if rec.deactivated_at else "",
         "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
+        "audience_brief":      rec.audience_brief or {},
+        "audience_brief_at":   rec.audience_brief_at.isoformat() if rec.audience_brief_at else "",
         "created_at":          rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
     }

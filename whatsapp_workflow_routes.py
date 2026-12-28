@@ -63,6 +63,14 @@ from ai_research_service import generate_domain_insight, suggest_simple_topics
 from database import DB_AVAILABLE
 from entity_image_service import extract_topic_entities, fetch_reference_images
 from evidence_service import verify_topic_evidence
+from topic_engine import (
+    brief_inputs_hash,
+    brief_needs_rebuild,
+    build_audience_brief,
+    build_client_context,
+    build_topic_pool,
+    shown_topics,
+)
 from media_storage import upload_audio, upload_image as media_upload_image
 from podcast_generator import generate_audio, generate_podcast_script, script_to_speech_text
 import published_content_db  # noqa: F401 — registers PublishedContent with Base.metadata
@@ -78,6 +86,7 @@ from whatsapp_workflow_db import (
     wf_get,
     wf_get_recent_by_phone,
     wf_get_recent_topic_history,
+    wf_get_topic_history_window,
     wf_update,
 )
 from zernio_db import db_get_zernio_profile
@@ -117,6 +126,80 @@ def _topic_engine_v2() -> bool:
     behaviour: same prompts, same citation lookup, no evidence check.
     """
     return os.getenv("TOPIC_ENGINE_V2", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _client_home_page(url: str) -> dict | None:
+    """The client's home page as {url, title, text}: evidence_service's
+    SSRF-guarded fetch (12,000-char cap) rather than _scrape_url's 2,000, so
+    the brief and the context fallback see more than the hero section."""
+    from evidence_service import _fetch_page
+    if url and not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    try:
+        return _fetch_page(url)
+    except Exception as exc:
+        logger.info("client home page fetch failed (%s)", exc)
+        return None
+
+
+def _client_context_loader(profile: dict, persist: bool, page_summary: str,
+                           niche_profile=None, audience_profile=None, custom_topics=None):
+    """A callable for build_topic_pool: builds the client's own material
+    (website + saved profile) only if web search turns out weak."""
+    def load():
+        pages = []
+        url = (profile or {}).get("website_url", "") if persist else ""
+        if url:
+            page = _client_home_page(url)
+            if page:
+                pages.append(page)
+        parts = [(profile or {}).get("niche_summary", "") if persist else (page_summary or "")]
+        for extra in (niche_profile, audience_profile, custom_topics):
+            if extra:
+                parts.append(extra if isinstance(extra, str) else json.dumps(extra, ensure_ascii=False))
+        return build_client_context(pages, "\n".join(p for p in parts if p))
+    return load
+
+
+def _audience_brief_for_run(profile: dict, clerk_user_id: str, brand: str, page_summary: str,
+                            api_key: str, gemini_model: str, persist: bool,
+                            niche_profile=None, audience_profile=None, custom_topics=None) -> dict:
+    """
+    The client's audience brief for this run: the stored one if still valid,
+    otherwise rebuilt (website text + onboarding profile + custom topics) and,
+    when `persist`, saved on business_profiles. Admin demos pass persist=False
+    and get a throwaway brief built from the demoed site only, so a prospect's
+    demo never overwrites — or uses — the admin's own brief.
+    """
+    from business_profiles_db import db_upsert_business_profile
+
+    inputs = brief_inputs_hash(
+        brand, (profile or {}).get("niche_summary", "") if persist else page_summary,
+        niche_profile, audience_profile, custom_topics,
+    )
+    stored = (profile or {}).get("audience_brief") or {}
+    if persist and not brief_needs_rebuild(stored, inputs, (profile or {}).get("audience_brief_at")):
+        return stored
+
+    website_text = page_summary or ""
+    url = (profile or {}).get("website_url", "") if persist else ""
+    if url:
+        page = _client_home_page(url)
+        if page:
+            website_text = f"{page.get('title', '')}\n{page.get('text', '')[:6000]}"
+    if persist and (profile or {}).get("niche_summary"):
+        website_text = f"{website_text}\n{profile['niche_summary']}"
+
+    brief = _retry_transient(
+        build_audience_brief, api_key, gemini_model, brand, website_text,
+        niche_profile=niche_profile, audience_profile=audience_profile,
+        custom_topics=custom_topics, label="build_audience_brief",
+    )
+    brief["inputs_hash"] = inputs
+    if persist:
+        db_upsert_business_profile(clerk_user_id, audience_brief=brief,
+                                   audience_brief_at=datetime.now(timezone.utc))
+    return brief
 
 
 _TMPL_TOPIC_SID    = os.getenv("TWILIO_TEMPLATE_TOPIC_SID", "")        # UTILITY consent ping — sent unconditionally, every run, see research_and_send_topics()
@@ -549,23 +632,57 @@ def research_and_send_topics(
         contact_name     = profile.get("contact_name") or ""
 
     try:
-        avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
-        # Retried: a single dropped connection to the model API used to cost
-        # this client their whole run, silently. See _retry_transient().
-        topics = _retry_transient(
-            suggest_simple_topics,
-            website_name     = brand,
-            api_key          = eff_key,
-            gemini_model     = eff_model,
-            count            = 5,
-            avoid_history    = avoid_history,
-            context          = page_summary,
-            niche_profile    = niche_profile,
-            audience_profile = audience_profile,
-            custom_topics    = custom_topics,
-            engine_v2        = _topic_engine_v2(),
-            label            = "suggest_simple_topics",
-        )
+        # Topic Engine v2: audience brief → research → candidates → light
+        # check → 90-day repeat check → pool of 10. Page 1 (5 topics) is what
+        # gets sent; the full pool is stored for the 2-page list (Phase 3).
+        # Any failure falls through to the Phase 1 path below, so a client
+        # never loses a run to the new engine.
+        topics = None
+        if _topic_engine_v2():
+            try:
+                brief = _audience_brief_for_run(
+                    profile, clerk_user_id, brand, page_summary, eff_key, eff_model,
+                    persist=bool(clerk_user_id) and not is_demo,
+                    niche_profile=niche_profile, audience_profile=audience_profile,
+                    custom_topics=custom_topics,
+                )
+                history = wf_get_topic_history_window(clerk_user_id) if clerk_user_id else []
+                built = _retry_transient(
+                    build_topic_pool,
+                    api_key=eff_key, gemini_model=eff_model, business_name=brand,
+                    brief=brief, history=history,
+                    client_context=_client_context_loader(
+                        profile, bool(clerk_user_id) and not is_demo, page_summary,
+                        niche_profile, audience_profile, custom_topics),
+                    label="build_topic_pool",
+                )
+                topics = shown_topics(built["pool"])
+                wf_update(workflow_id, topic_pool=built["pool"], topic_batch_id=built["batch_id"])
+                logger.info("research_and_send_topics: WF %s — v2 pool %s: %s",
+                            workflow_id, built["batch_id"], json.dumps(built["report"])[:1500])
+            except Exception as exc:
+                logger.warning("research_and_send_topics: WF %s — v2 engine failed, "
+                               "using the Phase 1 path: %s", workflow_id, exc)
+                topics = None
+
+        if topics is None:
+            avoid_history = wf_get_recent_topic_history(clerk_user_id, limit=10)
+            # Retried: a single dropped connection to the model API used to cost
+            # this client their whole run, silently. See _retry_transient().
+            topics = _retry_transient(
+                suggest_simple_topics,
+                website_name     = brand,
+                api_key          = eff_key,
+                gemini_model     = eff_model,
+                count            = 5,
+                avoid_history    = avoid_history,
+                context          = page_summary,
+                niche_profile    = niche_profile,
+                audience_profile = audience_profile,
+                custom_topics    = custom_topics,
+                engine_v2        = _topic_engine_v2(),
+                label            = "suggest_simple_topics",
+            )
         if not topics:
             raise ValueError("Topic suggestion returned no topics")
 

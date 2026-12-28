@@ -39,16 +39,21 @@ _USER_AGENT      = "Mozilla/5.0 (compatible; ContentAI-FactCheck/1.0)"
 # ── Number checking ───────────────────────────────────────────────────────────
 
 # A figure: optional currency, digits (with thousands commas or a decimal),
-# optional percent / "x" multiplier. The lookbehind/lookahead keep figures
-# that are part of a name out ("GPT-4", "Web3", "Q3", "24/7", "COVID-19").
+# optional percent / "x" multiplier / k-m-b magnitude. The lookbehind keeps
+# figures that are part of a name out ("GPT-4", "Web3", "Q3", "COVID-19");
+# the lookahead only stops a match mid-number or in "24/7", so unit letters
+# right after a figure ("150ms", "$9.8k/mo") still count.
 _NUM_RE = re.compile(
     r"(?<![\w.\-/])"
     r"(?P<cur>[$€£₹])?\s?"
     r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
     r"(?P<unit>\s?%|\s?per\s?cent\b|\s?percent\b|x\b|(?:bn|tn|[kmb])\b)?"
-    r"(?![\w/\-])",
+    r"(?!\d|[.,]\d|/\d)",
     re.IGNORECASE,
 )
+_RATING_RE = re.compile(r"(?<![\w.\-/])(?P<num>\d{1,3}(?:\.\d+)?)\s?/\s?(?P<den>5|10|100)(?![\d.,/])")
+_NAME_AFTER_RE  = re.compile(r"\s*(?:,|\bvs\b\.?|\bversus\b|\band\b|\bor\b)", re.IGNORECASE)
+_NAME_BEFORE_RE = re.compile(r"(?:,|\bvs\b\.?|\bversus\b|\band\b|\bor\b)\s*$", re.IGNORECASE)
 
 
 def _normalize_number(raw: str) -> str:
@@ -67,9 +72,19 @@ def significant_numbers(text: str) -> set:
     statistics — checking them would flag nearly every news article.
     """
     found = set()
-    for m in _NUM_RE.finditer(text or ""):
+    text = text or ""
+    # Ratings / scores ("4.47/5", "8/10"): the main pattern skips "a/b" so
+    # "24/7" and "12/24" dates aren't read as figures, which also hid these.
+    for m in _RATING_RE.finditer(text):
+        if float(m.group("num")) <= float(m.group("den")):
+            found.add(_normalize_number(m.group("num")))
+    for m in _NUM_RE.finditer(text):
         raw  = m.group("num")
         norm = _normalize_number(raw)
+        unit = (m.group("unit") or "").strip().lower()
+        if unit == "x" and not m.group("cur") and (
+                _NAME_AFTER_RE.match(text, m.end()) or _NAME_BEFORE_RE.search(text[:m.start()])):
+            continue   # "11x vs AiSDR vs Artisan": a company name in a list, not a multiplier
         has_marker = bool(m.group("cur") or m.group("unit"))
         try:
             value = float(norm)
@@ -183,6 +198,48 @@ def resolve_url(url: str) -> str:
     except Exception as exc:
         logger.info("resolve_url failed for %s: %s", url[:100], exc)
     return url
+
+
+def check_link(url: str) -> tuple:
+    """
+    Light liveness check for the first-pass topic check: follows redirects
+    (SSRF-guarded on every hop) without downloading the page body. Returns
+    (alive, final_url). 401/403/429 count as alive: the page exists, it just
+    refuses bots (common for news sites), which is not what this pass checks.
+    404/410, DNS failures and timeouts count as dead. A third element says
+    why ("HTTP 404", "error: ...") for the drop report.
+    """
+    import requests as _req
+    from web_utils import _validate_public_url
+
+    if not url or not url.startswith(("http://", "https://")):
+        return False, url, "not a web link"
+    next_url = url
+    try:
+        _validate_public_url(next_url)
+        for _ in range(6):
+            resp = _req.get(next_url, timeout=_FETCH_TIMEOUT, headers={"User-Agent": _USER_AGENT},
+                            allow_redirects=False, stream=True)
+            resp.close()
+            if resp.is_redirect or resp.is_permanent_redirect:
+                next_url = urllib.parse.urljoin(next_url, resp.headers.get("Location", ""))
+                _validate_public_url(next_url)
+                continue
+            alive = resp.status_code < 400 or resp.status_code in (401, 403, 429)
+            return alive, next_url, f"HTTP {resp.status_code}"
+        return False, url, "too many redirects"
+    except Exception as exc:
+        logger.info("check_link failed for %s: %s", url[:100], exc)
+        return False, url, f"error: {type(exc).__name__}"
+
+
+def check_links(urls: list) -> dict:
+    """check_link for several URLs in parallel → {original: (alive, final_url, why)}."""
+    unique = list(dict.fromkeys(u for u in urls if u))
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(zip(unique, pool.map(check_link, unique)))
 
 
 def resolve_urls(urls: list) -> dict:
