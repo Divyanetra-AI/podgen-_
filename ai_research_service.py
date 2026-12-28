@@ -313,7 +313,10 @@ def suggest_simple_topics(
             "aim for this kind of angle again, without repeating the stories themselves):"
         )
         avoid_lines += [f"  - [{p.get('topic_type', '')}] {p.get('title', '')}" for p in picked[:10]]
-    if len(ignored) >= 8:
+    # At least 8 ignored topics across at least 2 answered runs: with the
+    # 2-page list a single run can show 10, and one run's 9 unpicked topics
+    # is one choice, not a pattern.
+    if len(ignored) >= 8 and len({h.get("run", i) for i, h in enumerate(ignored)}) >= 2:
         avoid_lines.append(
             "Topics this client was OFFERED but did NOT choose — treat as weak signal only, "
             "de-prioritise this kind of angle when there's a better option:"

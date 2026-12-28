@@ -246,6 +246,12 @@ def create_router(verify_session: Callable) -> APIRouter:
                     "scheduled_publish_at": w["scheduled_publish_at"],
                     "error_detail":         w.get("error_detail", ""),
                     "status_history":       w.get("status_history", []),
+                    # Phase 3: which page of the topic list the client is
+                    # on, how many topics they've been shown, and any
+                    # Change focus for this run.
+                    "topic_page":           w.get("topic_page", 1),
+                    "topics_shown":         len(w.get("topics") or []),
+                    "focus_override":       w.get("focus_override", ""),
                 }
                 for w in workflows
             ]

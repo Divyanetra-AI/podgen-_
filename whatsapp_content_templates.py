@@ -1,5 +1,5 @@
 """
-WhatsApp interactive content — the single definition of the five Twilio
+WhatsApp interactive content — the single definition of the Twilio
 Content templates the WhatsApp pipeline sends (buttons and the topic list).
 
 The button / row ids and the {{n}} variable order here must match what
@@ -8,6 +8,8 @@ whatsapp_workflow_routes.py fills in and what main.py's webhook maps back
 
     python whatsapp_content_templates.py            # print the definitions (no API calls)
     python whatsapp_content_templates.py --create   # create them in Twilio, print the env lines
+    python whatsapp_content_templates.py --create --only TWILIO_CONTENT_TOPIC_PICKER_P1_SID,...
+                                                    # create just the named ones (env names)
 
 --create only creates the Content resources. It never submits anything to
 Meta: submit the two approval templates (opening, draft_reminder) from the
@@ -84,6 +86,84 @@ TEMPLATES = [
             }
         },
     },
+    # ── Topic Engine v2, Phase 3 (TOPIC_PICKER_V2): two pages + Change focus ──
+    # Row ids are read by main.py's webhook via topic_picker.parse_*: p1_tN /
+    # p2_tN give the topic's absolute number, p1_more / p2_focus / f1-f3 /
+    # f_cancel are the actions. 16 variables each for the two pages:
+    # {{1}} business, {{2}}-{{6}} numbered full titles in the message,
+    # {{7}}-{{11}} row names, {{12}}-{{16}} row descriptions.
+    {
+        "env": "TWILIO_CONTENT_TOPIC_PICKER_P1_SID",
+        "needs_meta_approval": False,
+        "friendly_name": "netrasocial_topic_picker_p1_v1",
+        "language": "en",
+        "variables": {
+            "1": "Swareach",
+            **{str(2 + i): f"Full title of topic {i + 1}" for i in range(5)},
+            **{str(7 + i): f"Topic {i + 1}" for i in range(5)},
+            **{str(12 + i): f"Short description {i + 1}" for i in range(5)},
+        },
+        "types": {
+            "twilio/list-picker": {
+                "body": "Here are this week's topic ideas for {{1}}:\n\n"
+                        + "\n".join("%d. {{%d}}" % (i + 1, 2 + i) for i in range(5))
+                        + "\n\nTap Choose a topic, or reply with a number (1-5). "
+                          "Reply MORE for 5 more ideas.",
+                "button": "Choose a topic",
+                "items": [
+                    {"id": f"p1_t{i + 1}", "item": "{{%d}}" % (7 + i), "description": "{{%d}}" % (12 + i)}
+                    for i in range(5)
+                ] + [{"id": "p1_more", "item": "More topics", "description": "See 5 more ideas"}],
+            }
+        },
+    },
+    {
+        "env": "TWILIO_CONTENT_TOPIC_PICKER_P2_SID",
+        "needs_meta_approval": False,
+        "friendly_name": "netrasocial_topic_picker_p2_v1",
+        "language": "en",
+        "variables": {
+            "1": "Swareach",
+            **{str(2 + i): f"Full title of topic {i + 6}" for i in range(5)},
+            **{str(7 + i): f"Topic {i + 6}" for i in range(5)},
+            **{str(12 + i): f"Short description {i + 6}" for i in range(5)},
+        },
+        "types": {
+            "twilio/list-picker": {
+                "body": "5 more topic ideas for {{1}}:\n\n"
+                        + "\n".join("%d. {{%d}}" % (i + 6, 2 + i) for i in range(5))
+                        + "\n\nTap Choose a topic, or reply with a number (1-10). "
+                          "Reply FOCUS for topics on a different angle.",
+                "button": "Choose a topic",
+                "items": [
+                    {"id": f"p2_t{i + 1}", "item": "{{%d}}" % (7 + i), "description": "{{%d}}" % (12 + i)}
+                    for i in range(5)
+                ] + [{"id": "p2_focus", "item": "Change focus", "description": "New topics on another angle"}],
+            }
+        },
+    },
+    {
+        "env": "TWILIO_CONTENT_FOCUS_PICKER_SID",
+        "needs_meta_approval": False,
+        "friendly_name": "netrasocial_focus_picker_v1",
+        "language": "en",
+        # {{1}} business, {{2}}-{{4}} suggested focus row names, {{5}}-{{7}} their descriptions.
+        "variables": {"1": "Swareach", "2": "CRM integrations", "3": "Call compliance", "4": "Voice quality",
+                      "5": "Connecting voice agents to HubSpot and Salesforce",
+                      "6": "TCPA and consent rules for AI calls",
+                      "7": "How natural AI voices sound on live calls"},
+        "types": {
+            "twilio/list-picker": {
+                "body": "Which angle should this week's topics for {{1}} focus on? "
+                        "Tap one, or just type your own focus in a few words.",
+                "button": "Pick a focus",
+                "items": [
+                    {"id": f"f{i + 1}", "item": "{{%d}}" % (2 + i), "description": "{{%d}}" % (5 + i)}
+                    for i in range(3)
+                ] + [{"id": "f_cancel", "item": "Keep current topics", "description": "Go back to the list"}],
+            }
+        },
+    },
     {
         "env": "TWILIO_CONTENT_DECISION_SID",
         "needs_meta_approval": False,
@@ -144,8 +224,17 @@ def main() -> None:
     auth = (env.get("TWILIO_ACCOUNT_SID", ""), env.get("TWILIO_AUTH_TOKEN", ""))
     if not all(auth):
         sys.exit("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN missing from .env")
+    only = set()
+    if "--only" in sys.argv:
+        i = sys.argv.index("--only")
+        only = {x.strip() for x in (sys.argv[i + 1] if i + 1 < len(sys.argv) else "").split(",") if x.strip()}
+        unknown = only - {t["env"] for t in TEMPLATES}
+        if not only or unknown:
+            sys.exit(f"--only needs env names from this file; unknown: {sorted(unknown) or '(none given)'}")
     lines = []
     for t in TEMPLATES:
+        if only and t["env"] not in only:
+            continue
         r = requests.post("https://content.twilio.com/v1/Content", json=_payload(t), auth=auth, timeout=30)
         if r.status_code not in (200, 201):
             print(f"FAILED {t['friendly_name']}: HTTP {r.status_code} {r.text[:300]}")

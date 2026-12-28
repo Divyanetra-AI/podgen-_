@@ -35,7 +35,7 @@ from whatsapp_workflow_db import (
     wf_claim_draft_reminders, wf_create, wf_find_active_by_phone, wf_find_due_for_publish, wf_update,
 )
 from whatsapp_workflow_routes import (
-    _TMPL_DRAFT_REMINDER, _wa_send_free_form, notify_publish_results, research_and_send_topics,
+    _TMPL_DRAFT_REMINDER, _topic_picker_v2, _wa_send_free_form, notify_publish_results, research_and_send_topics,
     send_draft_reminder,
 )
 from zernio_db import db_get_zernio_profile, db_list_googlebusiness_connected_profiles
@@ -86,6 +86,10 @@ def compute_next_run(profile: dict, after: datetime) -> datetime:
 
 _STUCK_STATUS_NUDGE = {
     "waiting_selection": "you still have topic options waiting for your reply — reply with a number to pick one",
+    # Phase 3 (two-page list + Change focus).
+    "waiting_focus":     "we're still waiting for the new focus you asked for — reply with it in a few words, or CANCEL to keep your current topics",
+    "loading_more":      "your last topic list was still loading — reply with a number to pick one of your topics",
+    "researching_focus": "we were still finding topics on your new focus",
     "preview_sent":      "your last blog draft is still waiting on your reply — reply APPROVE to publish it or REJECT to discard it",
     "waiting_approval":  "your last blog draft is still waiting on your reply — reply APPROVE to publish it or REJECT to discard it",
 }
@@ -107,6 +111,8 @@ def _nudge_stuck_workflow(phone: str, existing: dict) -> None:
     reason = _STUCK_STATUS_NUDGE.get(
         existing["status"], "your last pipeline run is still waiting on a reply from you",
     )
+    if existing["status"] == "waiting_selection" and _topic_picker_v2(phone) and int(existing.get("topic_page") or 1) == 1:
+        reason += " (or MORE for 5 more ideas)"
     _wa_send_free_form(
         phone,
         f"👋 Today's scheduled content run didn't go out because {reason}. "

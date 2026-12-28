@@ -253,6 +253,11 @@ export type WorkflowStatus =
   // the recipient to reply, which opens the 24h window before topics go out.
   | 'session_pending'
   | 'waiting_selection'
+  // Phase 3: page 2 of the topic list is being sent / the client asked to
+  // change focus and we're waiting for it / new topics are being researched.
+  | 'loading_more'
+  | 'waiting_focus'
+  | 'researching_focus'
   | 'generating'
   | 'preview_sent'
   | 'waiting_approval'

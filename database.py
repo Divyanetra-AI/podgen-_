@@ -419,6 +419,27 @@ def _run_migrations() -> None:
             "add workflows.topic_batch_id",
             "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS topic_batch_id TEXT DEFAULT ''",
         ),
+        # Topic Engine v2, Phase 3 (two-page list + Change focus).
+        (
+            "add workflows.topic_page",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS topic_page INTEGER DEFAULT 1",
+        ),
+        (
+            "add workflows.topic_batch_offset",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS topic_batch_offset INTEGER DEFAULT 0",
+        ),
+        (
+            "add workflows.focus_override",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS focus_override TEXT DEFAULT ''",
+        ),
+        (
+            "add workflows.focus_resets",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS focus_resets INTEGER DEFAULT 0",
+        ),
+        (
+            "add workflows.topic_run_context",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS topic_run_context JSONB DEFAULT '{}'::jsonb",
+        ),
         (
             "add business_profiles.audience_brief",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS audience_brief JSONB DEFAULT '{}'::jsonb",
