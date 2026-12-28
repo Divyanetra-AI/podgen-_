@@ -43,6 +43,12 @@ BODY_TITLE_MAX   = 110   # one numbered line in the list message body
 MORE_WORDS   = {"MORE", "MORE TOPICS", "NEXT", "SHOW MORE"}
 FOCUS_WORDS  = {"FOCUS", "CHANGE FOCUS", "NEW FOCUS"}
 CANCEL_WORDS = {"CANCEL", "NO", "BACK", "KEEP", "KEEP CURRENT TOPICS"}
+OWN_WORDS    = {"OWN", "WRITE YOUR OWN", "MY OWN", "CUSTOM", "MY TOPIC", "OWN TOPIC"}
+
+CUSTOM_MIN_CHARS = 12    # "hi" / "ok" / "thanks" are not a topic
+CUSTOM_MIN_WORDS = 3
+CUSTOM_MAX_CHARS = 200
+_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 _ROW_RE    = re.compile(r"^p([12])_t([1-5])$")
 _LEGACY_RE = re.compile(r"^topic_([1-5])$")
@@ -94,7 +100,7 @@ def has_page2(wf: dict) -> bool:
 def parse_selection_reply(payload: str, text: str, wf: dict) -> tuple:
     """
     What a reply in `waiting_selection` means. Returns one of:
-        ("pick", absolute_index)   ("more",)   ("focus",)   ("none",)
+        ("pick", absolute_index)   ("more",)   ("focus",)   ("own",)   ("none",)
     An index is only returned if that topic has actually been shown.
     """
     topics = wf.get("topics") or []
@@ -119,8 +125,12 @@ def parse_selection_reply(payload: str, text: str, wf: dict) -> tuple:
         return ("more",) if page == 1 else ("none",)   # stale tap once page 2 is out
     if pid == "p2_focus":
         return ("focus",)
+    if pid == "p1_own":
+        return ("own",)
 
     # Typed replies.
+    if upper in OWN_WORDS:
+        return ("own",)
     if upper in MORE_WORDS:
         return ("more",) if page == 1 else ("none",)
     if upper in FOCUS_WORDS:
@@ -183,6 +193,82 @@ def parse_focus_reply(payload: str, text: str, suggestions: list) -> tuple:
     return ("focus", focus)
 
 
+def norm_key(value: str) -> str:
+    """Comparison key: case, spacing and punctuation ignored ("AI AUTOMATION"
+    == "AI Automation" == "ai-automation")."""
+    return " ".join(re.sub(r"[^\w]+", " ", (value or "").lower()).split())
+
+
+def parse_custom_reply(payload: str, text: str) -> tuple:
+    """
+    What a reply in `waiting_custom` (after Write your own) means:
+        ("cancel",)   ("link", url, extra_text)   ("topic", text)   ("none",)
+    A link is resolved to its headline by the caller (network, with a strict
+    timeout); typed text is the topic itself, trimmed to CUSTOM_MAX_CHARS.
+    Too-short replies ("hi", "ok") are ("none",) so they are asked again.
+    """
+    pid   = (payload or "").strip().lower()
+    upper = one_line(text).upper()
+    if pid == "f_cancel" or upper in CANCEL_WORDS:
+        return ("cancel",)
+    raw = one_line(text)
+    m = _URL_RE.search(raw)
+    if m:
+        url = m.group(0).rstrip(").,;!?")
+        extra = one_line((raw[: m.start()] + " " + raw[m.end():]).strip(" -:|"), CUSTOM_MAX_CHARS)
+        return ("link", url, extra)
+    if upper in OWN_WORDS or upper in MORE_WORDS or upper in FOCUS_WORDS:
+        return ("none",)
+    if pid and re.match(r"^(p[12]_|topic_|f\d)", pid):
+        return ("none",)        # a stale list tap is not a topic
+    topic = one_line(text, CUSTOM_MAX_CHARS)
+    if len(topic) < CUSTOM_MIN_CHARS or len(topic.split()) < CUSTOM_MIN_WORDS:
+        return ("none",)
+    return ("topic", topic)
+
+
+def custom_topic_from_page(page: dict, extra: str = "") -> str:
+    """The topic for a pasted link: the page's headline (its <title>/first
+    heading, site name trimmed off), or the client's own words alongside the
+    link when the page gave nothing usable. "" means ask them to type it."""
+    title = one_line((page or {}).get("title", ""))
+    for sep in (" | ", " – ", " — ", " - "):
+        if sep in title:
+            head, tail = title.rsplit(sep, 1)
+            if len(head) >= len(tail):
+                title = head.strip()
+    if len(title) < CUSTOM_MIN_CHARS:
+        headings = (page or {}).get("headings") or []
+        first = one_line(str(headings[0])) if headings else ""
+        title = first if len(first) >= CUSTOM_MIN_CHARS else ""
+    if not title and len(one_line(extra)) >= CUSTOM_MIN_CHARS:
+        title = one_line(extra)
+    return one_line(title, CUSTOM_MAX_CHARS)
+
+
+def custom_topic_card(topic: str, url: str = "", note: str = "") -> dict:
+    """
+    The card stored for a Write-your-own topic. It is appended to `topics`
+    and picked by index like any other, so generate_and_send_blog's card
+    lookup, the deep source check (a pasted link goes in as its first
+    candidate source) and the topic history all work unchanged. `custom`
+    marks it as never having been shown in a list.
+    """
+    return {
+        "id":         "custom",
+        "title":      one_line(topic, CUSTOM_MAX_CHARS),
+        "label":      short_label(topic),
+        "topic_type": "custom",
+        "based_on":   one_line(note, CUSTOM_MAX_CHARS),
+        "sources":    [{"url": url, "title": one_line(topic, CUSTOM_MAX_CHARS)}] if url else [],
+        "custom":     True,
+    }
+
+
+CUSTOM_PROMPT = ("✍️ Type your topic in a sentence, or paste a news headline or link "
+                 "and we'll write this week's post on it.\n\nReply CANCEL to go back to the list.")
+
+
 # ── what gets sent ────────────────────────────────────────────────────────────
 
 def picker_variables(business: str, page_topics: list) -> dict:
@@ -209,18 +295,70 @@ def numbered_text(page_topics: list, first_number: int, header: str, footer: str
     return f"{header}\n\n" + "\n".join(lines) + f"\n\n{footer}"
 
 
+def dedupe_texts(items: list, limit: int = 0) -> list:
+    """Keep the first of items that are the same apart from case, spacing or
+    punctuation (a brief once listed every theme twice: 'AI Automation' and
+    the client's saved 'AI AUTOMATION')."""
+    seen, out = set(), []
+    for item in items or []:
+        text = one_line(str(item))
+        key = norm_key(text)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append(text)
+    return out[:limit] if limit else out
+
+
+_STOP = {"a", "an", "and", "the", "of", "for", "to", "in", "on", "with", "without", "your", "their",
+         "how", "what", "why", "is", "are", "do", "does", "can", "ai"}
+
+
+def _words(text: str) -> set:
+    """Content-word stems (first 5 letters), so 'automation' meets 'automate'
+    and 'agentics' meets 'agents' without a stemming library."""
+    return {w[:5] for w in norm_key(text).split() if len(w) > 2 and w not in _STOP}
+
+
+def _focus_description(focus: str, brief: dict, used: set) -> str:
+    """A row description that adds something to its name: the audience
+    problem or question that best overlaps the focus (not already used by
+    another row), else a neutral line. Never the name again."""
+    want = _words(focus)
+    best, best_score = "", 0
+    for item in list((brief or {}).get("problems") or []) + list((brief or {}).get("top_questions") or []):
+        text = one_line(str(item))
+        key = norm_key(text)
+        if not key or key in used or key == norm_key(focus):
+            continue
+        score = len(want & _words(text))
+        if score > best_score:
+            best, best_score = text, score
+    if best:
+        used.add(norm_key(best))
+        return one_line(best, ROW_DESC_MAX)
+    return one_line(f"Fresh topic ideas about {focus}", ROW_DESC_MAX)
+
+
 def focus_suggestions(brief: dict, current_focus: str = "") -> list:
     """Up to 3 Change-focus options from the run's audience brief (its themes,
-    then its audience problems) — no model call. [{label, description, focus}]"""
-    seen, out = {current_focus.strip().lower()}, []
+    then its audience problems) — no model call. [{label, description, focus}]
+    Options are distinct by focus AND by row name (ignoring case/spacing), and
+    a row's description never repeats its name."""
+    seen_focus, seen_label, used_desc, out = {norm_key(current_focus)}, set(), set(), []
     for source in ((brief or {}).get("themes") or [], (brief or {}).get("problems") or []):
-        for item in source:
-            focus = one_line(str(item), FOCUS_MAX_CHARS)
-            if not focus or focus.lower() in seen:
+        for item in dedupe_texts(source):
+            focus = one_line(item, FOCUS_MAX_CHARS)
+            label = short_label(focus)
+            fk, lk = norm_key(focus), norm_key(label)
+            if not fk or fk in seen_focus or lk in seen_label:
                 continue
-            seen.add(focus.lower())
-            out.append({"label": short_label(focus), "description": one_line(focus, ROW_DESC_MAX),
-                        "focus": focus})
+            seen_focus.add(fk)
+            seen_label.add(lk)
+            desc = one_line(focus, ROW_DESC_MAX)
+            if norm_key(desc) == lk:            # short focus: the row would say it twice
+                desc = _focus_description(focus, brief, used_desc)
+            out.append({"label": label, "description": desc, "focus": focus})
             if len(out) == 3:
                 return out
     return out

@@ -341,7 +341,27 @@ Adjust it to this audience — e.g. a local service business needs fewer news to
     for t in custom_topics or []:      # client-requested topics are never dropped
         if t and t not in brief["themes"]:
             brief["themes"].append(t)
-    return brief
+    return clean_brief(brief)
+
+
+def clean_brief(brief: dict | None) -> dict:
+    """
+    The brief with repeated list entries removed, comparing without case,
+    spacing or punctuation. The model often copies the client's saved custom
+    topics back into `themes` in another case ('AI Automation' and
+    'AI AUTOMATION'), and those repeats crowded real themes out of the
+    6-theme research prompt and the Change-focus options. Pure and
+    idempotent, so it is applied both when a brief is built and when a
+    stored one is read — stored rows are never rewritten for it.
+    """
+    from topic_picker import dedupe_texts
+    if not isinstance(brief, dict):
+        return brief or {}
+    out = dict(brief)
+    for key in ("top_questions", "problems", "themes", "avoid"):
+        if isinstance(out.get(key), list):
+            out[key] = dedupe_texts(out[key])
+    return out
 
 
 # ── 2-3. research and candidates ──────────────────────────────────────────────

@@ -296,6 +296,7 @@ const STATUS_COLOR: Record<string, 'emerald' | 'rose' | 'amber' | 'slate'> = {
   // Phase 3: two-page topic list + Change focus
   loading_more: 'amber',
   waiting_focus: 'amber',
+  waiting_custom: 'amber',
   researching_focus: 'amber',
   generating: 'amber',
   researching_topics: 'amber',

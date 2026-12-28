@@ -1206,9 +1206,11 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
         generate_and_send_blog,
         notify_publish_results,
         research_focus_topics,
+        send_custom_prompt,
         send_focus_question,
         send_more_topics,
         send_topic_page,
+        start_custom_link_topic,
         _TMPL_TOPICS_LIST,
     )
     import topic_picker as tp
@@ -1276,7 +1278,7 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
             # Every list version is read here whatever TOPIC_PICKER_V2 says,
             # so lists already in people's chats keep working after a
             # rollback: p1_tN / p2_tN (two-page list), topic_N (5-row list),
-            # typed numbers, MORE, FOCUS, or a row's visible text.
+            # typed numbers, MORE, FOCUS, OWN (p1_own), or a row's visible text.
             # topic_picker.parse_selection_reply maps each to an absolute
             # index into `topics` (which only ever grows — see topic_picker).
             action = tp.parse_selection_reply(payload, text, wf)
@@ -1298,6 +1300,13 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                                                      "run from your dashboard.")
                 elif wf_claim_status(wf_id, "waiting_selection", "waiting_focus"):
                     send_focus_question(wf_id, sender_plain, wf)
+                return _TWIML_OK
+
+            if action[0] == "own":
+                # Write your own: same lock pattern as Change focus — a double
+                # tap fails the second claim and is ignored.
+                if wf_claim_status(wf_id, "waiting_selection", "waiting_custom"):
+                    send_custom_prompt(wf_id, sender_plain)
                 return _TWIML_OK
 
             if action[0] == "pick":
@@ -1337,6 +1346,38 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
             else:
                 _wa_send_free_form(sender_plain, "Reply with the focus you'd like in a few words, "
                                                  "or CANCEL to keep your current topics.")
+            return _TWIML_OK
+
+        if status == "waiting_custom":
+            # The reply after Write your own. Typed text is the topic; a
+            # pasted link is read (strict timeout) in the background after
+            # the claim, so the webhook answers Twilio at once. Either way
+            # waiting_custom → generating is the lock against double sends.
+            action = tp.parse_custom_reply(payload, text)
+            if action[0] == "cancel":
+                if wf_claim_status(wf_id, "waiting_custom", "waiting_selection"):
+                    _wa_send_free_form(sender_plain, "OK — your topics are still open. "
+                                                     "Reply with a number to pick one.")
+            elif action[0] == "topic":
+                topic  = action[1]
+                topics = wf.get("topics") or []
+                if wf_claim_status(
+                    wf_id, "waiting_custom", "generating",
+                    topics=topics + [tp.custom_topic_card(topic)],
+                    selected_index=len(topics), selected_topic=topic,
+                ):
+                    _wa_send_free_form(
+                        sender_plain,
+                        f"✦ Great choice! Generating your blog post on:\n\n*{topic}*\n\nThis may take a moment...",
+                    )
+                    background_tasks.add_task(generate_and_send_blog, wf_id)
+            elif action[0] == "link":
+                if wf_claim_status(wf_id, "waiting_custom", "generating"):
+                    _wa_send_free_form(sender_plain, "Reading that link — one moment...")
+                    background_tasks.add_task(start_custom_link_topic, wf_id, action[1], action[2])
+            else:
+                _wa_send_free_form(sender_plain, "Please type your topic in a sentence (a few words at least), "
+                                                 "or paste a news link. Reply CANCEL to go back to the list.")
             return _TWIML_OK
 
         if status in ("loading_more", "researching_focus"):

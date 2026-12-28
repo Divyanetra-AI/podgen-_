@@ -88,6 +88,7 @@ _STUCK_STATUS_NUDGE = {
     "waiting_selection": "you still have topic options waiting for your reply — reply with a number to pick one",
     # Phase 3 (two-page list + Change focus).
     "waiting_focus":     "we're still waiting for the new focus you asked for — reply with it in a few words, or CANCEL to keep your current topics",
+    "waiting_custom":    "we're still waiting for the topic you wanted to write about — type it in a sentence or paste a news link, or CANCEL to go back to the list",
     "loading_more":      "your last topic list was still loading — reply with a number to pick one of your topics",
     "researching_focus": "we were still finding topics on your new focus",
     "preview_sent":      "your last blog draft is still waiting on your reply — reply APPROVE to publish it or REJECT to discard it",

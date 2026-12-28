@@ -257,6 +257,8 @@ export type WorkflowStatus =
   // change focus and we're waiting for it / new topics are being researched.
   | 'loading_more'
   | 'waiting_focus'
+  // Write your own: waiting for the client's typed topic or news link.
+  | 'waiting_custom'
   | 'researching_focus'
   | 'generating'
   | 'preview_sent'
