@@ -95,7 +95,10 @@ TEMPLATES = [
     {
         "env": "TWILIO_CONTENT_TOPIC_PICKER_P1_SID",
         "needs_meta_approval": False,
-        "friendly_name": "netrasocial_topic_picker_p1_v1",
+        # v2 (PR #7) adds the p1_own "Write your own" row: 7 rows of the 10
+        # WhatsApp allows, same 16 variables. Created as a NEW template (Twilio
+        # content can't be edited); the v1 SID keeps working as the rollback.
+        "friendly_name": "netrasocial_topic_picker_p1_v2",
         "language": "en",
         "variables": {
             "1": "Swareach",
@@ -108,12 +111,13 @@ TEMPLATES = [
                 "body": "Here are this week's topic ideas for {{1}}:\n\n"
                         + "\n".join("%d. {{%d}}" % (i + 1, 2 + i) for i in range(5))
                         + "\n\nTap Choose a topic, or reply with a number (1-5). "
-                          "Reply MORE for 5 more ideas.",
+                          "Reply MORE for 5 more ideas, or OWN to write your own topic.",
                 "button": "Choose a topic",
                 "items": [
                     {"id": f"p1_t{i + 1}", "item": "{{%d}}" % (7 + i), "description": "{{%d}}" % (12 + i)}
                     for i in range(5)
-                ] + [{"id": "p1_more", "item": "More topics", "description": "See 5 more ideas"}],
+                ] + [{"id": "p1_more", "item": "More topics", "description": "See 5 more ideas"},
+                     {"id": "p1_own", "item": "Write your own", "description": "Your own topic or a news story"}],
             }
         },
     },

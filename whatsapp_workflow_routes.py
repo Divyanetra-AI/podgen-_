@@ -39,6 +39,7 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
@@ -70,6 +71,7 @@ from topic_engine import (
     build_audience_brief,
     build_client_context,
     build_topic_pool,
+    clean_brief,
     shown_topics,
 )
 from media_storage import upload_audio, upload_image as media_upload_image
@@ -209,7 +211,7 @@ def _audience_brief_for_run(profile: dict, clerk_user_id: str, brand: str, page_
     )
     stored = (profile or {}).get("audience_brief") or {}
     if persist and not brief_needs_rebuild(stored, inputs, (profile or {}).get("audience_brief_at")):
-        return stored
+        return clean_brief(stored)
 
     website_text = page_summary or ""
     url = (profile or {}).get("website_url", "") if persist else ""
@@ -244,7 +246,7 @@ _TMPL_OPENING        = os.getenv("TWILIO_TEMPLATE_OPENING_SID", "")         # {{
 _TMPL_DRAFT_REMINDER = os.getenv("TWILIO_TEMPLATE_DRAFT_REMINDER_SID", "")  # {{1}} draft title, {{2}} business — buttons approve / reject
 #   In-session content (sent only inside the 24h window, no Meta approval):
 _CONTENT_TOPIC_PICKER = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_SID", "")    # list: {{1}} business, {{2}}-{{6}} row names, {{7}}-{{11}} row descriptions
-_CONTENT_TOPIC_PICKER_P1 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P1_SID", "")  # Phase 3 page 1: 16 vars, rows p1_t1-5 + p1_more
+_CONTENT_TOPIC_PICKER_P1 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P1_SID", "")  # Phase 3 page 1: 16 vars, rows p1_t1-5 + p1_more (+ p1_own in p1_v2)
 _CONTENT_TOPIC_PICKER_P2 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P2_SID", "")  # Phase 3 page 2: 16 vars, rows p2_t1-5 + p2_focus
 _CONTENT_FOCUS_PICKER    = os.getenv("TWILIO_CONTENT_FOCUS_PICKER_SID", "")     # Phase 3 Change focus: 7 vars, rows f1-f3 + f_cancel
 _CONTENT_DECISION     = os.getenv("TWILIO_CONTENT_DECISION_SID", "")        # buttons approve / reject: {{1}} title, {{2}} workflow ref
@@ -382,10 +384,10 @@ def send_topic_page(phone: str, wf: dict, page: int) -> Optional[str]:
         sid = _wa_send_template(phone, template, tp.picker_variables(business, items))
     if not sid:
         if page == 1:
-            more = " or MORE for 5 more ideas" if tp.has_page2(wf) else ""
+            more = ", MORE for 5 more ideas," if tp.has_page2(wf) else ""
             sid = _wa_send_free_form(phone, tp.numbered_text(
                 items, 1, f"Here are this week's topic ideas for {business or 'your business'}:",
-                f"Reply with a number (1-{len(items)}) to pick a topic{more}."))
+                f"Reply with a number (1-{len(items)}) to pick a topic{more} or OWN to write your own."))
         else:
             last = tp.PAGE_SIZE + len(items)
             sid = _wa_send_free_form(phone, tp.numbered_text(
@@ -418,7 +420,7 @@ def send_more_topics(workflow_id: str, phone: str) -> None:
 
 
 def focus_options(wf: dict) -> list:
-    brief = (wf.get("topic_run_context") or {}).get("brief") or {}
+    brief = clean_brief((wf.get("topic_run_context") or {}).get("brief") or {})
     return tp.focus_suggestions(brief, wf.get("focus_override", ""))
 
 
@@ -434,6 +436,75 @@ def send_focus_question(workflow_id: str, phone: str, wf: dict) -> None:
         sid = _wa_send_free_form(phone, tp.focus_prompt_text(options))
     if not sid:
         wf_claim_status(workflow_id, "waiting_focus", "waiting_selection")
+
+
+# ── Write your own (p1_own / OWN → waiting_custom) ────────────────────────────
+_LINK_FETCH_TIMEOUT = 10   # s, hard cap on reading a pasted link's headline
+
+
+def send_custom_prompt(workflow_id: str, phone: str) -> None:
+    """After the waiting_selection → waiting_custom claim: ask for the topic.
+    A failed send puts the client back on their list, never stuck."""
+    if not _wa_send_free_form(phone, tp.CUSTOM_PROMPT):
+        wf_claim_status(workflow_id, "waiting_custom", "waiting_selection")
+
+
+def _fetch_link_page(url: str, timeout: float = _LINK_FETCH_TIMEOUT) -> Optional[dict]:
+    """
+    Read a pasted link through web_utils._scrape_url (public-address and
+    redirect checks included), but never wait longer than `timeout` overall:
+    _scrape_url's own limit is per request and per redirect hop, so the call
+    runs on a daemon thread and is abandoned when the deadline passes.
+    Returns the page dict, or None on any failure or timeout.
+    """
+    box: dict = {}
+
+    def _run() -> None:
+        try:
+            box["page"] = _scrape_url(url)
+        except Exception as exc:          # HTTPException(422) for blocked/unreadable URLs
+            box["error"] = str(getattr(exc, "detail", exc))[:200]
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        logger.info("_fetch_link_page: gave up on %s after %ss", url[:120], timeout)
+        return None
+    if "error" in box:
+        logger.info("_fetch_link_page: %s — %s", url[:120], box["error"])
+    return box.get("page")
+
+
+def _send_generating_note(phone: str, topic: str) -> None:
+    _wa_send_free_form(
+        phone,
+        f"✦ Great choice! Generating your blog post on:\n\n*{topic}*\n\nThis may take a moment...",
+    )
+
+
+def start_custom_link_topic(workflow_id: str, url: str, note: str = "") -> None:
+    """
+    Background task after a pasted link in waiting_custom (the webhook has
+    already claimed waiting_custom → generating, so this runs once). Reads
+    the page's headline with a strict timeout; if that gives a usable topic
+    the run carries on exactly like a picked topic, with the link as its
+    first source. Otherwise the client is asked to type the headline and the
+    run goes back to waiting_custom.
+    """
+    wf = wf_get(workflow_id) or {}
+    phone = wf.get("user_phone", "")
+    topic = tp.custom_topic_from_page(_fetch_link_page(url), note)
+    if not topic:
+        if wf_claim_status(workflow_id, "generating", "waiting_custom"):
+            _wa_send_free_form(phone, "Sorry, we couldn't read that link. Please type the headline or "
+                                      "your topic in a sentence instead — or reply CANCEL to go back to the list.")
+        return
+    topics = wf.get("topics") or []
+    wf_update(workflow_id, topics=topics + [tp.custom_topic_card(topic, url=url, note=note)],
+              selected_index=len(topics), selected_topic=topic)
+    _send_generating_note(phone, topic)
+    generate_and_send_blog(workflow_id)
 
 
 def research_focus_topics(workflow_id: str, api_key: str = "", gemini_model: str = "") -> None:
@@ -462,7 +533,7 @@ def research_focus_topics(workflow_id: str, api_key: str = "", gemini_model: str
         if clerk_user_id and not is_demo:
             niche, audience, custom = (profile.get("niche_json") or None, profile.get("audience_json") or None,
                                        profile.get("custom_topics") or None)
-        brief = ctx.get("brief") or _audience_brief_for_run(
+        brief = clean_brief(ctx.get("brief")) or _audience_brief_for_run(
             profile, clerk_user_id, brand, page_summary, eff_key, eff_model,
             persist=bool(clerk_user_id) and not is_demo,
             niche_profile=niche, audience_profile=audience, custom_topics=custom,
@@ -691,6 +762,71 @@ def _wa_poll_delivery(message_sid: str, workflow_id: str, delay: int = 6) -> Non
                 return
 
     threading.Thread(target=_poll, daemon=True).start()
+
+
+# Preview ordering. Twilio accepts each send at once, but WhatsApp delivers
+# them independently: in the 2026-12-28 Divyanetra run the Facebook preview
+# (with its image) arrived AFTER the Approve/Reject prompt sent ~1s later.
+# So each preview gets a short wait for its delivery before the next one is
+# sent, and Approve/Reject is held until every preview has settled — always
+# bounded, and the prompt is sent regardless when a wait runs out, so a slow
+# or offline phone delays the buttons but never loses them.
+_WA_SETTLED_STATUSES = ("delivered", "read", "failed", "undelivered")
+_PREVIEW_STEP_WAIT   = 12    # s per preview before the next is sent
+_PREVIEW_SETTLE_WAIT = 60    # s for all previews before Approve/Reject
+_POLL_INTERVAL       = 2
+_now, _sleep = time.monotonic, time.sleep     # patched in tests
+
+
+def _wa_message_status(message_sid: str) -> str:
+    """One Twilio status read for a message ('unknown' if it can't be read)."""
+    if not (message_sid and _TWILIO_SID):
+        return "unknown"
+    try:
+        r = _req.get(
+            f"https://api.twilio.com/2010-04-01/Accounts/{_TWILIO_SID}/Messages/{message_sid}.json",
+            auth=HTTPBasicAuth(_TWILIO_SID, _TWILIO_TOKEN), timeout=8,
+        )
+        return str(r.json().get("status") or "unknown")
+    except Exception as exc:
+        logger.warning("_wa_message_status %s: %s", message_sid, exc)
+        return "unknown"
+
+
+def _wa_wait_settled(sids: list, timeout: float) -> bool:
+    """Wait (polling) until every message has reached a final status
+    (delivered/read/failed/undelivered). True if all settled in time."""
+    pending  = [s for s in sids if s]
+    deadline = _now() + max(0.0, timeout)
+    while pending:
+        pending = [s for s in pending if _wa_message_status(s) not in _WA_SETTLED_STATUSES]
+        if not pending:
+            return True
+        left = deadline - _now()
+        if left <= 0:
+            return False
+        _sleep(min(_POLL_INTERVAL, left))
+    return True
+
+
+def _wa_send_previews_in_order(phone: str, previews: list, workflow_id: str = "") -> list:
+    """
+    Send [(body, media_url), ...] one at a time, each waiting (up to
+    _PREVIEW_STEP_WAIT) for the previous one's delivery so they arrive in
+    order. If one wait runs out the phone is probably offline, so the rest go
+    without per-message waits. Returns the SIDs that were accepted.
+    """
+    sids, step_waits = [], True
+    for body, media_url in previews:
+        sid = _wa_send_free_form(phone, body, media_url=media_url or "")
+        if not sid:
+            continue
+        sids.append(sid)
+        if step_waits and not _wa_wait_settled([sid], _PREVIEW_STEP_WAIT):
+            logger.info("WF %s: preview %s not delivered within %ss — sending the rest without waiting",
+                        workflow_id, sid, _PREVIEW_STEP_WAIT)
+            step_waits = False
+    return sids
 
 
 # ── Topic Research Agent (background task) ───────────────────────────────────
@@ -1277,62 +1413,47 @@ def generate_and_send_blog(
         meta_desc = blog.get("meta_description", "")
         excerpt   = (blog.get("article_content") or "")[:400]
 
+        previews = []
         if blog_cover_url:
-            _wa_send_free_form(phone, "🖼️ Blog cover image", media_url=blog_cover_url)
-
-        preview = (
+            previews.append(("🖼️ Blog cover image", blog_cover_url))
+        previews.append((
             f"✦ *Blog Preview*\n\n"
             f"*{seo_title}*\n\n"
             f"_{meta_desc}_\n\n"
             f"{excerpt}...\n\n"
-            f"Ref: #{workflow_id}"
-        )
-        _wa_send_free_form(phone, preview)
-
+            f"Ref: #{workflow_id}",
+            "",
+        ))
         # LinkedIn/Twitter caption previews — so the reviewer sees exactly
         # what will be published, including the shared hero image that goes
         # out attached to both.
         if linkedin_post:
-            _wa_send_free_form(
-                phone, f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}",
-                media_url=blog_cover_url,
-            )
-
+            previews.append((f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}", blog_cover_url))
         if twitter_post:
-            _wa_send_free_form(
-                phone, f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}",
-                media_url=blog_cover_url,
-            )
-
+            previews.append((f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}", blog_cover_url))
         if instagram_post:
-            _wa_send_free_form(
-                phone, f"📸 *Instagram Post Preview*\n\n{instagram_post}",
-                media_url=instagram_image_url,
-            )
-
+            previews.append((f"📸 *Instagram Post Preview*\n\n{instagram_post}", instagram_image_url))
         if facebook_post:
-            _wa_send_free_form(
-                phone, f"👍 *Facebook Post Preview*\n\n{facebook_post}",
-                media_url=facebook_image_url,
-            )
-
+            previews.append((f"👍 *Facebook Post Preview*\n\n{facebook_post}", facebook_image_url))
         if google_business_post:
             cta_label = google_business_cta.replace("_", " ").title() if google_business_cta else "Learn More"
-            _wa_send_free_form(
-                phone,
+            previews.append((
                 f"📍 *Google Business Profile Preview* (button: {cta_label})\n\n{google_business_post}",
-                media_url=google_business_image_url,
-            )
-
+                google_business_image_url,
+            ))
         # Podcast preview — the generated episode audio, sent as a WhatsApp
         # voice/audio message using the same URL that will be republished to
         # the website's CMS at approval time.
         if podcast_audio_url:
-            _wa_send_free_form(
-                phone,
-                "🎙️ Podcast preview attached — companion episode generated from this blog.",
-                media_url=podcast_audio_url,
-            )
+            previews.append(("🎙️ Podcast preview attached — companion episode generated from this blog.",
+                             podcast_audio_url))
+
+        preview_sids = _wa_send_previews_in_order(phone, previews, workflow_id)
+        # Approve / Reject must be the LAST message the client sees: hold it
+        # until every preview has settled (bounded — see _PREVIEW_SETTLE_WAIT).
+        if not _wa_wait_settled(preview_sids, _PREVIEW_SETTLE_WAIT):
+            logger.info("WF %s: not every preview settled within %ss — sending Approve/Reject anyway",
+                        workflow_id, _PREVIEW_SETTLE_WAIT)
 
         # Approve / Reject buttons when configured (sent minutes after the
         # client picked a topic, so the 24h window is open); the typed
