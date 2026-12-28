@@ -108,6 +108,52 @@ def _extract_entities(texts: list, min_topics: int = 2, protected: set | None = 
     return [n for n, _ in recurring]
 
 
+# How the writer should approach each topic type — threaded into the selected
+# topic's content_angle (see suggest_simple_topics and topic_engine.py).
+_ANGLE_BY_TYPE = {
+    "news": lambda t: (
+        f"This piece is a direct response to real, current news: "
+        f"{t.get('based_on', '')} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
+        f"Reference this specific event explicitly early in the article and explain "
+        f"concretely what it means for the reader — do not write generic evergreen advice."
+    ),
+    "explainer": lambda t: (
+        f"This is an evergreen explainer on: {t.get('based_on', '')}. Write clear, educational "
+        f"content that teaches the reader this concept from first principles — do not "
+        f"frame it as a reaction to a news event, there isn't one."
+    ),
+    "popular_topic": lambda t: (
+        f"This is a deep dive on {t.get('based_on', '')}, a topic genuinely popular and widely "
+        f"discussed in this space right now. Assume the reader has heard the term but wants real "
+        f"depth and nuance — not a beginner's first-principles explainer."
+    ),
+    "comparison": lambda t: (
+        f"This is a comparison piece: {t.get('based_on', '')}. Give the reader a genuinely useful "
+        f"decision framework with real tradeoffs — do not hedge with a wishy-washy 'it depends'; "
+        f"help them actually decide by the end of the article."
+    ),
+    "how_to": lambda t: (
+        f"This is a practical how-to guide on: {t.get('based_on', '')}. Give concrete, actionable "
+        f"steps the reader can actually follow — real specifics, not abstract advice."
+    ),
+    "mythbust": lambda t: (
+        f"This piece corrects a common misconception or mistake: {t.get('based_on', '')}. Take a "
+        f"clear, confident stance on what's actually true — do not hedge or both-sides it."
+    ),
+    "prediction": lambda t: (
+        f"This is a forward-looking prediction piece on: {t.get('based_on', '')}. Commit to a "
+        f"genuine, specific stance on where this is heading — avoid vague, safe hedging."
+    ),
+    # Topic Engine v2 (Phase 2): topics built from a question this client's
+    # audience actually asks (see topic_engine.py).
+    "audience_question": lambda t: (
+        f"This piece directly answers a question this audience actually asks: "
+        f"{t.get('audience_question') or t.get('based_on', '')}. Lead with a clear, practical answer, "
+        f"then the detail — anchored to the concrete example it is based on: {t.get('based_on', '')}."
+    ),
+}
+
+
 def suggest_simple_topics(
     website_name: str,
     api_key: str,
@@ -524,41 +570,6 @@ Return exactly {count} topic objects: {news_count} news-reactive (each based on 
     # run_content_generation), so this alone makes the selected article
     # follow through on whichever format was picked, instead of writing
     # generically regardless of what kind of piece this was meant to be.
-    _ANGLE_BY_TYPE = {
-        "news": lambda t: (
-            f"This piece is a direct response to real, current news: "
-            f"{t.get('based_on', '')} ({t.get('event_date', '')}, per {t.get('source', 'reporting')}). "
-            f"Reference this specific event explicitly early in the article and explain "
-            f"concretely what it means for the reader — do not write generic evergreen advice."
-        ),
-        "explainer": lambda t: (
-            f"This is an evergreen explainer on: {t.get('based_on', '')}. Write clear, educational "
-            f"content that teaches the reader this concept from first principles — do not "
-            f"frame it as a reaction to a news event, there isn't one."
-        ),
-        "popular_topic": lambda t: (
-            f"This is a deep dive on {t.get('based_on', '')}, a topic genuinely popular and widely "
-            f"discussed in this space right now. Assume the reader has heard the term but wants real "
-            f"depth and nuance — not a beginner's first-principles explainer."
-        ),
-        "comparison": lambda t: (
-            f"This is a comparison piece: {t.get('based_on', '')}. Give the reader a genuinely useful "
-            f"decision framework with real tradeoffs — do not hedge with a wishy-washy 'it depends'; "
-            f"help them actually decide by the end of the article."
-        ),
-        "how_to": lambda t: (
-            f"This is a practical how-to guide on: {t.get('based_on', '')}. Give concrete, actionable "
-            f"steps the reader can actually follow — real specifics, not abstract advice."
-        ),
-        "mythbust": lambda t: (
-            f"This piece corrects a common misconception or mistake: {t.get('based_on', '')}. Take a "
-            f"clear, confident stance on what's actually true — do not hedge or both-sides it."
-        ),
-        "prediction": lambda t: (
-            f"This is a forward-looking prediction piece on: {t.get('based_on', '')}. Commit to a "
-            f"genuine, specific stance on where this is heading — avoid vague, safe hedging."
-        ),
-    }
     for t in topics:
         builder = _ANGLE_BY_TYPE.get(t.get("topic_type", ""))
         if builder and t.get("based_on"):
