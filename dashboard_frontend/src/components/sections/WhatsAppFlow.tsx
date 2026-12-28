@@ -42,6 +42,10 @@ function stepIndex(status: Workflow['status']): number {
     case 'session_pending':
       return 0;
     case 'waiting_selection':
+    // Phase 3: still choosing a topic — loading page 2, or a Change focus.
+    case 'loading_more':
+    case 'waiting_focus':
+    case 'researching_focus':
       return 1;
     case 'generating':
       return 2;

@@ -293,6 +293,10 @@ const STATUS_COLOR: Record<string, 'emerald' | 'rose' | 'amber' | 'slate'> = {
   waiting_approval: 'amber',
   preview_sent: 'amber',
   waiting_selection: 'amber',
+  // Phase 3: two-page topic list + Change focus
+  loading_more: 'amber',
+  waiting_focus: 'amber',
+  researching_focus: 'amber',
   generating: 'amber',
   researching_topics: 'amber',
   submitted: 'slate',

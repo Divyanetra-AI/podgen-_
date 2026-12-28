@@ -141,6 +141,18 @@ if DB_AVAILABLE:
         # list is off). topic_batch_id identifies the pool.
         topic_pool                 = Column(JSONB, default=list)
         topic_batch_id             = Column(Text, default="")
+        # Phase 3 (two-page list + Change focus; see topic_picker.py):
+        # `topics` grows as pages are shown and never reorders, so a row tap
+        # always resolves to the topic it displayed. topic_batch_offset is
+        # where the current batch starts in `topics`, topic_page its page.
+        # topic_pool keeps every batch of the run (for the repeat check).
+        # topic_run_context = {"brief": <audience brief used>, "is_demo": bool}
+        # so a Change focus re-run uses the same brief and demo scoping.
+        topic_page                 = Column(Integer, default=1)
+        topic_batch_offset         = Column(Integer, default=0)
+        focus_override             = Column(Text, default="")
+        focus_resets               = Column(Integer, default=0)
+        topic_run_context          = Column(JSONB, default=dict)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -201,6 +213,11 @@ def _wf_to_dict(rec) -> dict:
         "topic_pool":     [{k: v for k, v in t.items() if k != "embedding"}
                            for t in (rec.topic_pool or []) if isinstance(t, dict)],
         "topic_batch_id": rec.topic_batch_id or "",
+        "topic_page":         rec.topic_page or 1,
+        "topic_batch_offset": rec.topic_batch_offset or 0,
+        "focus_override":     rec.focus_override or "",
+        "focus_resets":       rec.focus_resets or 0,
+        "topic_run_context":  rec.topic_run_context or {},
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -605,7 +622,7 @@ def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
                 .all()
             )
             history = []
-            for r in recs:
+            for run_no, r in enumerate(recs):
                 # selected_index defaults to -1 (nothing picked yet / never
                 # answered), so an unanswered run contributes no positive
                 # signal — but its topics still count as "already shown", which
@@ -625,11 +642,47 @@ def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
                             # run nobody ever replied to.
                             "selected":   (i == sel),
                             "answered":   (sel >= 0),
+                            # Which run it came from: with the 2-page list one
+                            # run can show 10 topics, so "ignored" signals are
+                            # counted per run (ai_research_service).
+                            "run":        run_no,
                         })
             return history
     except Exception as exc:
         logger.error("wf_get_recent_topic_history(%s): %s", clerk_user_id, exc)
         return []
+
+
+def wf_append_topic_batch(workflow_id: str, new_pool: list, batch_id: str, first_page: list) -> bool:
+    """
+    Phase 3 Change focus: add a new batch to this run without losing the old
+    one. Appends `new_pool` to topic_pool (kept raw here — _wf_to_dict strips
+    embeddings, so a read-modify-write through wf_get would drop the earlier
+    batches' embeddings the repeat check needs), appends `first_page` to
+    `topics`, and points topic_batch_offset at where the new batch starts.
+    Row-locked so it can't interleave with a webhook claim.
+    """
+    if not DB_AVAILABLE:
+        return False
+    try:
+        with get_db() as db:
+            if db is None:
+                return False
+            rec = (db.query(WorkflowModel).filter(WorkflowModel.id == workflow_id)
+                   .with_for_update().first())
+            if not rec:
+                return False
+            shown = list(rec.topics or [])
+            rec.topic_pool = list(rec.topic_pool or []) + list(new_pool or [])
+            rec.topic_batch_offset = len(shown)
+            rec.topics = shown + list(first_page or [])
+            rec.topic_batch_id = batch_id
+            rec.topic_page = 1
+            rec.updated_at = datetime.now(timezone.utc)
+            return True
+    except Exception as exc:
+        logger.error("wf_append_topic_batch(%s): %s", workflow_id, exc)
+        return False
 
 
 def wf_get_topic_history_window(clerk_user_id: str, days: int = 90, max_runs: int = 80) -> list:

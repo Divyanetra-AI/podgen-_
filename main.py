@@ -1199,12 +1199,19 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
         _wa_send_free_form,
         _wa_send_template,
         _CONTENT_TOPIC_PICKER,
-        _topic_index_from_reply,
+        _topic_engine_v2,
+        _topic_picker_v2,
         _topic_picker_variables,
+        focus_options,
         generate_and_send_blog,
         notify_publish_results,
+        research_focus_topics,
+        send_focus_question,
+        send_more_topics,
+        send_topic_page,
         _TMPL_TOPICS_LIST,
     )
+    import topic_picker as tp
 
     wf = wf_find_active_by_phone(sender_plain)
     if wf:
@@ -1236,10 +1243,14 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                 return _TWIML_OK
             topics = wf["topics"]
             sid = None
+            # Phase 3 (TOPIC_PICKER_V2): page 1 of the two-page list, falling
+            # back to its own numbered text; off = the 5-row list below.
+            if topics and _topic_picker_v2(sender_plain):
+                sid = send_topic_page(sender_plain, wf, 1)
             # Tap-to-choose list first (the reply just opened the 24h window,
             # so in-session content needs no Meta approval); the numbered text
             # and the approved topics-list template stay as fallbacks.
-            if topics and _CONTENT_TOPIC_PICKER:
+            if topics and not sid and _CONTENT_TOPIC_PICKER:
                 sid = _wa_send_template(
                     sender_plain, _CONTENT_TOPIC_PICKER,
                     _topic_picker_variables(wf.get("website_name", ""), topics),
@@ -1261,19 +1272,37 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                 wf_update(wf_id, status="error", error_detail="Failed to send topic list after consent reply")
             return _TWIML_OK
 
-        if status == "waiting_selection" and upper not in ("1", "2", "3", "4", "5"):
-            # A list-row tap that arrived without its row id: match the row's
-            # visible text back to the topic it shows.
-            idx = _topic_index_from_reply(text, wf["topics"] or [])
-            if idx is not None:
-                upper = str(idx + 1)
+        if status == "waiting_selection":
+            # Every list version is read here whatever TOPIC_PICKER_V2 says,
+            # so lists already in people's chats keep working after a
+            # rollback: p1_tN / p2_tN (two-page list), topic_N (5-row list),
+            # typed numbers, MORE, FOCUS, or a row's visible text.
+            # topic_picker.parse_selection_reply maps each to an absolute
+            # index into `topics` (which only ever grows — see topic_picker).
+            action = tp.parse_selection_reply(payload, text, wf)
 
-        if status == "waiting_selection" and upper in ("1", "2", "3", "4", "5"):
-            # User selected a topic number.
-            idx    = int(upper) - 1
-            topics = wf["topics"]
-            if 0 <= idx < len(topics):
-                selected = topics[idx]["title"]
+            if action[0] == "more":
+                # waiting_selection → loading_more is the lock: a double tap
+                # or a Twilio retry fails the claim and is ignored.
+                if wf_claim_status(wf_id, "waiting_selection", "loading_more"):
+                    send_more_topics(wf_id, sender_plain)
+                return _TWIML_OK
+
+            if action[0] == "focus":
+                if not _topic_engine_v2():
+                    _wa_send_free_form(sender_plain, "Changing the focus isn't available right now — "
+                                                     "reply with a number to pick one of your topics.")
+                elif int(wf.get("focus_resets") or 0) >= tp.MAX_FOCUS_RESETS:
+                    _wa_send_free_form(sender_plain, "You've already changed the focus once for this run. "
+                                                     "Reply with a number to pick a topic, or start a fresh "
+                                                     "run from your dashboard.")
+                elif wf_claim_status(wf_id, "waiting_selection", "waiting_focus"):
+                    send_focus_question(wf_id, sender_plain, wf)
+                return _TWIML_OK
+
+            if action[0] == "pick":
+                idx      = action[1]
+                selected = (wf["topics"] or [])[idx]["title"]
                 # Atomic waiting_selection → generating claim: two quick
                 # replies (or a Twilio retry) must not both start a run.
                 if not wf_claim_status(
@@ -1287,6 +1316,35 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                     f"*{selected}*\n\nThis may take a moment...",
                 )
                 background_tasks.add_task(generate_and_send_blog, wf_id)
+                return _TWIML_OK
+            # Anything else falls through, as before.
+
+        if status == "waiting_focus":
+            action = tp.parse_focus_reply(payload, text, focus_options(wf))
+            if action[0] == "cancel":
+                if wf_claim_status(wf_id, "waiting_focus", "waiting_selection"):
+                    _wa_send_free_form(sender_plain, "OK — your current topics are still open. "
+                                                     "Reply with a number to pick one.")
+            elif action[0] == "focus":
+                focus = action[1]
+                if wf_claim_status(
+                    wf_id, "waiting_focus", "researching_focus",
+                    focus_override=focus, focus_resets=int(wf.get("focus_resets") or 0) + 1,
+                ):
+                    _wa_send_free_form(sender_plain, f"Got it — finding new topics on:\n\n*{focus}*\n\n"
+                                                     "This takes about a minute and a half.")
+                    background_tasks.add_task(research_focus_topics, wf_id)
+            else:
+                _wa_send_free_form(sender_plain, "Reply with the focus you'd like in a few words, "
+                                                 "or CANCEL to keep your current topics.")
+            return _TWIML_OK
+
+        if status in ("loading_more", "researching_focus"):
+            # Working on it: taps and replies in this window are ignored so
+            # nothing can start twice. Only the slow one gets a note.
+            if status == "researching_focus":
+                _wa_send_free_form(sender_plain, "Still finding topics on your new focus — "
+                                                 "they'll arrive in about a minute.")
             return _TWIML_OK
 
         if status == "waiting_approval":

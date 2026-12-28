@@ -37,6 +37,7 @@ in this file relies on deferred/forward-reference type evaluation.
 import json
 import logging
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -86,9 +87,12 @@ from whatsapp_workflow_db import (
     wf_get,
     wf_get_recent_by_phone,
     wf_get_recent_topic_history,
+    wf_append_topic_batch,
+    wf_claim_status,
     wf_get_topic_history_window,
     wf_update,
 )
+import topic_picker as tp
 from zernio_db import db_get_zernio_profile
 from zernio_service import publish_to_linkedin as _zernio_publish
 from zernio_service import upload_media
@@ -126,6 +130,32 @@ def _topic_engine_v2() -> bool:
     behaviour: same prompts, same citation lookup, no evidence check.
     """
     return os.getenv("TOPIC_ENGINE_V2", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _phone_digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+def _topic_picker_v2(phone: str = "") -> bool:
+    """
+    Topic Engine v2, Phase 3: the two-page topic list (5 + "More topics" +
+    5 + "Change focus"). Read on every call, off unless set, like
+    TOPIC_ENGINE_V2. Off = today's 5-row list. The webhook understands the
+    new row ids either way, so lists already sent keep working after a
+    rollback. Change focus also needs TOPIC_ENGINE_V2 (it re-runs the engine).
+
+    On for everyone with TOPIC_PICKER_V2=true, or only for the numbers in
+    TOPIC_PICKER_V2_TEST_PHONES (comma-separated; compared by digits, so
+    "+91 98...", "whatsapp:+9198..." and "9198..." all match) — so the new
+    list can be tested live on one account without switching every client.
+    """
+    if os.getenv("TOPIC_PICKER_V2", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    digits = _phone_digits(phone)
+    if not digits:
+        return False
+    allow = {_phone_digits(x) for x in os.getenv("TOPIC_PICKER_V2_TEST_PHONES", "").split(",")}
+    return digits in allow
 
 
 def _client_home_page(url: str) -> dict | None:
@@ -214,6 +244,9 @@ _TMPL_OPENING        = os.getenv("TWILIO_TEMPLATE_OPENING_SID", "")         # {{
 _TMPL_DRAFT_REMINDER = os.getenv("TWILIO_TEMPLATE_DRAFT_REMINDER_SID", "")  # {{1}} draft title, {{2}} business — buttons approve / reject
 #   In-session content (sent only inside the 24h window, no Meta approval):
 _CONTENT_TOPIC_PICKER = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_SID", "")    # list: {{1}} business, {{2}}-{{6}} row names, {{7}}-{{11}} row descriptions
+_CONTENT_TOPIC_PICKER_P1 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P1_SID", "")  # Phase 3 page 1: 16 vars, rows p1_t1-5 + p1_more
+_CONTENT_TOPIC_PICKER_P2 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P2_SID", "")  # Phase 3 page 2: 16 vars, rows p2_t1-5 + p2_focus
+_CONTENT_FOCUS_PICKER    = os.getenv("TWILIO_CONTENT_FOCUS_PICKER_SID", "")     # Phase 3 Change focus: 7 vars, rows f1-f3 + f_cancel
 _CONTENT_DECISION     = os.getenv("TWILIO_CONTENT_DECISION_SID", "")        # buttons approve / reject: {{1}} title, {{2}} workflow ref
 _CONTENT_AD_PROPOSAL  = os.getenv("TWILIO_CONTENT_AD_PROPOSAL_SID", "")     # buttons approve_ad / set_budget / reject_ad: {{1}}-{{6}}, see _ad_proposal_variables
 
@@ -322,6 +355,148 @@ def _topic_index_from_reply(reply: str, topics: list) -> Optional[int]:
         if wanted in (_one_line(title).lower(), _short_label(title).lower()):
             return i
     return None
+
+
+# ── Phase 3: two-page list + Change focus (sending side) ─────────────────────
+# State transitions live in main.py's webhook (row-locked claims); these only
+# send and record what was sent. Rules and numbering: topic_picker.py.
+
+def send_topic_page(phone: str, wf: dict, page: int) -> Optional[str]:
+    """
+    Send page 1 or 2 of the current batch: the P1/P2 list when its template
+    is set up and the page has a full 5 topics (the templates have exactly 5
+    rows), otherwise the same topics as numbered text. Returns the message
+    SID, or None if nothing could be sent.
+    """
+    offset = int(wf.get("topic_batch_offset") or 0)
+    if page == 1:
+        items = (wf.get("topics") or [])[offset: offset + tp.PAGE_SIZE]
+    else:
+        items = tp.page_slice(wf.get("topic_pool") or [], wf.get("topic_batch_id", ""), 2)
+    if not items:
+        return None
+    business = wf.get("website_name", "")
+    template = _CONTENT_TOPIC_PICKER_P1 if page == 1 else _CONTENT_TOPIC_PICKER_P2
+    sid = None
+    if template and len(items) == tp.PAGE_SIZE:
+        sid = _wa_send_template(phone, template, tp.picker_variables(business, items))
+    if not sid:
+        if page == 1:
+            more = " or MORE for 5 more ideas" if tp.has_page2(wf) else ""
+            sid = _wa_send_free_form(phone, tp.numbered_text(
+                items, 1, f"Here are this week's topic ideas for {business or 'your business'}:",
+                f"Reply with a number (1-{len(items)}) to pick a topic{more}."))
+        else:
+            last = tp.PAGE_SIZE + len(items)
+            sid = _wa_send_free_form(phone, tp.numbered_text(
+                items, tp.PAGE_SIZE + 1, "5 more topic ideas:" if len(items) == tp.PAGE_SIZE else "More topic ideas:",
+                f"Reply with a number (1-{last}) to pick a topic, or FOCUS for topics on a different angle."))
+    return sid
+
+
+def send_more_topics(workflow_id: str, phone: str) -> None:
+    """
+    Page 2. The webhook has already claimed waiting_selection → loading_more,
+    so this runs once per tap. Page 2 is appended to `topics` only after it
+    was sent, and the status always returns to waiting_selection — a failed
+    send leaves the client on page 1, never stuck.
+    """
+    wf = wf_get(workflow_id) or {}
+    items = tp.page_slice(wf.get("topic_pool") or [], wf.get("topic_batch_id", ""), 2)
+    if not items:
+        wf_claim_status(workflow_id, "loading_more", "waiting_selection")
+        _wa_send_free_form(phone, "That's every topic for this run. Reply with a number (1-5) to pick one, "
+                                  "or FOCUS for topics on a different angle.")
+        return
+    sid = send_topic_page(phone, wf, 2)
+    if sid:
+        wf_claim_status(workflow_id, "loading_more", "waiting_selection",
+                        topics=(wf.get("topics") or []) + items, topic_page=2)
+    else:
+        logger.warning("send_more_topics: WF %s — page 2 send failed, staying on page 1", workflow_id)
+        wf_claim_status(workflow_id, "loading_more", "waiting_selection")
+
+
+def focus_options(wf: dict) -> list:
+    brief = (wf.get("topic_run_context") or {}).get("brief") or {}
+    return tp.focus_suggestions(brief, wf.get("focus_override", ""))
+
+
+def send_focus_question(workflow_id: str, phone: str, wf: dict) -> None:
+    """After the waiting_selection → waiting_focus claim: ask for the new
+    focus (list with 3 suggestions from the run's brief, else plain text)."""
+    options = focus_options(wf)
+    sid = None
+    if _CONTENT_FOCUS_PICKER and len(options) == 3:
+        sid = _wa_send_template(phone, _CONTENT_FOCUS_PICKER,
+                                tp.focus_variables(wf.get("website_name", ""), options))
+    if not sid:
+        sid = _wa_send_free_form(phone, tp.focus_prompt_text(options))
+    if not sid:
+        wf_claim_status(workflow_id, "waiting_focus", "waiting_selection")
+
+
+def research_focus_topics(workflow_id: str, api_key: str = "", gemini_model: str = "") -> None:
+    """
+    Background task after a Change focus reply (the webhook already moved
+    waiting_focus → researching_focus and saved focus_override). Re-runs the
+    Phase 2 engine with the focus, using this run's brief and demo scoping
+    (topic_run_context), and appends the new batch. Any failure puts the
+    client back on their existing topics with a message — never stuck.
+    """
+    wf = wf_get(workflow_id) or {}
+    phone = wf.get("user_phone", "")
+    focus = wf.get("focus_override", "")
+    eff_key, eff_model = api_key or _GEMINI_API_KEY, gemini_model or _GEMINI_MODEL
+    brand = wf.get("website_name") or "the website"
+    ctx = wf.get("topic_run_context") or {}
+    is_demo = bool(ctx.get("is_demo"))
+    clerk_user_id = wf.get("clerk_user_id", "")
+    page_summary = wf.get("page_summary", "")
+    try:
+        profile = {}
+        if clerk_user_id:
+            from business_profiles_db import db_get_business_profile
+            profile = db_get_business_profile(clerk_user_id) or {}
+        niche = audience = custom = None
+        if clerk_user_id and not is_demo:
+            niche, audience, custom = (profile.get("niche_json") or None, profile.get("audience_json") or None,
+                                       profile.get("custom_topics") or None)
+        brief = ctx.get("brief") or _audience_brief_for_run(
+            profile, clerk_user_id, brand, page_summary, eff_key, eff_model,
+            persist=bool(clerk_user_id) and not is_demo,
+            niche_profile=niche, audience_profile=audience, custom_topics=custom,
+        )
+        # The 90-day window already includes this run's shown topics; a run
+        # with no client id still mustn't re-offer what it just showed.
+        history = wf_get_topic_history_window(clerk_user_id) if clerk_user_id else [
+            {"title": t.get("title", ""), "based_on": t.get("based_on", ""), "topic_type": t.get("topic_type", ""),
+             "selected": False, "answered": False, "embedding": None}
+            for t in (wf.get("topics") or []) if isinstance(t, dict) and t.get("title")]
+        built = _retry_transient(
+            build_topic_pool,
+            api_key=eff_key, gemini_model=eff_model, business_name=brand, brief=brief,
+            history=history, focus=focus,
+            client_context=_client_context_loader(profile, bool(clerk_user_id) and not is_demo, page_summary,
+                                                  niche, audience, custom),
+            label="build_topic_pool(focus)",
+        )
+        if not wf_append_topic_batch(workflow_id, built["pool"], built["batch_id"], shown_topics(built["pool"])):
+            raise RuntimeError("could not store the new batch")
+        logger.info("research_focus_topics: WF %s — focus batch %s: %s",
+                    workflow_id, built["batch_id"], json.dumps(built["report"])[:1500])
+        sid = send_topic_page(phone, wf_get(workflow_id) or {}, 1)
+        wf_claim_status(workflow_id, "researching_focus", "waiting_selection")
+        if not sid:
+            logger.error("research_focus_topics: WF %s — new page 1 send failed", workflow_id)
+    except Exception as exc:
+        logger.warning("research_focus_topics: WF %s — failed: %s", workflow_id, exc)
+        if wf_claim_status(workflow_id, "researching_focus", "waiting_selection"):
+            _wa_send_free_form(
+                phone,
+                "Sorry, we couldn't find enough checked topics on that focus. Your earlier topics are "
+                "still open — reply with a number to pick one, or start a fresh run from your dashboard.",
+            )
 
 
 def _ad_proposal_variables(proposal: dict, campaign_id: str) -> dict:
@@ -657,7 +832,9 @@ def research_and_send_topics(
                     label="build_topic_pool",
                 )
                 topics = shown_topics(built["pool"])
-                wf_update(workflow_id, topic_pool=built["pool"], topic_batch_id=built["batch_id"])
+                wf_update(workflow_id, topic_pool=built["pool"], topic_batch_id=built["batch_id"],
+                          topic_page=1, topic_batch_offset=0,
+                          topic_run_context={"brief": brief, "is_demo": bool(is_demo)})
                 logger.info("research_and_send_topics: WF %s — v2 pool %s: %s",
                             workflow_id, built["batch_id"], json.dumps(built["report"])[:1500])
             except Exception as exc:
@@ -745,7 +922,9 @@ def research_and_send_topics(
             )
 
         sid = None
-        if _TMPL_TOPICS_LIST:
+        if _topic_picker_v2(phone):
+            sid = send_topic_page(phone, wf_get(workflow_id) or {"topics": topics, "website_name": brand}, 1)
+        if not sid and _TMPL_TOPICS_LIST:
             variables = {str(i + 1): topics[i]["title"] for i in range(min(5, len(topics)))}
             sid = _wa_send_template(phone, _TMPL_TOPICS_LIST, variables)
         if not sid:
