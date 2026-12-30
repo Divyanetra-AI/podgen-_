@@ -1082,6 +1082,10 @@ _INTERACTIVE_REPLIES = {
     "approve_ad":    "APPROVE AD",
     "reject_ad":     "REJECT AD",
     "set_budget":    "SET BUDGET",
+    "change_topic":   "CHANGE",
+    "create_another": "ANOTHER",
+    "switch_yes":     "YES",
+    "keep_current":   "KEEP",
     **{f"topic_{i}": str(i) for i in range(1, 6)},
 }
 
@@ -1194,8 +1198,17 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
     # ── Pipeline state-machine routing (new) ──────────────────────────────────
     # Check the workflows table first. If this sender has an active pipeline
     # workflow, handle it and return early without touching the approvals dict.
-    from whatsapp_workflow_db import wf_claim_status, wf_find_active_by_phone, wf_update
+    from whatsapp_workflow_db import wf_claim_status, wf_find_active_by_phone, wf_get, wf_update
     from whatsapp_workflow_routes import (
+        ANOTHER_HINT,
+        another_refusal,
+        begin_switch,
+        busy_note,
+        create_another_run,
+        recent_finished_run,
+        send_topic_list,
+        switch_cap_message,
+        topic_title,
         _wa_send_free_form,
         _wa_send_template,
         _CONTENT_TOPIC_PICKER,
@@ -1388,8 +1401,172 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                                                  "they'll arrive in about a minute.")
             return _TWIML_OK
 
+        ctx = dict(wf.get("topic_run_context") or {})
+        sel = int(wf.get("selected_index", -1) if wf.get("selected_index") is not None else -1)
+        sel_title = (wf.get("selected_topic") or "").strip()
+
+        if status in ("submitted", "researching_topics", "generating", "preview_sent"):
+            # Working on it. Never silent, and never two drafts: a second
+            # topic tapped while the first is being written (a double tap or
+            # a change of mind) gets a question, not a second generation.
+            if status in ("generating", "preview_sent"):
+                choice = tp.parse_choice_reply(payload, text) if ctx.get("pending_choice") else None
+                if choice is not None:
+                    pc = ctx.pop("pending_choice")
+                    if choice == 2:
+                        ctx["switch_after"] = pc["b"]
+                        wf_update(wf_id, topic_run_context=ctx)
+                        _wa_send_free_form(sender_plain, f"OK — I'll write *{topic_title(wf, pc['b'])}* instead. "
+                                                         "You'll get only that draft.")
+                    else:
+                        ctx.pop("switch_after", None)
+                        wf_update(wf_id, topic_run_context=ctx)
+                        _wa_send_free_form(sender_plain, f"OK — sticking with *{sel_title}*. "
+                                                         "Previews in a couple of minutes.")
+                    return _TWIML_OK
+                action = tp.parse_selection_reply(payload, text, wf)
+                if action[0] == "pick" and action[1] != sel:
+                    ctx["pending_choice"] = {"a": sel, "b": action[1]}
+                    wf_update(wf_id, topic_run_context=ctx)
+                    _wa_send_free_form(
+                        sender_plain,
+                        "You picked two topics — which one should I write?\n\n"
+                        f"*1* — {sel_title} (writing it now)\n*2* — {topic_title(wf, action[1])}\n\n"
+                        "Reply *1* or *2*. I'll only make one.",
+                    )
+                    return _TWIML_OK
+                busy_note(wf, sender_plain, f"Still writing your post on *{sel_title}* — "
+                                            "previews in a couple of minutes.")
+                return _TWIML_OK
+            busy_note(wf, sender_plain, "Your topics are on the way — they'll arrive in about a minute.")
+            return _TWIML_OK
+
+        if status in ("switch_selection", "confirm_switch"):
+            decision = tp.parse_decision_reply(payload, text, wf)
+            if decision[0] in ("approve", "reject"):
+                # An Approve/Reject tap on the draft above: leave the switch
+                # and decide on the current draft (handled just below).
+                if wf_claim_status(wf_id, status, "waiting_approval"):
+                    status = "waiting_approval"
+                else:
+                    return _TWIML_OK
+
+        if status == "switch_selection":
+            # CHANGE was tapped and the topic list re-sent: the next pick
+            # replaces the draft (switch cap applies); KEEP goes back.
+            if tp.parse_yes_keep(payload, text) == "keep":
+                if wf_claim_status(wf_id, "switch_selection", "waiting_approval"):
+                    _wa_send_free_form(sender_plain, f"OK — keeping your draft on *{sel_title}*. "
+                                                     "Reply *APPROVE* or *REJECT*.")
+                return _TWIML_OK
+            action = tp.parse_selection_reply(payload, text, wf)
+            if action[0] == "pick" and action[1] == sel:
+                _wa_send_free_form(sender_plain, "That's the topic of your current draft — pick a different one, "
+                                                 "or reply *KEEP* to keep the draft.")
+            elif action[0] == "pick":
+                if begin_switch(wf, sender_plain, action[1], "switch_selection"):
+                    background_tasks.add_task(generate_and_send_blog, wf_id)
+            elif action[0] == "own":
+                if int(ctx.get("topic_switches") or 0) >= tp.MAX_TOPIC_SWITCHES:
+                    wf_claim_status(wf_id, "switch_selection", "waiting_approval")
+                    _wa_send_free_form(sender_plain, switch_cap_message(wf))
+                elif wf_claim_status(wf_id, "switch_selection", "waiting_custom", topic_run_context={
+                        **ctx, "topic_switches": int(ctx.get("topic_switches") or 0) + 1}):
+                    send_custom_prompt(wf_id, sender_plain)
+            else:
+                _wa_send_free_form(sender_plain, "Pick one of the topics above (tap it or reply with its number), "
+                                                 "or reply *KEEP* to keep your current draft.")
+            return _TWIML_OK
+
+        if status == "confirm_switch":
+            answer = tp.parse_yes_keep(payload, text)
+            pending = ctx.get("pending_switch")
+            if answer == "yes" and pending is not None:
+                if begin_switch(wf, sender_plain, int(pending), "confirm_switch"):
+                    background_tasks.add_task(generate_and_send_blog, wf_id)
+            elif answer == "keep":
+                ctx.pop("pending_switch", None)
+                if wf_claim_status(wf_id, "confirm_switch", "waiting_approval", topic_run_context=ctx):
+                    _wa_send_free_form(sender_plain, f"OK — keeping your draft on *{sel_title}*. "
+                                                     "Reply *APPROVE* or *REJECT*.")
+            else:
+                action = tp.parse_selection_reply(payload, text, wf)
+                if action[0] == "pick" and action[1] != sel:
+                    ctx["pending_switch"] = action[1]           # they tapped yet another topic
+                    wf_update(wf_id, topic_run_context=ctx)
+                    pending = action[1]
+                _wa_send_free_form(sender_plain, f"Reply *YES* to make a new draft on *{topic_title(wf, int(pending or 0))}*, "
+                                                 f"or *KEEP* to keep your draft on *{sel_title}*.")
+            return _TWIML_OK
+
+        if status == "confirm_new":
+            # A tap on a finished run's topic list started this run: confirm
+            # before generating (a stray or double tap must not cost a draft).
+            answer = tp.parse_yes_keep(payload, text)
+            pending = ctx.get("pending_switch")
+            if answer == "yes" and pending is not None:
+                ctx.pop("pending_switch", None)
+                title = topic_title(wf, int(pending))
+                if wf_claim_status(wf_id, "confirm_new", "generating", selected_index=int(pending),
+                                   selected_topic=title, topic_run_context=ctx):
+                    _wa_send_free_form(sender_plain, f"✦ Great choice! Generating your blog post on:\n\n*{title}*"
+                                                     "\n\nThis may take a moment...")
+                    background_tasks.add_task(generate_and_send_blog, wf_id)
+            elif answer == "keep":
+                if wf_claim_status(wf_id, "confirm_new", "rejected", error_detail="new post not confirmed"):
+                    _wa_send_free_form(sender_plain, "OK — nothing started.")
+            else:
+                _wa_send_free_form(sender_plain, f"Reply *YES* to start a new post on "
+                                                 f"*{topic_title(wf, int(pending or 0))}*, or *NO*.")
+            return _TWIML_OK
+
         if status == "waiting_approval":
-            # User sent APPROVE or REJECT for the pipeline-generated blog.
+            # APPROVE / REJECT as before; plus: switch topic (capped, always
+            # confirmed), answer the double-tap question, and a helpful reply
+            # to anything else instead of silence.
+            if ctx.get("pending_choice"):
+                choice = tp.parse_choice_reply(payload, text)
+                if choice is not None:
+                    pc = ctx.pop("pending_choice")
+                    wf_update(wf_id, topic_run_context=ctx)
+                    wf["topic_run_context"] = ctx
+                    if choice == 2:
+                        if begin_switch(wf, sender_plain, int(pc["b"]), "waiting_approval"):
+                            background_tasks.add_task(generate_and_send_blog, wf_id)
+                    else:
+                        _wa_send_free_form(sender_plain, f"OK — your draft on *{sel_title}* is above. "
+                                                         "Reply *APPROVE* or *REJECT*.")
+                    return _TWIML_OK
+            decision = tp.parse_decision_reply(payload, text, wf)
+            if decision[0] == "change":
+                if int(ctx.get("topic_switches") or 0) >= tp.MAX_TOPIC_SWITCHES:
+                    _wa_send_free_form(sender_plain, switch_cap_message(wf))
+                elif wf_claim_status(wf_id, "waiting_approval", "switch_selection"):
+                    if not send_topic_list(sender_plain, wf):
+                        wf_claim_status(wf_id, "switch_selection", "waiting_approval")
+                        _wa_send_free_form(sender_plain, "Sorry — I couldn't load your topics. Your draft is still "
+                                                         "waiting: reply *APPROVE* or *REJECT*.")
+                return _TWIML_OK
+            if decision[0] == "pick":
+                if int(ctx.get("topic_switches") or 0) >= tp.MAX_TOPIC_SWITCHES:
+                    _wa_send_free_form(sender_plain, switch_cap_message(wf))
+                elif wf_claim_status(wf_id, "waiting_approval", "confirm_switch",
+                                     topic_run_context={**ctx, "pending_switch": decision[1]}):
+                    _wa_send_free_form(
+                        sender_plain,
+                        f"Make a new draft on *{topic_title(wf, decision[1])}* instead of *{sel_title}*?\n\n"
+                        "Reply *YES* to switch (the current draft won't be published), or *KEEP* to keep it.",
+                    )
+                return _TWIML_OK
+            if decision[0] == "same":
+                _wa_send_free_form(sender_plain, "That's the topic of your current draft — reply *APPROVE* to "
+                                                 "publish it, *REJECT* to decline, or *CHANGE* for another topic.")
+                return _TWIML_OK
+            if decision[0] == "none":
+                busy_note(wf, sender_plain, f"Your draft on *{sel_title}* is waiting for you. Reply *APPROVE* to "
+                                            "publish, *REJECT* to decline, or *CHANGE* to pick a different topic.",
+                          every_s=20)
+                return _TWIML_OK
             if upper.startswith("APPROVE"):
                 # Atomic claim: a double tap on the Approve button (or a
                 # Twilio retry) must not publish twice.
@@ -1421,7 +1598,8 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                     local_str = scheduled_at.astimezone(ZoneInfo(profile.get("timezone") or "Asia/Kolkata")).strftime("%I:%M %p")
                     _wa_send_free_form(
                         sender_plain,
-                        f"✅ Blog approved! It'll publish to LinkedIn, blog, and podcast at {local_str} today.",
+                        f"✅ Blog approved! It'll publish to LinkedIn, blog, and podcast at {local_str} today."
+                        + ("" if ctx.get("is_demo") else f"\n\n{ANOTHER_HINT}"),
                     )
             elif upper.startswith("REJECT"):
                 reason = text[6:].strip()
@@ -1429,9 +1607,34 @@ def _handle_whatsapp_webhook(From: str, Body: str, background_tasks: BackgroundT
                     return _TWIML_OK
                 _wa_send_free_form(
                     sender_plain,
-                    f"❌ Blog declined. Reason noted: {reason or '(none)'}",
+                    f"❌ Blog declined. Reason noted: {reason or '(none)'}"
+                    + ("" if ctx.get("is_demo") else f"\n\n{ANOTHER_HINT}"),
                 )
             return _TWIML_OK
+
+    if not wf:
+        # The run already ended (Approve/Reject): ANOTHER, or a tap on that
+        # run's topic list, starts a new run on the same topics — capped per
+        # day, and a tap is confirmed first so a stray tap costs nothing.
+        parent = recent_finished_run(sender_plain)
+        if parent:
+            if upper in tp.ANOTHER_WORDS:
+                new_id, why = create_another_run(sender_plain, parent, "waiting_selection")
+                if not new_id:
+                    _wa_send_free_form(sender_plain, another_refusal(why))
+                elif not send_topic_list(sender_plain, wf_get(new_id) or {}):
+                    wf_update(new_id, status="error", error_detail="Failed to send topic list for create-another")
+                    _wa_send_free_form(sender_plain, another_refusal("error"))
+                return _TWIML_OK
+            action = tp.parse_selection_reply(payload, text, parent)
+            if action[0] == "pick":
+                new_id, why = create_another_run(sender_plain, parent, "confirm_new", pending_idx=action[1])
+                if not new_id:
+                    _wa_send_free_form(sender_plain, another_refusal(why))
+                else:
+                    _wa_send_free_form(sender_plain, f"Start a new post on *{topic_title(parent, action[1])}*?\n\n"
+                                                     "Reply *YES* to start, or *NO*.")
+                return _TWIML_OK
 
     # ── Existing simple approval flow (unchanged logic, bug fixed) ─────────────
     # Bug fix: compare against `sender` (whatsapp:+NNNN) which is what

@@ -45,6 +45,16 @@ FOCUS_WORDS  = {"FOCUS", "CHANGE FOCUS", "NEW FOCUS"}
 CANCEL_WORDS = {"CANCEL", "NO", "BACK", "KEEP", "KEEP CURRENT TOPICS"}
 OWN_WORDS    = {"OWN", "WRITE YOUR OWN", "MY OWN", "CUSTOM", "MY TOPIC", "OWN TOPIC"}
 
+# After a draft exists: switch topic before deciding, or start another run
+# after deciding. Each switch / extra run is a full new draft (blog + images),
+# hence the caps.
+MAX_TOPIC_SWITCHES    = 2     # per run, before Approve/Reject
+MAX_EXTRA_RUNS_PER_DAY = 2    # "Create another" runs per client per 24h
+CHANGE_WORDS  = {"CHANGE", "CHANGE TOPIC", "SWITCH TOPIC", "OTHER TOPIC", "DIFFERENT TOPIC"}
+ANOTHER_WORDS = {"ANOTHER", "CREATE ANOTHER", "ANOTHER POST", "NEW POST", "ONE MORE"}
+YES_WORDS     = {"YES", "Y", "SWITCH", "OK", "SURE", "START"}
+KEEP_WORDS    = {"KEEP", "KEEP CURRENT", "NO", "N", "CANCEL", "STAY"}
+
 CUSTOM_MIN_CHARS = 12    # "hi" / "ok" / "thanks" are not a topic
 CUSTOM_MIN_WORDS = 3
 CUSTOM_MAX_CHARS = 200
@@ -381,3 +391,43 @@ def focus_prompt_text(suggestions: list) -> str:
     examples = ("\n\nFor example:\n" + "\n".join(lines) + "\n\nReply with a number, or") if lines else "\n\nReply with"
     return ("What should this week's topics focus on?" + examples
             + " your own focus in a few words. Reply CANCEL to keep your current topics.")
+
+
+def parse_decision_reply(payload: str, text: str, wf: dict) -> tuple:
+    """
+    A reply while a draft waits for Approve/Reject (`waiting_approval`):
+        ("approve",)  ("reject", reason)  ("change",)
+        ("pick", index)   another shown topic (a tap on the old list, a number, a title)
+        ("same",)         the topic the current draft is already about
+        ("none",)
+    """
+    upper = one_line(text).upper()
+    if upper.startswith("APPROVE"):
+        return ("approve",)
+    if upper.startswith("REJECT"):
+        return ("reject", one_line(text)[6:].strip())
+    if upper in CHANGE_WORDS:
+        return ("change",)
+    action = parse_selection_reply(payload, text, wf)
+    if action[0] == "pick":
+        return ("same",) if action[1] == int(wf.get("selected_index", -1)) else action
+    return ("none",)
+
+
+def parse_choice_reply(payload: str, text: str) -> Optional[int]:
+    """1 or 2 for the double-tap question ("which one should I write?"), else None."""
+    pid = (payload or "").strip().lower()
+    if pid in ("choice_1", "choice_2"):
+        return int(pid[-1])
+    upper = one_line(text).upper()
+    return int(upper) if upper in ("1", "2") else None
+
+
+def parse_yes_keep(payload: str, text: str) -> str:
+    """'yes', 'keep' or '' for a switch / start-new confirmation."""
+    upper = one_line(text).upper()
+    if upper in YES_WORDS:
+        return "yes"
+    if upper in KEEP_WORDS:
+        return "keep"
+    return ""
