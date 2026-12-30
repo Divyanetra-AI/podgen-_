@@ -32,6 +32,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable, List, Optional
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import google.generativeai as genai
@@ -43,6 +44,7 @@ from business_profiles_db import (
     db_generate_unique_public_slug,
     db_get_business_profile,
     db_get_business_profile_by_phone,
+    db_save_business_profile,
     db_upsert_business_profile,
 )
 import business_profiles_db  # noqa: F401 — registers BusinessProfile with Base.metadata
@@ -98,6 +100,23 @@ class ProfileUpdateRequest(BaseModel):
     anchor_weekday:  Optional[int] = None
 
 
+class WebsiteRequest(BaseModel):
+    business_name:    str
+    website_url:      str = ""
+    blog_path_prefix: str = "/blog"
+
+
+def _clean_blog_path(raw: str) -> str:
+    """Normalise to a leading-slash, no-trailing-slash segment so the canonical
+    URL builder can concatenate it blindly."""
+    prefix = (raw or "").strip()
+    if prefix:
+        prefix = ("/" + prefix.lstrip("/")).rstrip("/")
+        if len(prefix) > 60 or " " in prefix:
+            raise HTTPException(status_code=400, detail="The blog path must be a short URL path like /blog.")
+    return prefix or "/blog"
+
+
 def _clerk_id(session: dict) -> str:
     cid = session.get("_clerk_user_id") or session.get("_token", "")
     if not cid:
@@ -147,8 +166,11 @@ def _compute_first_next_run(run_hour_local: int, tz_name: str) -> datetime:
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
+    # Handlers are plain `def`, not `async def`: they do blocking database I/O,
+    # so FastAPI must run them in a worker thread or they stall every other
+    # request.
     @router.post("/api/business/plan")
-    async def set_plan(req: PlanRequest, session: dict = Depends(verify_session)):
+    def set_plan(req: PlanRequest, session: dict = Depends(verify_session)):
         plan = (req.plan or "").strip().lower()
         if plan not in PLAN_CADENCE:
             raise HTTPException(status_code=400, detail="plan must be 'starter', 'growth', or 'pro'.")
@@ -157,7 +179,8 @@ def create_router(verify_session: Callable) -> APIRouter:
         # Admins skip the review queue entirely — there's no one else to approve them.
         if is_super_admin(clerk_user_id):
             fields["approval_status"] = "approved"
-        db_upsert_business_profile(clerk_user_id, **fields)
+        if not db_upsert_business_profile(clerk_user_id, **fields):
+            raise HTTPException(status_code=500, detail="Failed to save your plan. Please try again.")
         logger.info("Plan set — user %s: %s", clerk_user_id[:14], plan)
         return {"success": True, "plan": plan, "cadence": PLAN_CADENCE[plan]}
 
@@ -322,14 +345,14 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "profile": saved}
 
     @router.get("/api/business/me")
-    async def get_me(session: dict = Depends(verify_session)):
+    def get_me(session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         profile = db_get_business_profile(clerk_user_id)
         # Lets the frontend route super admins straight to the dashboard
         # (Admin tab) instead of the onboarding / review screens.
         is_admin = is_super_admin(clerk_user_id)
         if not profile:
-            return {"onboarding_complete": False, "plan": "", "is_admin": is_admin}
+            return {"clerk_user_id": clerk_user_id, "onboarding_complete": False, "plan": "", "is_admin": is_admin}
         # Self-heal: admins auto-approve on set_plan(), but a profile row
         # created before approval_status existed (or before this admin was
         # added to SUPER_ADMIN_EMAILS) would otherwise be stuck at the
@@ -360,12 +383,49 @@ def create_router(verify_session: Callable) -> APIRouter:
         profile["is_admin"] = is_admin
         return profile
 
+    @router.post("/api/business/website")
+    def set_website(req: WebsiteRequest, session: dict = Depends(verify_session)):
+        """
+        Save which website this account publishes to and make sure it has a
+        public feed address (public_slug). Onboarding normally assigns one,
+        but admins skip onboarding and older profiles predate it, which left
+        the Connect Website screen with nothing to offer them.
+        """
+        clerk_user_id = _clerk_id(session)
+        name = req.business_name.strip()[:255]
+        if len(name) < 2:
+            raise HTTPException(status_code=400, detail="Enter your business name.")
+        url = req.website_url.strip()
+        if url:
+            if "://" not in url:
+                url = "https://" + url
+            parsed = urlparse(url)
+            if parsed.scheme not in ("http", "https") or "." not in (parsed.hostname or ""):
+                raise HTTPException(status_code=400, detail="Enter a full website address, like https://example.com.")
+        fields: dict = {
+            "business_name":    name,
+            "website_url":      url,
+            "blog_path_prefix": _clean_blog_path(req.blog_path_prefix),
+            "public_slug":      db_generate_unique_public_slug(clerk_user_id, name),
+        }
+        is_admin = is_super_admin(clerk_user_id)
+        if is_admin:
+            fields["approval_status"] = "approved"
+        saved = db_save_business_profile(clerk_user_id, **fields)
+        if not saved:
+            raise HTTPException(status_code=500, detail="Failed to save your website. Please try again.")
+        logger.info("Website set — user %s, slug %s", clerk_user_id[:14], saved["public_slug"])
+        return {"success": True, "profile": {**saved, "is_admin": is_admin}}
+
     @router.patch("/api/business/profile")
-    async def update_profile(req: ProfileUpdateRequest, session: dict = Depends(verify_session)):
+    def update_profile(req: ProfileUpdateRequest, session: dict = Depends(verify_session)):
         clerk_user_id = _clerk_id(session)
         current = db_get_business_profile(clerk_user_id)
         if not current:
-            raise HTTPException(status_code=404, detail="Complete onboarding before editing your profile.")
+            # Admins skip onboarding, so their row may not exist yet.
+            if not is_super_admin(clerk_user_id):
+                raise HTTPException(status_code=404, detail="Complete onboarding before editing your profile.")
+            current = {}
 
         fields: dict = {}
         if req.contact_name is not None:
@@ -375,16 +435,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         if req.website_url is not None:
             fields["website_url"] = req.website_url.strip()
         if req.blog_path_prefix is not None:
-            # Normalise to a leading-slash, no-trailing-slash segment so the
-            # canonical URL builder can concatenate it blindly.
-            prefix = req.blog_path_prefix.strip()
-            if prefix:
-                if not prefix.startswith("/"):
-                    prefix = "/" + prefix
-                prefix = prefix.rstrip("/")
-                if len(prefix) > 60 or " " in prefix:
-                    raise HTTPException(status_code=400, detail="blog_path_prefix must be a short URL path like '/blog'.")
-            fields["blog_path_prefix"] = prefix or "/blog"
+            fields["blog_path_prefix"] = _clean_blog_path(req.blog_path_prefix)
         if req.niche_summary is not None:
             fields["niche_summary"] = req.niche_summary.strip()
         if req.service_area is not None:
@@ -436,12 +487,14 @@ def create_router(verify_session: Callable) -> APIRouter:
             tz_name = fields.get("timezone", current.get("timezone", "Asia/Kolkata"))
             fields["next_run_at"] = _compute_first_next_run(run_hour_local, tz_name)
 
-        ok = db_upsert_business_profile(clerk_user_id, **fields)
-        if not ok:
+        if not current:  # an admin's first save creates the row
+            fields["approval_status"] = "approved"
+        saved = db_save_business_profile(clerk_user_id, **fields)
+        if not saved:
             raise HTTPException(status_code=500, detail="Failed to save profile.")
 
         logger.info("Profile updated — user %s: %s", clerk_user_id[:14], list(fields.keys()))
-        return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
+        return {"success": True, "profile": saved}
 
     return router
 

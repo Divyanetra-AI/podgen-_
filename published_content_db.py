@@ -20,7 +20,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.published_content_db")
 
@@ -189,12 +189,29 @@ def db_upsert_published_content(
         return None
 
 
+def db_delete_published_content(clerk_user_id: str, workflow_id: str) -> bool:
+    """Take one item off the public feed. True unless the delete itself failed."""
+    if not DB_AVAILABLE or not clerk_user_id or not workflow_id:
+        return False
+    try:
+        with get_db() as db:
+            if db is None:
+                return False
+            db.query(PublishedContent).filter_by(
+                clerk_user_id=clerk_user_id, workflow_id=workflow_id,
+            ).delete()
+            return True
+    except Exception as exc:
+        logger.error("db_delete_published_content(%s,%s): %s", clerk_user_id, workflow_id, exc)
+        return False
+
+
 def db_list_published_content(clerk_user_id: str, content_type: str, limit: int = 20, offset: int = 0) -> list:
     """Newest-first (published_at desc), paginated."""
     if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -215,7 +232,7 @@ def db_count_published_content(clerk_user_id: str, content_type: str) -> int:
     if not DB_AVAILABLE or not clerk_user_id:
         return 0
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return 0
             return db.query(PublishedContent).filter_by(
@@ -230,7 +247,7 @@ def db_get_published_content_by_slug(clerk_user_id: str, content_type: str, slug
     if not DB_AVAILABLE or not clerk_user_id or not slug:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(PublishedContent).filter_by(

@@ -1,19 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Save, Check, Plus, X } from 'lucide-react';
-import { Card, CardHeader, Button, Field, Input, Textarea, ErrorBanner, PageHeader, Badge } from '../ui';
+import { Card, CardHeader, Button, Field, Input, Textarea, ErrorBanner, PageHeader, Badge, toast } from '../ui';
 import { patchBusinessProfile, setPlan } from '../../api';
+import { PLANS, type PaidPlan } from '../../lib/profile';
 import type { BusinessProfile } from '../../types';
 
-const PLANS: Array<{ id: 'starter' | 'growth' | 'pro'; label: string; sub: string }> = [
-  { id: 'starter', label: 'Starter', sub: 'Weekly cadence' },
-  { id: 'growth', label: 'Growth', sub: 'Every-3-days cadence' },
-  { id: 'pro', label: 'Pro', sub: 'Weekday cadence' },
-];
-
-export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () => Promise<void> }> = ({
-  profile,
-  onProfileChange,
-}) => {
+export const Settings: React.FC<{
+  profile: BusinessProfile;
+  onProfile: (fields: Partial<BusinessProfile>) => void;
+}> = ({ profile, onProfile }) => {
   const [contactName, setContactName] = useState(profile.contact_name || '');
   const [businessName, setBusinessName] = useState(profile.business_name || '');
   const [websiteUrl, setWebsiteUrl] = useState(profile.website_url || '');
@@ -23,7 +18,11 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
   const [newTopic, setNewTopic] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
-  const [changingPlan, setChangingPlan] = useState<string | null>(null);
+  // The plan the server last confirmed, and the newest click. Clicks show at
+  // once; only the latest one may settle what is on screen.
+  const confirmedPlan = useRef(profile.plan);
+  const latestPick = useRef(0);
+  const planQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [error, setError] = useState('');
 
   const saveProfile = async () => {
@@ -31,7 +30,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
     setError('');
     setProfileSaved(false);
     try {
-      await patchBusinessProfile({
+      const { profile: saved } = await patchBusinessProfile({
         contact_name: contactName,
         business_name: businessName,
         website_url: websiteUrl,
@@ -39,8 +38,9 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
         service_area: serviceArea,
         custom_topics: customTopics,
       });
-      await onProfileChange();
+      onProfile(saved);
       setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 2500);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save profile.');
     } finally {
@@ -63,17 +63,25 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
     setCustomTopics(customTopics.filter((t) => t !== topic));
   };
 
-  const handlePlanChange = async (plan: 'starter' | 'growth' | 'pro') => {
-    setChangingPlan(plan);
+  const handlePlanChange = (plan: PaidPlan) => {
+    if (plan === profile.plan) return;
+    const pick = ++latestPick.current;
     setError('');
-    try {
-      await setPlan(plan);
-      await onProfileChange();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to change plan.');
-    } finally {
-      setChangingPlan(null);
-    }
+    onProfile({ plan, cadence: PLANS.find((p) => p.id === plan)!.cadence });
+    // One at a time, in click order, so the last click is what gets stored.
+    planQueue.current = planQueue.current.then(async () => {
+      if (pick !== latestPick.current) return; // a newer click replaced this one
+      try {
+        const saved = await setPlan(plan);
+        confirmedPlan.current = saved.plan;
+        if (pick === latestPick.current) toast('Plan updated');
+      } catch (e) {
+        if (pick !== latestPick.current) return;
+        const back = confirmedPlan.current;
+        onProfile({ plan: back, cadence: PLANS.find((p) => p.id === back)?.cadence ?? '' });
+        setError(e instanceof Error ? e.message : 'Failed to change plan.');
+      }
+    });
   };
 
   return (
@@ -87,8 +95,8 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
 
       <Card className="mb-5">
         <CardHeader title="Business profile" />
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Your name">
               <Input value={contactName} onChange={(e) => setContactName(e.target.value)} />
             </Field>
@@ -96,15 +104,15 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
               <Input value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
             </Field>
           </div>
-          <Field label="Company domain / website">
+          <Field label="Website">
             <Input value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} />
           </Field>
-          <Field label="Niche / positioning summary">
+          <Field label="What your business does">
             <Textarea rows={3} value={niche} onChange={(e) => setNiche(e.target.value)} />
           </Field>
           <Field
             label="Service area"
-            hint="Neighborhood, city, or region you serve — grounds your Google Business Profile posts for local search."
+            hint="The area or city you serve. We use it in your Google Business posts."
           >
             <Input
               value={serviceArea}
@@ -114,7 +122,7 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
           </Field>
           <Field
             label="Content topics"
-            hint="Specific topics your content should cover — e.g. AI Agentics, LLMs, Software Development. These are required coverage alongside your auto-detected niche above, not a replacement for it — the niche summary is inferred from your website, this is what you tell it directly."
+            hint="Subjects you always want covered, on top of what we work out from your description above."
           >
             <div className="flex gap-2">
               <Input
@@ -159,32 +167,34 @@ export const Settings: React.FC<{ profile: BusinessProfile; onProfileChange: () 
       </Card>
 
       <Card>
-        <CardHeader title="Plan & billing" />
-        <div className="p-6">
-          <div className="grid grid-cols-3 gap-3">
-            {PLANS.map((p) => {
-              const isCurrent = profile.plan === p.id;
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => handlePlanChange(p.id)}
-                  disabled={changingPlan !== null}
-                  className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                    isCurrent ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 hover:border-slate-300'
+        <CardHeader title="Plan" sub="How often new content is prepared for you. Changes apply straight away." />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-5 sm:p-6" role="radiogroup" aria-label="Plan">
+          {PLANS.map((p) => {
+            const current = profile.plan === p.id;
+            return (
+              <button
+                key={p.id}
+                role="radio"
+                aria-checked={current}
+                onClick={() => handlePlanChange(p.id)}
+                className={`flex items-start justify-between gap-3 rounded-2xl border p-4 text-left transition-colors cursor-pointer ${
+                  current ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600' : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <span>
+                  <span className="block font-bold text-slate-900">{p.label}</span>
+                  <span className="block text-sm text-slate-600 mt-0.5">{p.rhythm}</span>
+                </span>
+                <span
+                  className={`mt-0.5 grid place-items-center w-5 h-5 rounded-full border shrink-0 ${
+                    current ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-bold text-slate-900">{p.label}</span>
-                    {isCurrent && <Badge color="emerald">Current</Badge>}
-                  </div>
-                  <div className="text-xs text-slate-500">{p.sub}</div>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-xs text-slate-400 mt-4">
-            Plan changes take effect immediately; a new plan may require admin re-approval.
-          </p>
+                  {current && <Check className="w-3 h-3" strokeWidth={3} />}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </Card>
     </div>

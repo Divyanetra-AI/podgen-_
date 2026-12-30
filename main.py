@@ -1,13 +1,14 @@
 from fastapi import FastAPI, HTTPException, Header, Depends, Form, BackgroundTasks, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 import google.generativeai as genai
 from dotenv import load_dotenv
-import os, json, secrets, base64, math
+import os, json, secrets, base64, hashlib, math
 from datetime import datetime, timedelta, timezone
 
 load_dotenv()
@@ -175,19 +176,43 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
 
+class _SelectiveGZip(GZipMiddleware):
+    """Compress text (HTML, JS, CSS, JSON). Images and fonts are left alone, as
+    is generated podcast audio: compressing up to ~100 MB of it would hold up
+    every other request for no real saving."""
+
+    _SKIP_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".ttf", ".woff2", ".mp3", ".wav")
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if path.endswith(self._SKIP_SUFFIXES) or path == "/api/generate/audio":
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
 @app.middleware("http")
-async def _no_cache_built_bundles(request, call_next):
-    """landing.js/css and dashboard.js/css are built with fixed (non-hashed)
-    filenames — see the "why" comment in vite.config.ts in each frontend
-    project — so a rebuild overwrites the same URL. Without this, browsers
-    can keep serving a stale cached copy after a deploy since StaticFiles
-    sends no Cache-Control by default; ETag/Last-Modified are already
-    present, so "no-cache" (revalidate every time) still gets a fast 304
-    when nothing changed, just never silently serves a stale bundle."""
+async def _static_cache_headers(request, call_next):
+    """The built bundles keep the same filenames on every rebuild (see each
+    vite.config.ts), so root() links to them as `...?v=<content hash>`: a new
+    build is a new URL, and a given URL can be cached for good. Asked for
+    without that, they are revalidated every time so nobody is ever served a
+    stale bundle."""
     response = await call_next(request)
-    if request.url.path.startswith(("/static/landing/", "/static/dashboard/")):
-        response.headers["Cache-Control"] = "no-cache"
+    path = request.url.path
+    if response.status_code not in (200, 304):
+        return response
+    if path.startswith(("/static/landing/", "/static/dashboard/")):
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
+        )
+    elif path.startswith("/static/brand/"):
+        response.headers["Cache-Control"] = "public, max-age=86400"
     return response
+
+
+# Added last so it wraps everything above.
+app.add_middleware(_SelectiveGZip, minimum_size=1000, compresslevel=5)
 
 SERVER_KEY   = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
@@ -523,7 +548,7 @@ _LEAD_NOTIFY_NUMBER = "+919217436471"
 
 @app.post("/api/leads")
 @_public_content_limiter.limit("5/minute;30/day")
-async def create_lead(request: Request, req: LeadRequest, background_tasks: BackgroundTasks):
+def create_lead(request: Request, req: LeadRequest, background_tasks: BackgroundTasks):
     """
     Unauthenticated, public — static/demo.html's "Not ready to sign up yet?"
     form. Deliberately outside Clerk/business_profiles entirely: this exists
@@ -587,7 +612,7 @@ def _fetch_clerk_email(clerk_user_id: str) -> str:
 
 
 @app.post("/api/user/sync")
-async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session)):
+def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session)):
     """
     Persist authenticated Clerk user into the users table.
 
@@ -618,11 +643,13 @@ async def user_sync(req: UserSyncRequest, session: dict = Depends(verify_session
         print(f"[NetraSocial] /api/user/sync — db error: {exc}")
         raise HTTPException(status_code=500, detail=f"DB sync failed: {exc}")
 
-    return {"ok": True, "clerk_user_id": clerk_user_id}
+    # is_admin: on someone's very first sign-in, /api/business/me can answer
+    # before their email is stored here, so the page double-checks with this.
+    return {"ok": True, "clerk_user_id": clerk_user_id, "is_admin": is_super_admin(clerk_user_id)}
 
 
 @app.get("/api/user/settings")
-async def user_settings_endpoint(session: dict = Depends(verify_session)):
+def user_settings_endpoint(session: dict = Depends(verify_session)):
     return {
         "username":     session.get("username", ""),
         "website_name": session.get("website_name", ""),
@@ -631,7 +658,7 @@ async def user_settings_endpoint(session: dict = Depends(verify_session)):
 
 
 @app.post("/api/save-settings")
-async def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify_session)):
+def save_settings(req: SaveSettingsRequest, session: dict = Depends(verify_session)):
     session["website_name"] = req.website_name
     if req.api_key:
         session["api_key"] = req.api_key
@@ -937,7 +964,7 @@ async def notify_whatsapp(req: WhatsAppRequest, session: dict = Depends(verify_s
 
 
 @app.post("/api/notify/sms")
-async def notify_sms(req: WhatsAppRequest, session: dict = Depends(verify_session)):
+def notify_sms(req: WhatsAppRequest, session: dict = Depends(verify_session)):
     if not all([TWILIO_SID, TWILIO_TOKEN, TWILIO_SMS_FROM]):
         raise HTTPException(status_code=400, detail="Twilio SMS not configured. Add TWILIO_SMS_FROM to .env")
     clerk_user_id = session.get("_clerk_user_id", "")
@@ -1565,7 +1592,7 @@ async def test_whatsapp_send(req: WhatsAppRequest, session: dict = Depends(verif
 
 
 @app.get("/api/whatsapp/template-status")
-async def template_status(_session: dict = Depends(verify_session)):
+def template_status(_session: dict = Depends(verify_session)):
     if not TWILIO_TMPL_SID:
         return {"configured": False}
     import requests as req_lib
@@ -1594,12 +1621,46 @@ async def get_approval(approval_id: str, _session: dict = Depends(verify_session
     return record
 
 
+_BUNDLES = {
+    f"{name}_{ext}": f"static/{name}/{name}.{ext}"
+    for name in ("landing", "dashboard") for ext in ("js", "css")
+}
+_index_page: dict = {}
+
+
+def _render_index() -> dict:
+    """
+    static/index.html with the few facts its startup script needs written in:
+    the bundle URLs (see _static_cache_headers) and the public config it used
+    to make two extra requests for before it could even begin signing in.
+    Rebuilt only when one of the files changes.
+    """
+    files = ["static/index.html", *_BUNDLES.values()]
+    stamp = [os.stat(f).st_mtime_ns for f in files]
+    if _index_page.get("stamp") != stamp:
+        def _digest(path: str) -> str:
+            with open(path, "rb") as fh:
+                return hashlib.sha256(fh.read()).hexdigest()[:12]
+
+        boot = {
+            "bundles": {k: f"/{path}?v={_digest(path)}" for k, path in _BUNDLES.items()},
+            "clerkKey": CLERK_PUBLISHABLE_KEY,
+            "hasApiKey": bool(SERVER_KEY),
+        }
+        with open("static/index.html", encoding="utf-8") as fh:
+            html = fh.read().replace("/*NS_BOOT*/null", json.dumps(boot).replace("<", "\\u003c"), 1)
+        etag = f'W/"{hashlib.sha256(html.encode()).hexdigest()[:20]}"'
+        _index_page.update(stamp=stamp, html=html, etag=etag)
+    return _index_page
+
+
 @app.get("/")
-async def root():
-    return FileResponse(
-        "static/index.html",
-        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
-    )
+def root(request: Request):
+    page = _render_index()
+    headers = {"Cache-Control": "no-cache", "ETag": page["etag"]}
+    if page["etag"] in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    return HTMLResponse(page["html"], headers=headers)
 
 # Dedicated Google Ads landing page — deliberately separate from
 # landing_frontend's homepage rather than routing paid traffic there. A paid

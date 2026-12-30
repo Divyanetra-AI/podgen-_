@@ -13,34 +13,66 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/static/brand/apple-touch-icon.png">
 <meta name="theme-color" content="#059669">
 <meta name="description" content="NetraSocial turns your domain into a daily blog post, podcast episode and social fan-out — approved with one WhatsApp reply.">
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<!-- Only the sign-in and setup screens use these fonts, so they must not hold
+     up the first paint. -->
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <!-- landing.css and dashboard.css are two independently-built Tailwind
-     bundles. Loading both active at once silently corrupts each other's
+     bundles. Having both active at once silently corrupts each other's
      responsive utilities: source order within Tailwind's utilities layer is
      what makes e.g. ".hidden" (mobile-first base) lose to ".lg:flex"
      (breakpoint override) inside ONE build, but concatenating a SECOND
      build's own unconditional ".hidden" after the first build's conditional
-     ".lg:flex" reverses that — the second build's "hidden" wins regardless
-     of viewport width. The two screens they style are never visible at the
-     same time, so show() (below) enables only the one that's currently
-     needed and disables the other, rather than ever running both at once.
-     Both start inactive — see #bootScreen below for why neither is needed
-     at the very first paint — via `media="not all"` rather than `disabled`:
-     toggling `.disabled` on a <link> makes Chromium redo a full network
-     fetch every single time it's re-enabled (confirmed — every screen
-     transition back to a previously-shown screen re-fetched over the
-     network, causing a real, repeatable flash on e.g. closing the login
-     modal back to the landing page, not just a first-load issue). Toggling
-     `.media` instead only changes whether the already-fetched stylesheet's
-     rules are applied — no refetch, ever, after the first. The preload
-     hints are still required though: a <link> that starts with a
-     non-matching `media` and is never preloaded is never fetched at all,
-     even once JS later flips its `media` to match. -->
-<link rel="preload" as="style" href="/static/landing/landing.css">
-<link rel="preload" as="style" href="/static/dashboard/dashboard.css">
-<link rel="stylesheet" href="/static/landing/landing.css" id="landing-css" media="not all">
-<link rel="stylesheet" href="/static/dashboard/dashboard.css" id="dashboard-css" media="not all">
+     ".lg:flex" reverses that. The two screens are never visible together, so
+     show() (below) activates only the one that's needed.
+
+     They are <style> tags filled in by loadBundle(), not <link>s: a visitor
+     then only downloads the screen they are about to see, and toggling
+     `media` on a <style> never causes a refetch (toggling `.disabled` on a
+     <link> does, which flashed unstyled content on every switch). -->
+<style id="landing-css" media="not all"></style>
+<style id="dashboard-css" media="not all"></style>
+<script>
+// Runs before anything is painted, so the right downloads start immediately.
+window.NS=/*NS_BOOT*/null||{};  // filled in by main.py's _render_index()
+NS.bundles=NS.bundles||{
+  landing_js:'/static/landing/landing.js',landing_css:'/static/landing/landing.css',
+  dashboard_js:'/static/dashboard/dashboard.js',dashboard_css:'/static/dashboard/dashboard.css'};
+NS.loading={};NS.ready={};
+// Fetch one screen's CSS and JS, once. Resolves even if something failed, so
+// a bad connection can't leave the spinner up forever.
+function loadBundle(name){
+  return NS.loading[name]=NS.loading[name]||Promise.all([
+    fetch(NS.bundles[name+'_css']).then(r=>r.ok?r.text():Promise.reject(r.status))
+      .then(css=>{document.getElementById(name+'-css').textContent=css}),
+    new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.type='module';s.src=NS.bundles[name+'_js'];s.onload=res;s.onerror=rej;
+      document.head.appendChild(s);
+    })
+  ]).catch(e=>console.error('Could not load',name,e)).then(()=>{NS.ready[name]=true});
+}
+// Clerk serves its SDK from a domain encoded in the publishable key
+// (pk_test_<base64url(domain$)>); only that copy sets up window.Clerk itself.
+function loadClerk(key){
+  return NS.clerk=NS.clerk||new Promise((res,rej)=>{
+    const b64=key.replace(/^pk_(test|live)_/,'');
+    const domain=atob(b64.replace(/-/g,'+').replace(/_/g,'/')).replace(/\$+$/,'');
+    const s=document.createElement('script');
+    s.setAttribute('data-clerk-publishable-key',key);
+    s.src=`https://${domain}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js`;
+    s.crossOrigin='anonymous';s.onload=res;s.onerror=rej;document.head.appendChild(s);
+  });
+}
+// Has this browser been signed in, or is it in the middle of signing in?
+// Only then is it worth waiting for Clerk before showing anything; everyone
+// else sees the landing page straight away.
+NS.expectSession=(()=>{
+  try{
+    return !!(localStorage.getItem('ca_usr')||sessionStorage.getItem('ca_signin'))
+      ||/[?&]start=1(&|$)/.test(location.search)||/clerk|sso-callback/i.test(location.search+location.hash);
+  }catch{return true}
+})();
+</script>
 <style>
 :where(:not(#root,#root *,#dash-root,#dash-root *)),*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root{
@@ -597,6 +629,10 @@ body:has(#dashScreen.active){background:#ffffff}
 .status-badge.approved{background:rgba(5,150,105,.1);color:var(--p);border:1px solid rgba(5,150,105,.25)}
 .status-badge.rejected{background:rgba(220,38,38,.08);color:var(--err);border:1px solid rgba(220,38,38,.25)}
 </style>
+<script>
+loadBundle(NS.expectSession?'dashboard':'landing');
+if(NS.clerkKey)loadClerk(NS.clerkKey).catch(()=>{});
+</script>
 </head>
 <body>
 
@@ -622,7 +658,6 @@ body:has(#dashScreen.active){background:#ffffff}
 <div id="landingScreen" class="screen">
   <div id="root" style="width:100%"></div>
 </div>
-<script type="module" src="/static/landing/landing.js"></script>
 
 <!-- ═══════════ LOGIN ═══════════ -->
 <div id="loginScreen" class="screen">
@@ -878,7 +913,6 @@ body:has(#dashScreen.active){background:#ffffff}
   <div id="dash-root" style="width:100%"></div>
 
 </div>
-<script type="module" src="/static/dashboard/dashboard.js"></script>
 
 <!-- Loading overlay -->
 <div class="overlay" id="overlay">
@@ -910,7 +944,7 @@ const S = {
 window.S = S;
 
 // Clerk auth state
-let _clerk=null, _clerkReady=false, _clerkSession=null;
+let _clerk=null, _clerkReady=false, _clerkSession=null, _handledUser=null;
 const clerkAppearance={
   variables:{
     colorBackground:'#ffffff',colorPrimary:'#059669',
@@ -928,16 +962,30 @@ const clerkAppearance={
 const $  = id => document.getElementById(id);
 const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
+let _wantScreen='bootScreen';
 function show(id){
+  _wantScreen=id;
+  const bundle={landingScreen:'landing',dashScreen:'dashboard'}[id];
+  if(bundle&&!NS.ready[bundle]){
+    _activate('bootScreen');
+    loadBundle(bundle).then(()=>{if(_wantScreen===id)_activate(id)});
+    return
+  }
+  _activate(id);
+}
+function _activate(id){
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   $(id).classList.add('active');
   window.scrollTo(0,0);
   // Only one of landing.css/dashboard.css may be active at a time — see the
-  // comment on those <link> tags for why running both together breaks
+  // comment on those <style> tags for why running both together breaks
   // responsive utilities across the two builds.
   const lc=$('landing-css'),dc=$('dashboard-css');
   if(lc)lc.media=id==='landingScreen'?'all':'not all';
   if(dc)dc.media=id==='dashScreen'?'all':'not all';
+  // The landing page mounts while hidden, so its scroll animations need to
+  // measure again now that it has a size.
+  if(id==='landingScreen')window.dispatchEvent(new Event('resize'));
 }
 function load(on,msg='Generating…'){$('overlayMsg').textContent=msg;$('overlay').classList.toggle('on',on)}
 function toast(msg,type='ok'){
@@ -953,14 +1001,12 @@ async function getToken(){
   const s=_clerkSession||(_clerk&&_clerk.session);
   if(!s){console.warn('[Auth] getToken: no Clerk session available');return'';}
   const token=(await s.getToken())||'';
-  console.log('[Auth] token fetched:', token?`present (${token.slice(0,20)}...)`:'MISSING');
   _cachedToken=token;
   return token;
 }
 
 async function api(url,body){
   const token=await getToken();
-  console.log('[Auth] auth header attached to:', url, '| token present:', !!token);
   const r=await fetch(url,{method:'POST',
     headers:{'Content-Type':'application/json','Authorization':token?`Bearer ${token}`:''},
     body:JSON.stringify(body)});
@@ -988,6 +1034,7 @@ async function _ensureBusinessProfile(){
         const br=await fetch('/api/business/me',{headers:{Authorization:`Bearer ${token}`}});
         if(br.ok)S.businessProfile=await br.json();
       }catch(e){console.warn('[Business] profile fetch failed:',e.message)}
+      if(!S.businessProfile)_bpFetchPromise=null; // failed: let the next caller try again
       return S.businessProfile;
     })();
   }
@@ -1011,8 +1058,23 @@ async function handleClerkAuth(){
         email:u.primaryEmailAddress?.emailAddress||'',
         username:u.username||u.firstName||''
       })
+    }).then(r=>r.ok?r.json():{}).then(d=>{
+      // First ever sign-in of an admin: the profile was read before their
+      // email was stored, so read it again.
+      if(!d.is_admin||S.isAdmin)return;
+      S.businessProfile=null;_bpFetchPromise=null;
+      return openApp();
     }).catch(()=>{});
-    const r=await fetch('/api/user/settings',{headers:{Authorization:`Bearer ${token}`}});
+    if(S.pendingPlan){
+      try{await api('/api/business/plan',{plan:S.pendingPlan})}catch(e){}
+      S.pendingPlan=null;
+    }
+    // Together, not one after the other: each is a separate wait on the
+    // database, and the dashboard can't open until all of them are back.
+    const[r]=await Promise.all([
+      fetch('/api/user/settings',{headers:{Authorization:`Bearer ${token}`}}),
+      _ensureBusinessProfile()
+    ]);
     if(r.ok){
       const d=await r.json();
       S.site=d.website_name||localStorage.getItem('ca_site')||'';
@@ -1024,42 +1086,16 @@ async function handleClerkAuth(){
       // the onboarding-completeness check and could drop unonboarded users
       // straight into the dashboard.
     }
-    if(S.pendingPlan){
-      try{await api('/api/business/plan',{plan:S.pendingPlan})}catch(e){}
-      S.pendingPlan=null;
-    }
-    await _ensureBusinessProfile();
-    try{
-      const ar=await fetch('/api/admin/status',{headers:{Authorization:`Bearer ${token}`}});
-      if(ar.ok){
-        const{is_admin}=await ar.json();
-        S.isAdmin=!!is_admin;
-      }
-    }catch(e){console.warn('[Admin] status fetch failed:',e.message)}
+    S.isAdmin=!!(S.businessProfile&&S.businessProfile.is_admin);
   }catch(e){console.error('[Auth] handleClerkAuth error:', e);}
   localStorage.setItem('ca_usr',S.user);
 }
 
 async function initClerk(){
   try{
-    const r=await fetch('/api/clerk-config');
-    const{publishable_key}=await r.json();
-    console.log('[Clerk] Fetched publishableKey:',publishable_key?'present ('+publishable_key.slice(0,12)+'...)':'MISSING');
+    const publishable_key=NS.clerkKey||(await(await fetch('/api/clerk-config')).json()).publishable_key;
     if(!publishable_key){show('landingScreen');return;}
-    // Derive Clerk's own CDN URL from the publishable key.
-    // Key format: pk_test_<base64url(frontendApi$)> — only Clerk's own CDN
-    // auto-instantiates window.Clerk; jsdelivr does not in Clerk v5+.
-    const b64=publishable_key.replace(/^pk_(test|live)_/,'');
-    const frontendApi=atob(b64.replace(/-/g,'+').replace(/_/g,'/')).replace(/\$+$/,'');
-    await new Promise((res,rej)=>{
-      const s=document.createElement('script');
-      s.setAttribute('data-clerk-publishable-key',publishable_key);
-      s.src=`https://${frontendApi}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js`;
-      s.crossOrigin='anonymous';
-      s.onload=res;s.onerror=rej;document.head.appendChild(s)
-    });
-    console.log('window.Clerk =',window.Clerk);
-    console.log('publishableKey =',publishable_key);
+    await loadClerk(publishable_key);
     const Clerk=window.Clerk;
     await Clerk.load({publishableKey:publishable_key,appearance:clerkAppearance});
     console.log('[Clerk] Loaded successfully');
@@ -1074,9 +1110,18 @@ async function initClerk(){
     _clerk.addListener(({user,session})=>{
       if(user){
         _clerkSession=session||_clerk.session;
+        // Clerk fires this for every background token refresh and tab focus
+        // too. Signing in only needs handling once per user; repeating it
+        // refetched everything and jumped the page back to the top.
+        if(_handledUser===user.id)return;
+        _handledUser=user.id;
+        sessionStorage.removeItem('ca_signin');
         // Await handleClerkAuth first — it populates S.businessProfile/S.site,
         // which openApp()'s routing logic depends on.
-        handleClerkAuth().then(()=>openApp());
+        handleClerkAuth().then(()=>{
+          if(!S.businessProfile)_handledUser=null; // didn't work: try again next time
+          return openApp();
+        });
       }else if($('bootScreen').classList.contains('active')){
         // Definitively resolved: no active session. Only #bootScreen should
         // ever fall through to landingScreen here — if the user is on
@@ -1094,20 +1139,17 @@ async function initClerk(){
         if(new URLSearchParams(location.search).get('start')==='1'){
           openApp();
         }else{
+          sessionStorage.removeItem('ca_signin');
           show('landingScreen');
         }
       }
     });
-    if(!_clerk.user){
-      const el=$('clerk-mount');
-      if(el&&document.getElementById('loginScreen').classList.contains('active')&&!el.children.length){
-        console.log('[Clerk] mountSignIn started');
-        try{_clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'});console.log('[Clerk] mountSignIn success')}
-        catch(me){console.error('[Clerk] mountSignIn failed:',me)}
-      }
-    }
+    // They may have reached the sign-in screen while this was still loading.
+    if(!_clerk.user&&$('loginScreen').classList.contains('active'))mountSignIn();
   }catch(e){
     console.error('Clerk init:',e);
+    _clerkFailed=true;
+    if($('loginScreen').classList.contains('active'))mountSignIn();
     if($('bootScreen').classList.contains('active'))show('landingScreen');
   }
 }
@@ -1132,10 +1174,26 @@ function enterDash(){
   // request would 401. enterDash() only ever runs after handleClerkAuth()
   // has populated a real Clerk session, so this is the actual "safe to
   // fetch now" signal the dashboard bundle waits for (see App.tsx).
+  // Coming back in from the homepage (goSite below) starts at the dashboard's Home.
+  if($('landingScreen').classList.contains('active')&&!location.hash.startsWith('#dash/'))location.hash='#dash/overview';
   window.__dashReady=true;
   window.dispatchEvent(new Event('dash:ready'));
   show('dashScreen');
 }
+
+// The dashboard's logo: show the public homepage, still signed in. It gets its
+// own history entry so the browser's Back and Forward work across the two.
+function goSite(){
+  if(!location.hash.startsWith('#dash/'))history.replaceState(history.state,'','#dash/overview');
+  history.pushState({site:true},'','/');
+  show('landingScreen');
+}
+window.addEventListener('popstate',()=>{
+  if(!_clerk||!_clerk.user)return;
+  const on=id=>$(id).classList.contains('active');
+  if(on('landingScreen')&&location.hash.startsWith('#dash/'))openApp();
+  else if(on('dashScreen')&&history.state&&history.state.site)show('landingScreen');
+});
 
 // ════════════════════════════════════════
 // PLAN SELECTION + ONBOARDING
@@ -1374,21 +1432,33 @@ async function openApp(){
     show('setupScreen');return
   }
   show('loginScreen');
+  sessionStorage.setItem('ca_signin','1'); // Google sign-in leaves the page and comes back
+  loadBundle('dashboard'); // ready by the time they've signed in
+  mountSignIn();
+}
+
+let _signInMounted=false,_clerkFailed=false;
+function mountSignIn(){
   const el=$('clerk-mount');
-  if(_clerkReady&&_clerk&&el&&!el.children.length){
-    _clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'})
-  }else if(el&&!el.children.length){
-    el.innerHTML='<p style="color:var(--t3);text-align:center;padding:40px 20px;font-family:Inter,sans-serif">Loading sign-in…</p>'
+  if(_signInMounted)return;
+  if(_clerkReady){
+    el.innerHTML='';
+    _clerk.mountSignIn(el,{appearance:clerkAppearance,routing:'virtual'});
+    _signInMounted=true;
+  }else{
+    const msg=_clerkFailed?'Sign-in could not load. Check your connection and refresh the page.':'Loading sign-in…';
+    el.innerHTML=`<p style="color:var(--t3);text-align:center;padding:40px 20px;font-family:Inter,sans-serif">${msg}</p>`;
   }
 }
 
 async function init(){
-  // #bootScreen is already the active screen at first paint (set directly
-  // in the HTML) — initClerk() below is responsible for explicitly show()ing
-  // landingScreen once we definitively know there's no session, or the
-  // correct authenticated screen via openApp() once login resolves. Nothing
-  // here should show() anything itself, or it'd race those definitive calls.
-  try{const r=await fetch('/api/status');S.srvKey=(await r.json()).has_api_key}catch{}
+  // #bootScreen is what shows at first paint. Someone who may be signed in
+  // stays on it until initClerk() knows for sure and show()s the right
+  // screen, so they never see the marketing page flash by. Anyone else goes
+  // straight to the landing page while Clerk loads in the background.
+  if(!NS.expectSession)show('landingScreen');
+  S.srvKey='hasApiKey' in NS?NS.hasApiKey
+    :await fetch('/api/status').then(r=>r.json()).then(d=>d.has_api_key).catch(()=>false);
   await initClerk()
 }
 init();

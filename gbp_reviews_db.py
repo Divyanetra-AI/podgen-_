@@ -26,7 +26,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.gbp_reviews_db")
 
@@ -174,7 +174,7 @@ def db_get_gbp_review(review_id: str) -> Optional[dict]:
     if not DB_AVAILABLE or not review_id:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(GbpReview).filter_by(id=review_id).first()
@@ -188,7 +188,7 @@ def db_list_gbp_reviews(clerk_user_id: str, status: Optional[str] = None) -> lis
     if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             q = db.query(GbpReview).filter_by(clerk_user_id=clerk_user_id)
@@ -213,7 +213,7 @@ def db_find_pending_by_phone(phone: str, review_id: str = "") -> Optional[dict]:
     if not DB_AVAILABLE or not phone:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             if review_id:

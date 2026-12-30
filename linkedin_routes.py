@@ -73,7 +73,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     # ── GET /api/linkedin/auth-url ─────────────────────────────────────────────
     @router.get("/api/linkedin/auth-url")
-    async def get_auth_url(session: dict = Depends(verify_session)):
+    def get_auth_url(session: dict = Depends(verify_session)):
         """
         Return a LinkedIn OAuth authorization URL bound to this Clerk user.
         The frontend should open this URL in a popup window.
@@ -115,7 +115,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     # ── GET /auth/linkedin/callback ────────────────────────────────────────────
     @router.get("/auth/linkedin/callback", response_class=HTMLResponse)
-    async def linkedin_callback(
+    def linkedin_callback(
         code:              Optional[str] = Query(default=None),
         state:             Optional[str] = Query(default=None),
         error:             Optional[str] = Query(default=None),
@@ -232,7 +232,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     # ── GET /api/linkedin/status ───────────────────────────────────────────────
     @router.get("/api/linkedin/status")
-    async def linkedin_status(session: dict = Depends(verify_session)):
+    def linkedin_status(session: dict = Depends(verify_session)):
         """Return whether the current user has a stored LinkedIn token."""
         clerk_user_id = (
             session.get("_clerk_user_id") or session.get("_token", "")
@@ -249,7 +249,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     # ── POST /api/linkedin/disconnect ─────────────────────────────────────────
     @router.post("/api/linkedin/disconnect")
-    async def linkedin_disconnect(session: dict = Depends(verify_session)):
+    def linkedin_disconnect(session: dict = Depends(verify_session)):
         """Remove the stored LinkedIn token for the current user."""
         clerk_user_id = (
             session.get("_clerk_user_id") or session.get("_token", "")

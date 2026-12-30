@@ -7,7 +7,7 @@ as long as this module is imported before startup_event runs (guaranteed
 because cms_routes.py imports it at module level).
 
 Table design: one row per blog post saved to the internal CMS.
-Status lifecycle: draft → approved → published
+Status lifecycle: draft → approved → published, or → rejected (and back to draft)
 """
 from __future__ import annotations
 
@@ -17,15 +17,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.cms_content_db")
+
+CMS_STATUSES = ("draft", "approved", "published", "rejected")
 
 # ── ORM model ─────────────────────────────────────────────────────────────────
 
 if DB_AVAILABLE:
     from sqlalchemy import Column, DateTime, Integer, String, Text
     from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+    from sqlalchemy.orm import defer
     from database import Base  # type: ignore[attr-defined]
 
     class CmsPost(Base):
@@ -40,7 +43,9 @@ if DB_AVAILABLE:
         excerpt       = Column(Text,        default="")   # meta_description / summary
         focus_keyword = Column(String(255), default="")
         tags_json     = Column(Text,        default="[]") # JSON-encoded list of tag strings
-        status        = Column(String(20),  default="draft", index=True)  # draft|approved|published
+        status        = Column(String(20),  default="draft", index=True)  # one of CMS_STATUSES
+        content_type  = Column(String(10),  default="blog")   # blog | podcast (content = the script)
+        audio_url     = Column(Text,        default="")       # podcast only
         website_name  = Column(String(255), default="")
         word_count    = Column(Integer,     default=0)
         seo_score     = Column(Integer,     default=0)
@@ -77,6 +82,32 @@ def init_cms_content_tables() -> None:
 
 # ── CRUD helpers ──────────────────────────────────────────────────────────────
 
+def _post_to_dict(rec) -> dict:
+    """Everything except `content`, which list views never load."""
+    try:
+        tags = json.loads(rec.tags_json or "[]")
+    except Exception:
+        tags = []
+    return {
+        "id":            str(rec.id),
+        "clerk_user_id": rec.clerk_user_id or "",
+        "title":         rec.title,
+        "slug":          rec.slug,
+        "excerpt":       rec.excerpt,
+        "focus_keyword": rec.focus_keyword,
+        "tags":          tags,
+        "status":        rec.status,
+        "content_type":  rec.content_type or "blog",
+        "audio_url":     rec.audio_url or "",
+        "website_name":  rec.website_name,
+        "word_count":    rec.word_count,
+        "seo_score":     rec.seo_score,
+        "published_at":  rec.published_at.isoformat() if rec.published_at else None,
+        "created_at":    rec.created_at.isoformat() if rec.created_at else None,
+        "updated_at":    rec.updated_at.isoformat() if rec.updated_at else None,
+    }
+
+
 def db_save_cms_post(
     clerk_user_id: str,
     title:         str,
@@ -88,6 +119,7 @@ def db_save_cms_post(
     website_name:  str = "",
     word_count:    int = 0,
     seo_score:     int = 0,
+    content_type:  str = "blog",
 ) -> Optional[str]:
     """
     Insert a new CMS post with status='draft'.
@@ -111,6 +143,7 @@ def db_save_cms_post(
                 website_name  = (website_name or "")[:255],
                 word_count    = max(0, word_count),
                 seo_score     = max(0, min(100, seo_score)),
+                content_type  = content_type,
             )
             db.add(record)
             db.flush()
@@ -123,72 +156,51 @@ def db_save_cms_post(
     return None
 
 
-def db_list_cms_posts(
-    clerk_user_id: str,
-    status_filter: Optional[str] = None,
-) -> dict:
+def db_list_cms_posts(clerk_user_id: Optional[str], limit: int = 500) -> list:
     """
-    Return a list of posts for the user (without full content) plus status counts.
-
-    Returns:
-        {
-          "posts": [...],
-          "counts": {"total": int, "draft": int, "approved": int, "published": int}
-        }
+    Newest-first posts without their article text. clerk_user_id=None means
+    every client's posts, for the admin screen only.
     """
     if not DB_AVAILABLE:
-        return {"posts": [], "counts": {"total": 0, "draft": 0, "approved": 0, "published": 0}}
+        return []
+    try:
+        with get_read_db() as db:
+            if db is None:
+                return []
+            # `content` (the full article) is deferred: lists never use it.
+            q = db.query(CmsPost).options(defer(CmsPost.content))
+            if clerk_user_id is not None:
+                q = q.filter(CmsPost.clerk_user_id == clerk_user_id)
+            return [_post_to_dict(p) for p in q.order_by(CmsPost.created_at.desc()).limit(limit).all()]
+    except Exception as exc:
+        logger.error("db_list_cms_posts: %s", exc)
+    return []
+
+
+def db_update_cms_post(post_id: str, clerk_user_id: str, **fields) -> Optional[dict]:
+    """Change a post's title, content, excerpt, word count or audio. Returns the full post."""
+    if not DB_AVAILABLE:
+        return None
     try:
         with get_db() as db:
             if db is None:
-                return {"posts": [], "counts": {"total": 0, "draft": 0, "approved": 0, "published": 0}}
-
-            # All posts for this user (for counts)
-            all_posts = (
+                return None
+            rec = (
                 db.query(CmsPost)
-                .filter(CmsPost.clerk_user_id == clerk_user_id)
-                .order_by(CmsPost.created_at.desc())
-                .all()
+                .filter(CmsPost.id == uuid.UUID(post_id), CmsPost.clerk_user_id == clerk_user_id)
+                .first()
             )
-
-            counts = {"total": len(all_posts), "draft": 0, "approved": 0, "published": 0}
-            for p in all_posts:
-                if p.status in counts:
-                    counts[p.status] += 1
-
-            # Optionally filter
-            if status_filter and status_filter != "all":
-                display_posts = [p for p in all_posts if p.status == status_filter]
-            else:
-                display_posts = all_posts
-
-            posts = []
-            for p in display_posts:
-                try:
-                    tags = json.loads(p.tags_json or "[]")
-                except Exception:
-                    tags = []
-                posts.append({
-                    "id":           str(p.id),
-                    "title":        p.title,
-                    "slug":         p.slug,
-                    "excerpt":      p.excerpt,
-                    "focus_keyword":p.focus_keyword,
-                    "tags":         tags,
-                    "status":       p.status,
-                    "website_name": p.website_name,
-                    "word_count":   p.word_count,
-                    "seo_score":    p.seo_score,
-                    "published_at": p.published_at.isoformat() if p.published_at else None,
-                    "created_at":   p.created_at.isoformat() if p.created_at else None,
-                    "updated_at":   p.updated_at.isoformat() if p.updated_at else None,
-                })
-
-            return {"posts": posts, "counts": counts}
-
+            if not rec:
+                return None
+            for name in ("title", "content", "excerpt", "word_count", "audio_url"):
+                if name in fields:
+                    setattr(rec, name, fields[name])
+            rec.updated_at = datetime.now(timezone.utc)
+            db.flush()
+            return {**_post_to_dict(rec), "content": rec.content}
     except Exception as exc:
-        logger.error("db_list_cms_posts: %s", exc)
-    return {"posts": [], "counts": {"total": 0, "draft": 0, "approved": 0, "published": 0}}
+        logger.error("db_update_cms_post: %s", exc)
+    return None
 
 
 def db_update_cms_post_status(
@@ -203,7 +215,7 @@ def db_update_cms_post_status(
     """
     if not DB_AVAILABLE:
         return False
-    if new_status not in ("draft", "approved", "published"):
+    if new_status not in CMS_STATUSES:
         return False
     try:
         with get_db() as db:
@@ -258,44 +270,22 @@ def db_delete_cms_post(post_id: str, clerk_user_id: str) -> bool:
     return False
 
 
-def db_get_cms_post(post_id: str, clerk_user_id: str) -> Optional[dict]:
-    """Return a single post including full content. Returns None if not found."""
+def db_get_cms_post(post_id: str, clerk_user_id: Optional[str]) -> Optional[dict]:
+    """
+    One post including its full content, or None. clerk_user_id=None skips the
+    ownership check, for the admin screen only.
+    """
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
-            rec = (
-                db.query(CmsPost)
-                .filter(
-                    CmsPost.id == uuid.UUID(post_id),
-                    CmsPost.clerk_user_id == clerk_user_id,
-                )
-                .first()
-            )
-            if not rec:
-                return None
-            try:
-                tags = json.loads(rec.tags_json or "[]")
-            except Exception:
-                tags = []
-            return {
-                "id":           str(rec.id),
-                "title":        rec.title,
-                "slug":         rec.slug,
-                "content":      rec.content,
-                "excerpt":      rec.excerpt,
-                "focus_keyword":rec.focus_keyword,
-                "tags":         tags,
-                "status":       rec.status,
-                "website_name": rec.website_name,
-                "word_count":   rec.word_count,
-                "seo_score":    rec.seo_score,
-                "published_at": rec.published_at.isoformat() if rec.published_at else None,
-                "created_at":   rec.created_at.isoformat() if rec.created_at else None,
-                "updated_at":   rec.updated_at.isoformat() if rec.updated_at else None,
-            }
+            q = db.query(CmsPost).filter(CmsPost.id == uuid.UUID(post_id))
+            if clerk_user_id is not None:
+                q = q.filter(CmsPost.clerk_user_id == clerk_user_id)
+            rec = q.first()
+            return {**_post_to_dict(rec), "content": rec.content} if rec else None
     except Exception as exc:
         logger.error("db_get_cms_post: %s", exc)
     return None

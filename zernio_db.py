@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.zernio_db")
 
@@ -91,7 +91,7 @@ def db_get_zernio_profile(clerk_user_id: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(ZernioProfile).filter_by(clerk_user_id=clerk_user_id).first()
@@ -121,7 +121,7 @@ def db_get_clerk_user_id_by_zernio_profile_id(zernio_profile_id: str) -> Optiona
     if not DB_AVAILABLE or not zernio_profile_id:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(ZernioProfile).filter_by(zernio_profile_id=zernio_profile_id).first()
@@ -140,7 +140,7 @@ def db_list_googlebusiness_connected_profiles() -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -159,21 +159,3 @@ def db_list_googlebusiness_connected_profiles() -> list:
     except Exception as exc:
         logger.error("db_list_googlebusiness_connected_profiles: %s", exc)
         return []
-
-
-def db_delete_zernio_profile(clerk_user_id: str) -> bool:
-    """Remove the local Zernio mapping for a user (does not delete the remote profile)."""
-    if not DB_AVAILABLE:
-        return False
-    try:
-        with get_db() as db:
-            if db is None:
-                return False
-            rec = db.query(ZernioProfile).filter_by(clerk_user_id=clerk_user_id).first()
-            if rec:
-                db.delete(rec)
-                logger.info("Zernio profile mapping deleted for %s", clerk_user_id[:14])
-                return True
-    except Exception as exc:
-        logger.error("db_delete_zernio_profile: %s", exc)
-    return False

@@ -12,7 +12,7 @@ Routes:
   GET  /api/zernio/status       — connection state + org list / chosen org
   POST /api/zernio/select-org   — store which connected company page to post as
   POST /api/zernio/publish      — publish post_text to the chosen company page
-  POST /api/zernio/disconnect   — remove the local profile mapping
+  POST /api/zernio/disconnect   — disconnect ONE platform, leaving the others alone
 
 Flow (popup-based, mirrors linkedin_routes.py's OAuth popup pattern):
   1. Frontend calls POST /api/zernio/connect (Clerk Bearer token)
@@ -40,15 +40,15 @@ from pydantic import BaseModel
 
 import zernio_db  # noqa: F401 — registers ZernioProfile with Base.metadata
 from zernio_db import (
-    db_delete_zernio_profile,
     db_get_clerk_user_id_by_zernio_profile_id,
     db_get_zernio_profile,
     db_upsert_zernio_profile,
 )
 from zernio_service import (
     create_profile,
+    disconnect_account,
     get_connect_url,
-    list_accounts,
+    list_connected_accounts,
     list_organizations,
     publish_to_linkedin,
 )
@@ -113,6 +113,10 @@ class ConnectPlatformRequest(BaseModel):
     platform: str  # "twitter" | "instagram" | "googlebusiness" | "facebook"
 
 
+class DisconnectRequest(BaseModel):
+    platform: str  # "linkedin" | "twitter" | "instagram" | "googlebusiness" | "facebook"
+
+
 class PublishRequest(BaseModel):
     post_text: str
 
@@ -125,53 +129,49 @@ def _require_config() -> None:
         )
 
 
-def _check_extra_platforms(clerk_user_id: str, profile: dict) -> dict:
+# Which zernio_profiles columns hold each platform's connection.
+_PLATFORM_COLUMNS = {
+    "linkedin":       ("account_id", "organization_urn", "organization_name"),
+    "twitter":        ("twitter_account_id",),
+    "instagram":      ("instagram_account_id",),
+    "googlebusiness": ("googlebusiness_account_id",),
+    "facebook":       ("facebook_account_id",),
+}
+_EXTRA_PLATFORMS = ("twitter", "instagram", "googlebusiness", "facebook")
+
+
+def _extra_platform_state(profile: dict) -> dict:
+    return {f"{p}_connected": bool(profile.get(f"{p}_account_id")) for p in _EXTRA_PLATFORMS}
+
+
+def _adopt_new_accounts(clerk_user_id: str, profile: dict) -> dict:
     """
-    Lazily detect newly-connected Twitter/Instagram/Google Business/Facebook
-    accounts (same pattern as the LinkedIn account_id check above) and
-    persist them once found.
+    Store any account that is connected on Zernio's side but not yet recorded
+    here (the OAuth callback normally does this; this is the safety net), and
+    return the up-to-date profile. One Zernio request covers every platform.
     """
-    result = {
-        "twitter_connected":        bool(profile.get("twitter_account_id")),
-        "instagram_connected":      bool(profile.get("instagram_account_id")),
-        "googlebusiness_connected": bool(profile.get("googlebusiness_account_id")),
-        "facebook_connected":       bool(profile.get("facebook_account_id")),
-    }
-    if not _API_KEY:
-        return result
-
-    if not result["twitter_connected"]:
-        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "twitter")
-        if accounts:
-            db_upsert_zernio_profile(clerk_user_id, twitter_account_id=accounts[0]["account_id"])
-            result["twitter_connected"] = True
-
-    if not result["instagram_connected"]:
-        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "instagram")
-        if accounts:
-            db_upsert_zernio_profile(clerk_user_id, instagram_account_id=accounts[0]["account_id"])
-            result["instagram_connected"] = True
-
-    if not result["googlebusiness_connected"]:
-        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "googlebusiness")
-        if accounts:
-            db_upsert_zernio_profile(clerk_user_id, googlebusiness_account_id=accounts[0]["account_id"])
-            result["googlebusiness_connected"] = True
-
-    if not result["facebook_connected"]:
-        accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "facebook")
-        if accounts:
-            db_upsert_zernio_profile(clerk_user_id, facebook_account_id=accounts[0]["account_id"])
-            result["facebook_connected"] = True
-
-    return result
+    missing = [p for p, cols in _PLATFORM_COLUMNS.items() if not profile.get(cols[0])]
+    if not _API_KEY or not missing:
+        return profile
+    found = {}
+    for account in list_connected_accounts(_API_KEY, profile["zernio_profile_id"]) or []:
+        platform = account["platform"]
+        if platform in missing and account["account_id"]:
+            found.setdefault(_PLATFORM_COLUMNS[platform][0], account["account_id"])
+    if found:
+        db_upsert_zernio_profile(clerk_user_id, **found)
+    return {**profile, **found}
 
 
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
+    # Handlers are plain `def`, not `async def`: they do blocking network and
+    # database I/O, so FastAPI must run them in a worker thread or they stall
+    # every other request.
+
     @router.post("/api/zernio/connect")
-    async def zernio_connect(session: dict = Depends(verify_session)):
+    def zernio_connect(session: dict = Depends(verify_session)):
         """Get-or-create this user's Zernio profile and return a connect URL."""
         _require_config()
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
@@ -210,7 +210,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"url": auth_url}
 
     @router.post("/api/zernio/connect-platform")
-    async def zernio_connect_platform(req: ConnectPlatformRequest, session: dict = Depends(verify_session)):
+    def zernio_connect_platform(req: ConnectPlatformRequest, session: dict = Depends(verify_session)):
         """
         Get-or-create this user's Zernio profile and return a connect URL for
         an additional platform (Twitter, Instagram, Google Business Profile,
@@ -249,7 +249,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"url": auth_url}
 
     @router.get("/api/zernio/callback", response_class=HTMLResponse)
-    async def zernio_callback(
+    def zernio_callback(
         connected: str = "", profileId: str = "", accountId: str = "",
         adAccountId: str = "", adAccountName: str = "",
         error: str = "", error_message: str = "", platform: str = "",
@@ -298,25 +298,23 @@ def create_router(verify_session: Callable) -> APIRouter:
         return HTMLResponse(_callback_html(True))
 
     @router.get("/api/zernio/status")
-    async def zernio_status(session: dict = Depends(verify_session)):
+    def zernio_status(check: bool = True, session: dict = Depends(verify_session)):
         """
-        Return connection state. If the account is connected but no company
-        page has been chosen yet, return the list of pages to pick from.
-        Also reports Twitter/Instagram connection state — optional add-ons,
-        additive fields so the existing LinkedIn-only frontend logic is
-        unaffected.
+        Connection state for every Zernio platform.
+
+        check=false answers from our own database only, so the screen can paint
+        straight away. The default also asks Zernio about accounts we have not
+        recorded yet and, when no company page is chosen, which LinkedIn pages
+        can be picked.
         """
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         profile = db_get_zernio_profile(clerk_user_id)
         if not profile:
-            return {
-                "connected": False, "twitter_connected": False,
-                "instagram_connected": False, "googlebusiness_connected": False,
-                "facebook_connected": False,
-            }
+            return {"connected": False, **_extra_platform_state({})}
+        if check:
+            profile = _adopt_new_accounts(clerk_user_id, profile)
 
-        extra = _check_extra_platforms(clerk_user_id, profile)
-
+        extra = _extra_platform_state(profile)
         if profile["organization_urn"]:
             return {
                 "connected":         True,
@@ -324,23 +322,14 @@ def create_router(verify_session: Callable) -> APIRouter:
                 "organization_name": profile["organization_name"],
                 **extra,
             }
-
-        if not _API_KEY:
-            return {"connected": False, **extra}
-
-        account_id = profile["account_id"]
-        if not account_id:
-            accounts = list_accounts(_API_KEY, profile["zernio_profile_id"], "linkedin")
-            if not accounts:
-                return {"connected": False, "awaiting_org_selection": False, **extra}
-            account_id = accounts[0]["account_id"]
-            db_upsert_zernio_profile(clerk_user_id, account_id=account_id)
+        if not profile["account_id"]:
+            return {"connected": False, "awaiting_org_selection": False, **extra}
 
         # A connected personal profile is usable on its own — a company page
         # is optional (Zernio's publish API only needs an account_id; the
         # organizationUrn is an optional extra), not a hard requirement, since
         # not every business has (or wants) a separate LinkedIn Company Page.
-        orgs = list_organizations(_API_KEY, account_id)
+        orgs = list_organizations(_API_KEY, profile["account_id"]) if check and _API_KEY else []
         return {
             "connected":               True,
             "posting_as":              "personal",
@@ -351,7 +340,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         }
 
     @router.post("/api/zernio/select-org")
-    async def zernio_select_org(req: SelectOrgRequest, session: dict = Depends(verify_session)):
+    def zernio_select_org(req: SelectOrgRequest, session: dict = Depends(verify_session)):
         """Store which connected company page to publish to."""
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         profile = db_get_zernio_profile(clerk_user_id)
@@ -366,15 +355,46 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "connected": True}
 
     @router.post("/api/zernio/disconnect")
-    async def zernio_disconnect(session: dict = Depends(verify_session)):
-        """Remove the local Zernio profile mapping for the current user."""
+    def zernio_disconnect(req: DisconnectRequest, session: dict = Depends(verify_session)):
+        """
+        Disconnect ONE platform. Every other connection on this user's Zernio
+        profile is left exactly as it was.
+
+        The account is removed on Zernio's side first. Clearing only our own
+        column would not last: the next status check finds the account still
+        connected there and records it again. For the same reason every account
+        of that platform on this profile is removed, not just the stored one.
+        """
+        platform = req.platform.lower().strip()
+        columns = _PLATFORM_COLUMNS.get(platform)
+        if not columns:
+            raise HTTPException(
+                status_code=400,
+                detail=f"platform must be one of: {', '.join(_PLATFORM_COLUMNS)}.",
+            )
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
-        db_delete_zernio_profile(clerk_user_id)
-        logger.info("Zernio profile mapping removed — user: %s", clerk_user_id[:14])
-        return {"success": True, "connected": False}
+        profile = db_get_zernio_profile(clerk_user_id)
+        if not profile:
+            return {"success": True, "platform": platform}
+
+        if _API_KEY:
+            accounts = list_connected_accounts(_API_KEY, profile["zernio_profile_id"])
+            if accounts is None:
+                raise HTTPException(status_code=502, detail="Could not reach the connection service. Nothing was disconnected. Please try again.")
+            account_ids = {a["account_id"] for a in accounts if a["platform"] == platform and a["account_id"]}
+            if profile.get(columns[0]):
+                account_ids.add(profile[columns[0]])
+            for account_id in account_ids:
+                if not disconnect_account(_API_KEY, account_id):
+                    raise HTTPException(status_code=502, detail="That account could not be disconnected. Please try again.")
+
+        if not db_upsert_zernio_profile(clerk_user_id, **{c: "" for c in columns}):
+            raise HTTPException(status_code=500, detail="Failed to save the disconnection. Please try again.")
+        logger.info("Zernio %s disconnected — user: %s", platform, clerk_user_id[:14])
+        return {"success": True, "platform": platform}
 
     @router.post("/api/zernio/publish")
-    async def zernio_publish(req: PublishRequest, session: dict = Depends(verify_session)):
+    def zernio_publish(req: PublishRequest, session: dict = Depends(verify_session)):
         """
         Publish post_text to LinkedIn — the chosen company page if one is
         selected, otherwise the connected personal profile directly (a

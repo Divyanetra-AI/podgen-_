@@ -3,14 +3,15 @@ import type {
   AdCampaign,
   AdminClient,
   AdminClientDetail,
+  AdminContentPost,
   AdminScheduleFields,
   AdminWorkflowSummary,
   AudioResult,
   BlogResult,
   BusinessProfile,
-  CmsCounts,
   CmsPost,
   DemoLead,
+  GbpListing,
   GbpReview,
   LinkedInStatus,
   PodcastResult,
@@ -35,7 +36,8 @@ declare global {
       businessProfile?: BusinessProfile | null;
     };
     doLogout?: () => Promise<void>;
-    marked?: { parse: (s: string) => string };
+    /** Show the public homepage without signing out. */
+    goSite?: () => void;
   }
 }
 
@@ -76,7 +78,9 @@ export const getBusinessProfile = () => get<BusinessProfile>('/api/business/me')
 export const patchBusinessProfile = (fields: Partial<BusinessProfile>) =>
   patch<{ success: true; profile: BusinessProfile }>('/api/business/profile', fields);
 export const setPlan = (plan: 'starter' | 'growth' | 'pro') =>
-  post<{ success: true; plan: string; cadence: 'weekly' | 'daily' }>('/api/business/plan', { plan });
+  post<{ success: true; plan: BusinessProfile['plan']; cadence: string }>('/api/business/plan', { plan });
+export const setWebsite = (fields: { business_name: string; website_url: string; blog_path_prefix: string }) =>
+  post<{ success: true; profile: BusinessProfile }>('/api/business/website', fields);
 
 // ── Blog / Podcast generation ─────────────────────────────────────────────
 export const suggestTopics = (website_name: string, api_key?: string) =>
@@ -125,8 +129,7 @@ export const generateSocialSnippet = (
   });
 
 // ── Content Library (Internal CMS) ────────────────────────────────────────
-export const listCmsPosts = (status: 'all' | 'draft' | 'approved' | 'published' = 'all') =>
-  get<{ posts: CmsPost[]; counts: CmsCounts }>(`/api/internal/cms/posts?status=${status}`);
+export const listCmsPosts = () => get<{ posts: CmsPost[] }>('/api/internal/cms/posts').then((d) => d.posts);
 export const saveCmsPost = (params: {
   title: string;
   slug?: string;
@@ -137,8 +140,22 @@ export const saveCmsPost = (params: {
   website_name?: string;
   word_count?: number;
   seo_score?: number;
+  content_type?: CmsPost['content_type'];
 }) => post<{ success: true; post_id: string; status: 'draft' }>('/api/internal/cms/posts', params);
 export const getCmsPost = (id: string) => get<CmsPost>(`/api/internal/cms/posts/${id}`);
+export const updateCmsPost = (id: string, fields: { title?: string; content?: string; excerpt?: string }) =>
+  patch<CmsPost>(`/api/internal/cms/posts/${id}`, fields);
+export const uploadPodcastAudio = async (id: string, audio: Blob): Promise<CmsPost> => {
+  const token = (await window.getToken?.()) || '';
+  const res = await fetch(`/api/internal/cms/posts/${id}/audio`, {
+    method: 'POST',
+    headers: { 'Content-Type': audio.type, Authorization: token ? `Bearer ${token}` : '' },
+    body: audio,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.detail || `HTTP ${res.status}`, res.status);
+  return data as CmsPost;
+};
 export const updateCmsPostStatus = (id: string, status: CmsPost['status']) =>
   patch<{ success: true }>(`/api/internal/cms/posts/${id}/status`, { status });
 export const deleteCmsPost = (id: string) => del<{ success: true }>(`/api/internal/cms/posts/${id}`);
@@ -152,25 +169,30 @@ export const disconnectLinkedIn = () => post<{ success: true }>('/api/linkedin/d
 export const connectZernio = () => post<{ url: string }>('/api/zernio/connect');
 export const connectZernioPlatform = (platform: 'twitter' | 'instagram' | 'googlebusiness' | 'facebook') =>
   post<{ url: string }>('/api/zernio/connect-platform', { platform });
-export const getZernioStatus = () => get<ZernioStatus>('/api/zernio/status');
+/** check=false answers from our own records only, without asking each platform. */
+export const getZernioStatus = (check = true) => get<ZernioStatus>(`/api/zernio/status?check=${check}`);
 export const selectZernioOrg = (organization_urn: string, organization_name?: string) =>
   post<{ success: true }>('/api/zernio/select-org', { organization_urn, organization_name });
-export const disconnectZernio = () => post<{ success: true }>('/api/zernio/disconnect');
+export const disconnectZernio = (platform: 'linkedin' | 'twitter' | 'instagram' | 'googlebusiness' | 'facebook') =>
+  post<{ success: true }>('/api/zernio/disconnect', { platform });
 
 // ── Ads ────────────────────────────────────────────────────────────────────
 export const connectAds = (platform: 'metaads' | 'linkedinads') =>
   post<{ url: string }>('/api/ads/connect', { platform });
-export const getAdAccounts = () => get<{ accounts: AdAccount[] }>('/api/ads/accounts');
+export const disconnectAds = (platform: 'metaads' | 'linkedinads') =>
+  post<{ success: true }>('/api/ads/disconnect', { platform });
+export const getAdAccounts = () => get<{ accounts: AdAccount[] }>('/api/ads/accounts').then((d) => d.accounts);
 export const setAdBudget = (max_daily_budget: number) =>
   post<{ success: true; max_daily_budget: number }>('/api/ads/budget', { max_daily_budget });
-export const getAdCampaigns = () => get<{ campaigns: AdCampaign[] }>('/api/ads/campaigns');
+export const getAdCampaigns = () => 
+  get<{ campaigns: AdCampaign[] }>('/api/ads/campaigns').then((d) => d.campaigns);
 export const approveAdCampaign = (id: string) =>
   post<{ success: true; campaign: AdCampaign }>(`/api/ads/campaigns/${id}/approve`);
 export const rejectAdCampaign = (id: string) =>
   post<{ success: true; campaign: AdCampaign }>(`/api/ads/campaigns/${id}/reject`);
 
 // ── GBP review auto-responder ───────────────────────────────────────────────
-export const getGbpReviews = () => get<{ reviews: GbpReview[] }>('/api/gbp/reviews');
+export const getGbpOverview = () => get<{ connected: boolean; reviews: GbpReview[] }>('/api/gbp/overview');
 export const approveGbpReview = (id: string) =>
   post<{ success: true; review: GbpReview }>(`/api/gbp/reviews/${id}/approve`);
 export const rejectGbpReview = (id: string) =>
@@ -179,14 +201,11 @@ export const regenerateGbpReview = (id: string) =>
   post<{ success: true; review: GbpReview }>(`/api/gbp/reviews/${id}/regenerate`);
 
 // ── GBP listing optimization + review-request link ──────────────────────────
-export const getGbpListing = () =>
-  get<{ description: string; issues: string[]; categories: string; website: string }>('/api/gbp/listing');
+export const getGbpListing = () => get<GbpListing>('/api/gbp/listing');
 export const draftGbpDescription = () =>
   post<{ success: true; description: string }>('/api/gbp/listing/description/draft');
 export const applyGbpDescription = (description: string) =>
   post<{ success: true }>('/api/gbp/listing/description/apply', { description });
-export const getGbpReviewLink = () =>
-  get<{ review_url: string; message: string; whatsapp_share_url: string }>('/api/gbp/review-link');
 
 // ── WhatsApp pipeline ───────────────────────────────────────────────────────
 export const startWorkflow = (params: { url: string; user_phone?: string; website_name?: string; is_demo?: boolean }) =>
@@ -203,9 +222,10 @@ export const abandonWorkflow = (user_phone?: string) =>
   });
 
 // ── Admin ────────────────────────────────────────────────────────────────
-export const getAdminStatus = () => get<{ is_admin: boolean }>('/api/admin/status');
-export const getAdminLeads = () => get<{ leads: DemoLead[] }>('/api/admin/leads');
-export const getAdminClients = () => get<{ clients: AdminClient[] }>('/api/admin/clients');
+export const getAdminLeads = () => get<{ leads: DemoLead[] }>('/api/admin/leads').then((d) => d.leads);
+export const getAdminClients = () => get<{ clients: AdminClient[] }>('/api/admin/clients').then((d) => d.clients);
+export const getAdminContent = () => get<{ posts: AdminContentPost[] }>('/api/admin/content').then((d) => d.posts);
+export const getAdminContentPost = (id: string) => get<CmsPost>(`/api/admin/content/${id}`);
 export const reviewClient = (
   clerk_user_id: string,
   approval_status: 'approved' | 'rejected',
@@ -218,7 +238,7 @@ export const reviewClient = (
 export const getAdminClientDetail = (clerk_user_id: string) =>
   get<AdminClientDetail>(`/api/admin/clients/${clerk_user_id}`);
 export const getAdminClientWorkflows = (clerk_user_id: string) =>
-  get<{ workflows: AdminWorkflowSummary[] }>(`/api/admin/clients/${clerk_user_id}/workflows`);
+  get<{ workflows: AdminWorkflowSummary[] }>(`/api/admin/clients/${clerk_user_id}/workflows`).then((d) => d.workflows);
 export const triggerAdminRun = (clerk_user_id: string) =>
   post<{ success: true }>(`/api/admin/clients/${clerk_user_id}/trigger-run`);
 export const updateAdminSchedule = (clerk_user_id: string, fields: Partial<AdminScheduleFields>) =>

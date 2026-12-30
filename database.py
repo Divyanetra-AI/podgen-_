@@ -8,6 +8,7 @@ so the app still boots without a database configured.
 from __future__ import annotations
 
 import logging
+import time
 import os
 import uuid
 from contextlib import contextmanager
@@ -23,24 +24,54 @@ DB_AVAILABLE: bool = False
 
 engine        = None
 SessionLocal  = None
+ReadSessionLocal = None
+read_engine = None
 
 
-def _build_engine(url: str):
+def _build_engine(url: str, **options):
     from sqlalchemy import create_engine
 
     # Neon requires SSL; only inject connect_args when not already in the URL.
-    connect_args = {}
+    # Keepalives notice a dropped connection instead of hanging on it.
+    connect_args = {"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3}
     if "sslmode" not in url:
-        connect_args = {"sslmode": "require"}
+        connect_args["sslmode"] = "require"
 
-    return create_engine(
+    built = create_engine(
         url,
-        pool_pre_ping=True,   # detect stale connections before using them
         pool_size=5,
         max_overflow=10,
-        pool_recycle=300,     # Neon closes idle connections; recycle before that
+        pool_recycle=1800,    # idle ones are pinged below, so age alone rarely matters
         connect_args=connect_args,
+        **options,
     )
+    _ping_idle_connections(built)
+    return built
+
+
+# pool_pre_ping would test the connection before every single use, which costs
+# a full round trip each time. One used moments ago is still good, so only test
+# those that have been sitting idle.
+_PING_AFTER_IDLE_SECONDS = 30
+
+
+def _ping_idle_connections(target) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.exc import DisconnectionError
+
+    @event.listens_for(target, "checkin")
+    def _mark_used(_dbapi_conn, record):
+        record.info["last_used"] = time.monotonic()
+
+    @event.listens_for(target, "checkout")
+    def _ping_if_idle(dbapi_conn, record, _proxy):
+        last_used = record.info.get("last_used")
+        if last_used is None or time.monotonic() - last_used < _PING_AFTER_IDLE_SECONDS:
+            return
+        try:
+            target.dialect.do_ping(dbapi_conn)
+        except Exception as exc:
+            raise DisconnectionError() from exc  # the pool reconnects and retries
 
 
 if DATABASE_URL:
@@ -49,6 +80,10 @@ if DATABASE_URL:
 
         engine       = _build_engine(DATABASE_URL)
         SessionLocal = _sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        # A separate pool, because switching a shared connection in and out of
+        # AUTOCOMMIT costs the very round trip it is meant to save.
+        read_engine      = _build_engine(DATABASE_URL, isolation_level="AUTOCOMMIT")
+        ReadSessionLocal = _sessionmaker(autoflush=False, bind=read_engine)
         DB_AVAILABLE = True
         logger.info("Neon PostgreSQL engine created.")
     except Exception as _e:
@@ -194,6 +229,23 @@ def get_db():
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+@contextmanager
+def get_read_db():
+    """
+    get_db() for code that only reads. With no transaction to open and commit,
+    a query is one round trip instead of three. Never write through this: each
+    statement would commit on its own, with nothing to roll back.
+    """
+    if not DB_AVAILABLE:
+        yield None
+        return
+    db = ReadSessionLocal()
+    try:
+        yield db
     finally:
         db.close()
 
@@ -448,6 +500,14 @@ def _run_migrations() -> None:
             "add business_profiles.audience_brief_at",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS audience_brief_at TIMESTAMPTZ",
         ),
+        (
+            "add cms_posts.content_type",
+            "ALTER TABLE cms_posts ADD COLUMN IF NOT EXISTS content_type VARCHAR(10) DEFAULT 'blog'",
+        ),
+        (
+            "add cms_posts.audio_url",
+            "ALTER TABLE cms_posts ADD COLUMN IF NOT EXISTS audio_url TEXT DEFAULT ''",
+        ),
         # generated_topics drifted to an older, incompatible shape (per-topic
         # rows: topic_title/category/trend_score) while the ORM model moved to
         # per-research-run rows with JSONB. create_all() never reconciles an
@@ -472,11 +532,12 @@ def _run_migrations() -> None:
         ),
     ]
 
+    # Each statement still commits (or fails) on its own, without the extra
+    # round trips of an explicit transaction around every one of them.
     for label, sql in migrations:
         try:
-            with engine.connect() as conn:
+            with read_engine.connect() as conn:
                 conn.execute(text(sql))
-                conn.commit()
                 print(f"[NetraSocial] Migration OK: {label}")
                 logger.info("Migration OK: %s", label)
         except Exception as exc:
@@ -671,7 +732,7 @@ def db_get_approval(approval_id: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(ClientApproval).filter_by(
@@ -716,7 +777,7 @@ def db_find_pending_approval(to_number: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = (
@@ -776,7 +837,7 @@ def db_get_user_settings(clerk_user_id: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(SessionRecord).filter_by(token=clerk_user_id).first()
@@ -796,7 +857,7 @@ def db_get_user_email(clerk_user_id: str) -> str:
     if not DB_AVAILABLE or not clerk_user_id:
         return ""
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return ""
             rec = db.query(User).filter_by(clerk_user_id=clerk_user_id).first()
@@ -804,6 +865,29 @@ def db_get_user_email(clerk_user_id: str) -> str:
     except Exception as exc:
         logger.error("db_get_user_email(%s): %s", clerk_user_id, exc)
         return ""
+
+
+def db_get_user_emails(clerk_user_ids: list) -> dict:
+    """
+    {clerk_user_id: email} for many users in one query. Use this instead of
+    calling db_get_user_email() in a loop: each call is several network round
+    trips to the database. Unknown users are simply absent.
+    """
+    if not DB_AVAILABLE or not clerk_user_ids:
+        return {}
+    try:
+        with get_read_db() as db:
+            if db is None:
+                return {}
+            rows = (
+                db.query(User.clerk_user_id, User.email)
+                .filter(User.clerk_user_id.in_(clerk_user_ids))
+                .all()
+            )
+            return {cid: email or "" for cid, email in rows}
+    except Exception as exc:
+        logger.error("db_get_user_emails: %s", exc)
+        return {}
 
 
 def db_upsert_clerk_user(

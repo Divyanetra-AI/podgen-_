@@ -37,7 +37,7 @@ export function buildNavGroups(isAdmin: boolean): NavGroup[] {
       ],
     },
     {
-      label: 'Publish',
+      label: 'Manage',
       items: [
         { id: 'library', label: 'Content Library', icon: LibraryBig },
         { id: 'website', label: 'Connect Website', icon: Globe },
@@ -83,7 +83,12 @@ export const Sidebar: React.FC<{
         fixed inset-y-0 left-0 z-40 transition-transform duration-300 lg:static lg:translate-x-0
         ${open ? 'translate-x-0 shadow-2xl' : '-translate-x-full'}`}
     >
-      <div className="flex items-center gap-2.5 px-5 py-5 border-b border-slate-100">
+      <button
+        onClick={() => window.goSite?.()}
+        title="Go to the NetraSocial homepage"
+        aria-label="Go to the NetraSocial homepage"
+        className="flex items-center gap-2.5 px-5 py-5 border-b border-slate-100 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+      >
         <img
           src="/static/brand/netrasocial-mark.png"
           alt=""
@@ -94,7 +99,7 @@ export const Sidebar: React.FC<{
           <div className="text-sm font-black text-slate-900 truncate">{siteName || 'NetraSocial'}</div>
           <div className="text-[11px] text-slate-400">Dashboard</div>
         </div>
-      </div>
+      </button>
 
       <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-5">
         {groups.map((group, gi) => (

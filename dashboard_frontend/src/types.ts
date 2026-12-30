@@ -4,6 +4,7 @@ export interface BusinessProfile {
   website_url: string;
   business_name: string;
   public_slug: string;
+  blog_path_prefix: string;
   niche_summary: string;
   service_area: string;
   niche_json: Record<string, unknown>;
@@ -137,7 +138,11 @@ export interface CmsPost {
   excerpt: string;
   focus_keyword: string;
   tags: string[];
-  status: 'draft' | 'approved' | 'published';
+  status: 'draft' | 'approved' | 'published' | 'rejected';
+  content_type: 'blog' | 'podcast';
+  audio_url: string;
+  cover_url?: string;
+  clerk_user_id: string;
   website_name: string;
   word_count: number;
   seo_score: number;
@@ -147,11 +152,16 @@ export interface CmsPost {
   source: 'cms' | 'whatsapp_flow';
 }
 
-export interface CmsCounts {
-  total: number;
-  draft: number;
-  approved: number;
-  published: number;
+export interface AdminContentPost extends CmsPost {
+  owner_email: string;
+}
+
+export interface GbpListing {
+  description: string;
+  issues: string[];
+  categories: string;
+  website: string;
+  review_link: { review_url: string; message: string; whatsapp_share_url: string } | null;
 }
 
 export interface LinkedInStatus {
@@ -221,7 +231,7 @@ export interface AdCampaign {
     callToAction?: string;
   };
   targeting: { countries: string[]; age_min?: number; age_max?: number };
-  status: 'proposed' | 'rejected' | 'live' | 'error' | 'completed';
+  status: 'proposed' | 'launching' | 'rejected' | 'live' | 'error' | 'completed';
   summary: string;
   metrics: Record<string, unknown>;
   proposed_at: string;

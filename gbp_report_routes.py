@@ -43,7 +43,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.post("/api/gbp-report")
     @_public_content_limiter.limit("5/minute;30/day")
-    async def gbp_report(request: Request, req: GbpReportRequest):
+    def gbp_report(request: Request, req: GbpReportRequest):
         if not _PLACES_API_KEY:
             raise HTTPException(status_code=503, detail="This tool isn't configured yet — try again later.")
         name = req.business_name.strip()

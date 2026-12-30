@@ -14,6 +14,7 @@ post_review_reply() is the single implementation both paths call, so they
 can't drift apart.
 
 Routes:
+  GET  /api/gbp/overview                 — is Google Business connected + tracked reviews
   GET  /api/gbp/reviews                  — list this client's tracked reviews
   POST /api/gbp/reviews/{id}/approve     — post the drafted reply now
   POST /api/gbp/reviews/{id}/reject      — discard the draft, never post it
@@ -30,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import gbp_reviews_db  # noqa: F401 — registers GbpReview with Base.metadata
 from gbp_reviews_db import db_get_gbp_review, db_list_gbp_reviews, db_update_gbp_review
+from zernio_db import db_get_zernio_profile
 from review_response_service import generate_review_reply
 from zernio_service import reply_to_review
 
@@ -72,10 +74,26 @@ def create_router(verify_session: Callable) -> APIRouter:
             raise HTTPException(status_code=404, detail="Review not found.")
         return review
 
+    # Plain `def`, not `async def`: the body does blocking I/O, so FastAPI must
+    # run it in a worker thread or it stalls every other request.
     @router.get("/api/gbp/reviews")
-    async def list_reviews_route(session: dict = Depends(verify_session)):
+    def list_reviews_route(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"reviews": db_list_gbp_reviews(clerk_user_id) if clerk_user_id else []}
+
+    @router.get("/api/gbp/overview")
+    def overview(session: dict = Depends(verify_session)):
+        """
+        Everything the Google Business screen can show from our own database.
+        The dashboard asks this first, so someone who has not connected Google
+        sees that at once instead of waiting on Google for nothing.
+        """
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        zernio = db_get_zernio_profile(clerk_user_id) or {}
+        return {
+            "connected": bool(zernio.get("googlebusiness_account_id")),
+            "reviews":   db_list_gbp_reviews(clerk_user_id) if clerk_user_id else [],
+        }
 
     @router.post("/api/gbp/reviews/{review_id}/approve")
     async def approve_review(review_id: str, session: dict = Depends(verify_session)):
@@ -104,7 +122,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "review": db_get_gbp_review(review_id)}
 
     @router.post("/api/gbp/reviews/{review_id}/regenerate")
-    async def regenerate_review(review_id: str, session: dict = Depends(verify_session)):
+    def regenerate_review(review_id: str, session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")

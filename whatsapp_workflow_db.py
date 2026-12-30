@@ -22,7 +22,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.whatsapp_workflow_db")
 
@@ -258,7 +258,7 @@ def wf_get(workflow_id: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(WorkflowModel).filter_by(id=workflow_id).first()
@@ -413,7 +413,7 @@ def wf_find_active_by_phone(phone: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = (
@@ -441,7 +441,7 @@ def wf_get_most_recent_by_clerk_user(clerk_user_id: str) -> Optional[dict]:
     if not DB_AVAILABLE or not clerk_user_id:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = (
@@ -466,7 +466,7 @@ def wf_get_recent_by_phone(phone: str, limit: int = 10) -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -539,7 +539,7 @@ def wf_find_due_for_publish(now_utc: datetime) -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -557,29 +557,109 @@ def wf_find_due_for_publish(now_utc: datetime) -> list:
         return []
 
 
-def wf_list_by_clerk_user(clerk_user_id: str, limit: int = 200) -> list:
+def wf_list_library_rows(clerk_user_id: Optional[str], statuses: list, limit: int = 200) -> list:
     """
-    Return every workflow (any status) started by this Clerk user, most
-    recent first — used to fold WhatsApp Flow's generated blogs into the
-    Content Library view alongside manually-saved cms_posts rows.
+    Only what the Content Library list shows, for this user's workflows that
+    are in one of `statuses` and have an article, most recent first. The word
+    count is computed in Postgres so the article text itself is never sent.
+    clerk_user_id=None means every client's, for the admin screen only.
     """
-    if not DB_AVAILABLE or not clerk_user_id:
+    if not DB_AVAILABLE or clerk_user_id == "":
         return []
+    from sqlalchemy import func
+    blog = WorkflowModel.blog_json
+    article = blog["article_content"].astext
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
+            owner = [] if clerk_user_id is None else [WorkflowModel.clerk_user_id == clerk_user_id]
             recs = (
-                db.query(WorkflowModel)
-                .filter(WorkflowModel.clerk_user_id == clerk_user_id)
+                db.query(
+                    WorkflowModel.id, WorkflowModel.status, WorkflowModel.clerk_user_id,
+                    WorkflowModel.selected_topic, WorkflowModel.page_title,
+                    WorkflowModel.website_name,
+                    WorkflowModel.created_at, WorkflowModel.updated_at,
+                    blog["seo_title"].astext.label("seo_title"),
+                    blog["meta_description"].astext.label("meta_description"),
+                    blog["primary_keyword"].astext.label("primary_keyword"),
+                    blog["hashtags"].label("hashtags"),
+                    func.regexp_count(article, r"\S+").label("word_count"),
+                )
+                .filter(
+                    *owner,
+                    WorkflowModel.status.in_(statuses),
+                    article != "",
+                )
                 .order_by(WorkflowModel.created_at.desc())
                 .limit(limit)
                 .all()
             )
-            return [_wf_to_dict(r) for r in recs]
+            return [
+                {
+                    **r._asdict(),
+                    "created_at": r.created_at.isoformat() if r.created_at else "",
+                    "updated_at": r.updated_at.isoformat() if r.updated_at else "",
+                }
+                for r in recs
+            ]
     except Exception as exc:
-        logger.error("wf_list_by_clerk_user(%s): %s", clerk_user_id, exc)
+        logger.error("wf_list_library_rows(%s): %s", clerk_user_id, exc)
         return []
+
+
+def wf_admin_history(clerk_user_id: str, limit: int = 100) -> list:
+    """The columns the admin's workflow history shows, most recent first —
+    not the generated blog, podcast and social text, which is most of a row."""
+    if not DB_AVAILABLE or not clerk_user_id:
+        return []
+    W = WorkflowModel
+    try:
+        with get_read_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(
+                    W.id, W.status, W.url, W.website_name, W.selected_topic, W.user_phone,
+                    W.created_at, W.updated_at, W.scheduled_publish_at, W.error_detail,
+                    W.status_history, W.topic_page, W.topics, W.focus_override,
+                )
+                .filter(W.clerk_user_id == clerk_user_id)
+                .order_by(W.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            rows = []
+            for r in recs:
+                row = r._asdict()
+                for name in ("created_at", "updated_at", "scheduled_publish_at"):
+                    row[name] = row[name].isoformat() if row[name] else ""
+                rows.append(row)
+            return rows
+    except Exception as exc:
+        logger.error("wf_admin_history(%s): %s", clerk_user_id, exc)
+        return []
+
+
+def wf_status_counts(clerk_user_id: str) -> dict:
+    """{status: how many of this client's workflows are in it}."""
+    if not DB_AVAILABLE or not clerk_user_id:
+        return {}
+    from sqlalchemy import func
+    try:
+        with get_read_db() as db:
+            if db is None:
+                return {}
+            rows = (
+                db.query(WorkflowModel.status, func.count())
+                .filter(WorkflowModel.clerk_user_id == clerk_user_id)
+                .group_by(WorkflowModel.status)
+                .all()
+            )
+            return {status: n for status, n in rows}
+    except Exception as exc:
+        logger.error("wf_status_counts(%s): %s", clerk_user_id, exc)
+        return {}
 
 
 def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
@@ -611,7 +691,7 @@ def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:
     if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -700,7 +780,7 @@ def wf_get_topic_history_window(clerk_user_id: str, days: int = 90, max_runs: in
         return []
     try:
         since = datetime.now(timezone.utc) - timedelta(days=days)
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (

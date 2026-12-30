@@ -1,79 +1,47 @@
-import React, { useEffect, useState } from 'react';
-import { Twitter, Instagram, Facebook, Building2, User, CheckCircle2, MapPin } from 'lucide-react';
-import { Card, CardHeader, Button, Badge, Select, ErrorBanner, PageHeader } from '../ui';
+import React, { useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import { BrandTile, type Brand } from '../BrandIcon';
+import { Badge, Button, Card, CardHeader, ConfirmButton, ErrorBanner, LoadError, PageHeader, Select, toast } from '../ui';
 import {
-  getLinkedInAuthUrl,
-  getLinkedInStatus,
-  disconnectLinkedIn,
   connectZernio,
   connectZernioPlatform,
-  getZernioStatus,
-  selectZernioOrg,
+  disconnectLinkedIn,
   disconnectZernio,
+  getLinkedInAuthUrl,
+  selectZernioOrg,
 } from '../../api';
-import type { LinkedInStatus, ZernioStatus } from '../../types';
+import { markDisconnected, refreshConnections, useLinkedIn, useZernio, type SocialPlatform } from '../../lib/data';
+import { openOAuthPopup } from '../../lib/oauth';
 
-function openOAuthPopup(url: string, messageType: string, onSuccess: () => void, onFail?: (msg: string) => void) {
-  const w = 600,
-    h = 700;
-  const left = Math.max(0, (screen.width - w) / 2);
-  const top = Math.max(0, (screen.height - h) / 2);
-  const popup = window.open(url, 'oauth_popup', `width=${w},height=${h},left=${left},top=${top},toolbar=no,menubar=no,scrollbars=yes`);
-  if (!popup || popup.closed) {
-    onFail?.('Popup was blocked. Please allow popups for this site, then try again.');
-    return;
-  }
-  let done = false;
-  const onMsg = (ev: MessageEvent) => {
-    if (!ev.data || (ev.data.type !== messageType && ev.data.type !== 'ZERNIO_LINKEDIN_CONNECTED')) return;
-    done = true;
-    window.removeEventListener('message', onMsg);
-    if (ev.data.success === false) {
-      onFail?.(ev.data.message || 'Connection failed.');
-    } else {
-      onSuccess();
-    }
-  };
-  window.addEventListener('message', onMsg);
-  const poll = setInterval(() => {
-    if (popup.closed) {
-      clearInterval(poll);
-      window.removeEventListener('message', onMsg);
-      if (done) onSuccess();
-    }
-  }, 600);
-}
+type RowId = SocialPlatform | 'linkedin-personal';
 
-const PlatformRow: React.FC<{
-  icon: React.ReactNode;
+const Row: React.FC<{
+  brand: Brand;
   title: string;
   sub: string;
-  connected: boolean;
-  connectedLabel?: string;
+  /** undefined while we don't know yet. */
+  connected: boolean | undefined;
+  detail?: string;
+  busy: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
-  busy?: boolean;
-}> = ({ icon, title, sub, connected, connectedLabel, onConnect, onDisconnect, busy }) => (
-  <div className="flex items-center justify-between gap-4 p-5 border border-slate-200 rounded-2xl">
-    <div className="flex items-center gap-3.5 min-w-0">
-      <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
-        {icon}
-      </div>
-      <div className="min-w-0">
-        <div className="font-bold text-slate-900">{title}</div>
-        <div className="text-sm text-slate-500 truncate">
-          {connected ? connectedLabel || 'Connected' : sub}
-        </div>
-      </div>
+}> = ({ brand, title, sub, connected, detail, busy, onConnect, onDisconnect }) => (
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 sm:px-6 py-4">
+    <BrandTile brand={brand} />
+    <div className="min-w-0 flex-1 basis-48">
+      <div className="font-bold text-slate-900">{title}</div>
+      <div className="text-sm text-slate-500">{connected ? detail || 'Ready to publish.' : sub}</div>
     </div>
-    {connected ? (
-      <div className="flex items-center gap-2 shrink-0">
+    {connected === undefined ? (
+      <div className="h-10 w-24 rounded-xl bg-slate-100 animate-pulse" />
+    ) : connected ? (
+      <div className="flex items-center gap-3">
         <Badge color="emerald">
           <CheckCircle2 className="w-3 h-3" /> Connected
         </Badge>
-        <Button variant="secondary" onClick={onDisconnect} loading={busy}>
+        <ConfirmButton confirmLabel={`Disconnect ${title}?`} onConfirm={onDisconnect} loading={busy}>
           Disconnect
-        </Button>
+        </ConfirmButton>
       </div>
     ) : (
       <Button onClick={onConnect} loading={busy}>
@@ -83,170 +51,151 @@ const PlatformRow: React.FC<{
   </div>
 );
 
+const OTHERS: Array<{ id: Exclude<SocialPlatform, 'linkedin'>; brand: Brand; title: string; sub: string }> = [
+  { id: 'instagram', brand: 'instagram', title: 'Instagram', sub: 'Publish an image and caption after you approve.' },
+  { id: 'facebook', brand: 'facebook', title: 'Facebook', sub: 'Publish a graphic and caption to your Page.' },
+  { id: 'twitter', brand: 'x', title: 'X', sub: 'Publish a post after you approve.' },
+  {
+    id: 'googlebusiness',
+    brand: 'googlebusiness',
+    title: 'Google Business Profile',
+    sub: 'Keep your listing on Search and Maps fresh with local posts.',
+  },
+];
+
 export const ConnectSocials: React.FC = () => {
+  const linkedin = useLinkedIn();
+  const zernio = useZernio();
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<RowId | 'org' | null>(null);
+  const [org, setOrg] = useState('');
 
-  const [li, setLi] = useState<LinkedInStatus | null>(null);
-  const [zernio, setZernio] = useState<ZernioStatus | null>(null);
-  const [selectedOrg, setSelectedOrg] = useState('');
+  const z = zernio.data;
+  const li = linkedin.data;
 
-  const loadAll = () => {
-    getLinkedInStatus()
-      .then(setLi)
-      .catch(() => setLi({ connected: false }));
-    getZernioStatus()
-      .then(setZernio)
-      .catch(() =>
-        setZernio({
-          connected: false,
-          twitter_connected: false,
-          instagram_connected: false,
-          googlebusiness_connected: false,
-          facebook_connected: false,
-        })
-      );
-  };
-
-  useEffect(loadAll, []);
-
-  const withBusy = async (key: string, fn: () => Promise<void>) => {
-    setBusy(key);
+  const run = async (id: RowId | 'org', work: () => Promise<void>) => {
+    setBusy(id);
     setError('');
     try {
-      await fn();
+      await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
       setBusy(null);
     }
   };
 
-  const connectPersonalLinkedIn = () =>
-    withBusy('li', async () => {
-      const { auth_url } = await getLinkedInAuthUrl();
-      openOAuthPopup(auth_url, 'LINKEDIN_AUTH', loadAll, setError);
+  const connect = (id: RowId) =>
+    run(id, async () => {
+      const url =
+        id === 'linkedin-personal'
+          ? (await getLinkedInAuthUrl()).auth_url
+          : id === 'linkedin'
+          ? (await connectZernio()).url
+          : (await connectZernioPlatform(id)).url;
+      openOAuthPopup(url, () => void refreshConnections(), setError);
     });
 
-  const connectCompanyLinkedIn = () =>
-    withBusy('zernio-li', async () => {
-      const { url } = await connectZernio();
-      openOAuthPopup(url, 'ZERNIO_LINKEDIN_CONNECTED', loadAll, setError);
+  const disconnect = (id: RowId, name: string) =>
+    run(id, async () => {
+      await (id === 'linkedin-personal' ? disconnectLinkedIn() : disconnectZernio(id));
+      markDisconnected(id);
+      void refreshConnections();
+      toast(`${name} disconnected`);
     });
 
-  const connectPlatform = (platform: 'twitter' | 'instagram' | 'googlebusiness' | 'facebook') =>
-    withBusy(`zernio-${platform}`, async () => {
-      const { url } = await connectZernioPlatform(platform);
-      openOAuthPopup(url, 'ZERNIO_LINKEDIN_CONNECTED', loadAll, setError);
-    });
-
-  const orgs = zernio && zernio.connected && zernio.posting_as === 'personal' ? zernio.organizations : [];
-  const needsOrgPick = zernio && zernio.connected && zernio.posting_as === 'personal';
+  const pages = z?.connected && z.posting_as === 'personal' ? z.organizations : [];
+  // A failed check must not look like "nothing is connected".
+  const failed = (!z && zernio.error) || (!li && linkedin.error);
 
   return (
     <div>
-      <PageHeader title="Connect Socials" sub="Every platform NetraSocial can publish to on your behalf." />
-      {error && <div className="mb-4">
-        <ErrorBanner message={error} />
-      </div>}
-
-      <Card className="mb-5">
-        <CardHeader title="LinkedIn" sub="Two separate connections — pick either or both." />
-        <div className="p-6 space-y-4">
-          <PlatformRow
-            icon={<User className="w-5 h-5 text-slate-500" />}
-            title="Personal profile"
-            sub="Post directly to your own LinkedIn profile."
-            connected={!!li?.connected}
-            connectedLabel={li?.connected ? `Connected as ${li.person_name}` : undefined}
-            onConnect={connectPersonalLinkedIn}
-            onDisconnect={() => withBusy('li', async () => { await disconnectLinkedIn(); loadAll(); })}
-            busy={busy === 'li'}
-          />
-          <PlatformRow
-            icon={<Building2 className="w-5 h-5 text-slate-500" />}
-            title="Company page"
-            sub="Post as your organization."
-            connected={!!zernio?.connected}
-            connectedLabel={
-              zernio?.connected && zernio.posting_as === 'organization'
-                ? `Connected — ${zernio.organization_name}`
-                : zernio?.connected
-                ? 'Connected — choose a company page below'
-                : undefined
-            }
-            onConnect={connectCompanyLinkedIn}
-            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
-            busy={busy === 'zernio-li'}
-          />
-          {needsOrgPick && orgs.length > 0 && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3">
-              <Select value={selectedOrg} onChange={(e) => setSelectedOrg(e.target.value)} className="flex-1">
-                <option value="">Choose a company page…</option>
-                {orgs.map((o: any, i: number) => (
-                  <option key={i} value={o.organizationalTarget || o.urn || i}>
-                    {o.localizedName || o.name || `Page ${i + 1}`}
-                  </option>
-                ))}
-              </Select>
-              <Button
-                disabled={!selectedOrg}
-                loading={busy === 'select-org'}
-                onClick={() =>
-                  withBusy('select-org', async () => {
-                    await selectZernioOrg(selectedOrg);
-                    loadAll();
-                  })
+      <PageHeader title="Connect Socials" sub="Choose where NetraSocial can publish for you. Each account is separate, so you can turn one off without affecting the rest." />
+      {error && (
+        <div className="mb-4">
+          <ErrorBanner message={error} />
+        </div>
+      )}
+      {failed ? (
+        <LoadError message={failed} onRetry={() => void refreshConnections()} />
+      ) : (
+        <>
+          <Card className="mb-6">
+            <CardHeader title="LinkedIn" sub="Connect your own profile, your company page, or both." />
+            <div className="divide-y divide-slate-100">
+              <Row
+                brand="linkedin"
+                title="LinkedIn profile"
+                sub="Post to your personal profile."
+                connected={li?.connected}
+                detail={li?.person_name ? `Connected as ${li.person_name}` : undefined}
+                busy={busy === 'linkedin-personal'}
+                onConnect={() => connect('linkedin-personal')}
+                onDisconnect={() => disconnect('linkedin-personal', 'LinkedIn profile')}
+              />
+              <Row
+                brand="linkedin"
+                title="LinkedIn company page"
+                sub="Post as your business."
+                connected={z?.connected}
+                detail={
+                  z?.connected && z.posting_as === 'organization'
+                    ? `Posting as ${z.organization_name || 'your company page'}`
+                    : pages.length > 0
+                    ? 'Choose which page to post as below.'
+                    : 'Posting as the connected LinkedIn account.'
                 }
-              >
-                Confirm
-              </Button>
+                busy={busy === 'linkedin'}
+                onConnect={() => connect('linkedin')}
+                onDisconnect={() => disconnect('linkedin', 'LinkedIn company page')}
+              />
+              {pages.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 bg-emerald-50 px-5 sm:px-6 py-4">
+                  <Select value={org} onChange={(e) => setOrg(e.target.value)} className="flex-1 basis-56 !bg-white" aria-label="Company page">
+                    <option value="">Choose a company page</option>
+                    {pages.map((o) => (
+                      <option key={o.urn} value={o.urn}>
+                        {o.name || o.urn}
+                      </option>
+                    ))}
+                  </Select>
+                  <Button
+                    disabled={!org}
+                    loading={busy === 'org'}
+                    onClick={() =>
+                      run('org', async () => {
+                        await selectZernioOrg(org, pages.find((o) => o.urn === org)?.name);
+                        await refreshConnections();
+                        toast('Company page saved');
+                      })
+                    }
+                  >
+                    Use this page
+                  </Button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </Card>
+          </Card>
 
-      <Card>
-        <CardHeader title="Other platforms" />
-        <div className="p-6 space-y-4">
-          <PlatformRow
-            icon={<Twitter className="w-5 h-5 text-slate-500" />}
-            title="Twitter / X"
-            sub="Publish threads automatically after WhatsApp approval."
-            connected={!!zernio?.twitter_connected}
-            onConnect={() => connectPlatform('twitter')}
-            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
-            busy={busy === 'zernio-twitter'}
-          />
-          <PlatformRow
-            icon={<Instagram className="w-5 h-5 text-slate-500" />}
-            title="Instagram"
-            sub="Publish a cover image + caption after approval."
-            connected={!!zernio?.instagram_connected}
-            onConnect={() => connectPlatform('instagram')}
-            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
-            busy={busy === 'zernio-instagram'}
-          />
-          <PlatformRow
-            icon={<MapPin className="w-5 h-5 text-slate-500" />}
-            title="Google Business Profile"
-            sub="Show up fresh on Google Search & Maps — a locally-grounded post every run, so your listing never goes stale."
-            connected={!!zernio?.googlebusiness_connected}
-            onConnect={() => connectPlatform('googlebusiness')}
-            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
-            busy={busy === 'zernio-googlebusiness'}
-          />
-          <PlatformRow
-            icon={<Facebook className="w-5 h-5 text-slate-500" />}
-            title="Facebook"
-            sub="Publish a dedicated feed graphic + caption to your Page after approval."
-            connected={!!zernio?.facebook_connected}
-            onConnect={() => connectPlatform('facebook')}
-            onDisconnect={() => withBusy('zernio-li', async () => { await disconnectZernio(); loadAll(); })}
-            busy={busy === 'zernio-facebook'}
-          />
-        </div>
-      </Card>
+          <Card>
+            <CardHeader title="Other platforms" />
+            <div className="divide-y divide-slate-100">
+              {OTHERS.map((p) => (
+                <Row
+                  key={p.id}
+                  brand={p.brand}
+                  title={p.title}
+                  sub={p.sub}
+                  connected={z?.[`${p.id}_connected`]}
+                  busy={busy === p.id}
+                  onConnect={() => connect(p.id)}
+                  onDisconnect={() => disconnect(p.id, p.title)}
+                />
+              ))}
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 };

@@ -21,7 +21,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.demo_leads_db")
 
@@ -72,7 +72,7 @@ def db_list_leads(limit: int = 200) -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (

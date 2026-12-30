@@ -26,7 +26,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.ad_campaigns_db")
 
@@ -210,7 +210,7 @@ def db_get_ad_campaign(campaign_id: str) -> Optional[dict]:
     if not DB_AVAILABLE or not campaign_id:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(AdCampaign).filter_by(id=campaign_id).first()
@@ -224,7 +224,7 @@ def db_list_ad_campaigns(clerk_user_id: str, status: Optional[str] = None) -> li
     if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             q = db.query(AdCampaign).filter_by(clerk_user_id=clerk_user_id)
@@ -243,7 +243,7 @@ def db_list_all_live_campaigns() -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = db.query(AdCampaign).filter_by(status="live").all()
@@ -265,7 +265,7 @@ def db_find_pending_by_phone(phone: str) -> Optional[dict]:
     if not DB_AVAILABLE or not phone:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = (

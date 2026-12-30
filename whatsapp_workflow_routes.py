@@ -2140,7 +2140,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         }
 
     @router.get("/api/workflow/{workflow_id}")
-    async def workflow_status(
+    def workflow_status(
         workflow_id: str,
         session: dict = Depends(verify_session),
     ):
@@ -2188,7 +2188,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "status": "rejected"}
 
     @router.post("/api/workflow/digest")
-    async def send_digest(
+    def send_digest(
         user_phone: str,
         days: int = 7,
         session: dict = Depends(verify_session),

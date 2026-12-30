@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   MessageSquare,
@@ -119,6 +119,81 @@ const CHANNELS: Channel[] = [
   },
 ];
 
+type Status = 'idle' | 'transmitting' | 'published' | 'revising' | 'revised' | 'cancelling' | 'rejected';
+type Draft = 'original' | 'technical' | 'next';
+
+const ARTICLE: Record<Draft, string> = {
+  original: 'Scaling Autonomous B2B Operations in 2026',
+  technical: 'Event-Driven Architecture for Autonomous B2B Operations',
+  next: 'The Hidden Cost of Manual Reporting in 2026',
+};
+
+// What each channel's card shows once the brief has been rewritten in a
+// technical tone, or replaced by a new topic after a rejection.
+const REWRITES: Record<Exclude<Draft, 'original'>, Record<string, { title: string; body: string }>> = {
+  technical: {
+    blog: {
+      title: ARTICLE.technical,
+      body: 'Each approval is an event. A queue hands it to independent workers for the article, audio and social formats, so a slow channel never holds up the others and a failed one can be retried on its own...',
+    },
+    podcast: {
+      title: 'Episode 42: Inside an Event-Driven Content Stack',
+      body: '[Host A]: "So one approval message triggers every worker at once?" \n[Host B]: "Exactly. Each channel has its own queue, so if one fails you retry just that one."',
+    },
+    linkedin: {
+      title: '5 Architecture Patterns Behind Agentic AI',
+      body: 'Slide 1: One Event, Many Workers\nSlide 2: Queues, Retries & Idempotency\nSlide 3: Keeping a Human Approval in the Loop',
+    },
+    twitter: {
+      title: '1/5 Your content stack does not need more tools. It needs a queue...',
+      body: '1/5 Your content stack does not need more tools. It needs a queue.\n\n2/5 One approval becomes one event. Every channel subscribes to it.\n\n3/5 A failed post retries alone, without touching the rest.',
+    },
+  },
+  next: {
+    blog: {
+      title: ARTICLE.next,
+      body: 'Most teams never add up the time they spend copying numbers between tools. Once you do, the case for automating the weekly report makes itself...',
+    },
+    podcast: {
+      title: 'Episode 43: Why Your Weekly Report Costs a Day',
+      body: '[Host A]: "How long does your Monday report really take?" \n[Host B]: "Longer than anyone admits. Let us count it step by step."',
+    },
+    linkedin: {
+      title: '4 Reports Your Team Should Stop Building by Hand',
+      body: 'Slide 1: Where Reporting Time Really Goes\nSlide 2: The 4 Reports to Automate First\nSlide 3: What to Do With the Hours You Get Back',
+    },
+    twitter: {
+      title: '1/5 Your Monday report is quietly costing you a day a week...',
+      body: '1/5 Your Monday report is quietly costing you a day a week.\n\n2/5 Most of it is copying numbers from one tool to another.\n\n3/5 Automate that part first. Keep the thinking.',
+    },
+  },
+};
+
+const channelsFor = (draft: Draft): Channel[] =>
+  draft === 'original'
+    ? CHANNELS
+    : CHANNELS.map((c) => {
+        const { title, body } = REWRITES[draft][c.id];
+        return { ...c, previewTitle: title, sampleContent: { ...c.sampleContent, body } };
+      });
+
+// One short phrase per outcome, so they can be told apart by ear: approve
+// climbs, a rewrite answers itself (up, then settling), reject steps down.
+const SOUNDS = {
+  approve: { notes: [659.25, 830.61, 987.77, 1318.51, 1661.22], gap: 0.07, length: 0.45 },
+  rewrite: { notes: [587.33, 880, 739.99, 1174.66], gap: 0.09, length: 0.4 },
+  reject: { notes: [523.25, 415.3, 311.13], gap: 0.13, length: 0.5 },
+};
+
+const THINKING: Partial<Record<Status, string>> = {
+  transmitting: 'Dispatching particles to channels...',
+  revising: 'Rewriting your draft...',
+  cancelling: 'Cancelling on all channels...',
+  rejected: 'Finding you a new topic...',
+};
+
+const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 export const LiveWhatsappSimulator: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -132,14 +207,31 @@ export const LiveWhatsappSimulator: React.FC = () => {
 
   const [input, setInput] = useState('');
   const [isBotThinking, setIsBotThinking] = useState(false);
-  const [fanoutStatus, setFanoutStatus] = useState<'idle' | 'transmitting' | 'published'>('idle');
+  const [fanoutStatus, setFanoutStatus] = useState<Status>('idle');
+  const [draft, setDraft] = useState<Draft>('original');
   const [executionTime, setExecutionTime] = useState<string>('0.00s');
   const [selectedChannel, setSelectedChannel] = useState<Channel | null>(null);
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const timers = useRef<number[]>([]);
 
-  // Play synthetic chime sound effect on fanout complete
-  const playPublishChime = () => {
+  const later = (ms: number, run: () => void) => {
+    timers.current.push(window.setTimeout(run, ms));
+  };
+  const clearTimers = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current = [];
+  };
+  useEffect(() => clearTimers, []);
+
+  // Keep the newest message in view, without moving the page itself.
+  useEffect(() => {
+    if (messages.length > 1) chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, isBotThinking]);
+
+  // Play a synthetic chime when a reply has finished taking effect
+  const playChime = (kind: keyof typeof SOUNDS) => {
     if (!audioEnabled) return;
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -151,91 +243,99 @@ export const LiveWhatsappSimulator: React.FC = () => {
         ctx.resume();
       }
 
-      const now = ctx.currentTime;
-      const frequencies = [659.25, 830.61, 987.77, 1318.51, 1661.22];
-      frequencies.forEach((freq, idx) => {
+      const { notes, gap, length } = SOUNDS[kind];
+      notes.forEach((freq, idx) => {
+        const at = ctx.currentTime + idx * gap;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+        osc.frequency.setValueAtTime(freq, at);
 
-        gain.gain.setValueAtTime(0, now + idx * 0.07);
-        gain.gain.linearRampToValueAtTime(0.15, now + idx * 0.07 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.45);
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(0.15, at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + length);
 
         osc.connect(gain);
         gain.connect(ctx.destination);
 
-        osc.start(now + idx * 0.07);
-        osc.stop(now + idx * 0.07 + 0.5);
+        osc.start(at);
+        osc.stop(at + length + 0.05);
       });
     } catch {
       // Ignore audio context errors
     }
   };
 
+  const say = (sender: ChatMessage['sender'], text: string, isApprovalCard = false) =>
+    setMessages((prev) => [...prev, { id: `${Date.now()}-${prev.length}`, sender, text, time: now(), isApprovalCard }]);
+
+  // Every reply plays out on both sides: the chat answers, and the four
+  // channel cards change to match.
   const handleSendMessage = (textToSend?: string) => {
-    const messageText = textToSend || input;
-    if (!messageText.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: 'user',
-      text: messageText,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
+    const messageText = (textToSend || input).trim();
+    if (!messageText || isBotThinking) return;
     if (!textToSend) setInput('');
+    say('user', messageText);
+
+    if (fanoutStatus === 'published') {
+      later(500, () => say('bot', 'This brief is already live on all 4 channels. Tap Reset to run the demo again.'));
+      return;
+    }
+
+    const command = messageText.toUpperCase();
     setIsBotThinking(true);
+    const startTime = performance.now();
+    const stopClock = () => setExecutionTime(`${((performance.now() - startTime) / 1000).toFixed(2)}s`);
 
-    const isApproval = messageText.toUpperCase().includes('APPROVE');
-
-    if (isApproval) {
+    if (command.includes('APPROVE')) {
       setFanoutStatus('transmitting');
-      const startTime = performance.now();
-
-      setTimeout(() => {
+      later(1200, () => {
         setIsBotThinking(false);
         setFanoutStatus('published');
-        const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-        setExecutionTime(`${elapsed}s`);
-        playPublishChime();
-
-        const botReply: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          sender: 'bot',
-          text: "🚀 APPROVED & DISPATCHED! Particle flow completed in under 2s:\n\n1. Blog: Published (SEO 98/100)\n2. Spotify Podcast: 24kHz Audio Synced\n3. LinkedIn: 6-Slide Carousel Live\n4. X Thread: Posted!",
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-
-        setMessages((prev) => [...prev, botReply]);
-      }, 1200);
-    } else {
-      setTimeout(() => {
+        stopClock();
+        playChime('approve');
+        say('bot', "🚀 APPROVED & DISPATCHED! Particle flow completed in under 2s:\n\n1. Blog: Published (SEO 98/100)\n2. Spotify Podcast: 24kHz Audio Synced\n3. LinkedIn: 6-Slide Carousel Live\n4. X Thread: Posted!");
+      });
+    } else if (command.includes('REJECT')) {
+      setFanoutStatus('cancelling');
+      const next: Draft = draft === 'next' ? 'original' : 'next';
+      later(1200, () => {
+        setFanoutStatus('rejected');
+        stopClock();
+        playChime('reject');
+        say('bot', '❌ REJECTED & CANCELLED! Nothing was published:\n\n1. Blog: Discarded\n2. Spotify Podcast: Discarded\n3. LinkedIn: Discarded\n4. X Thread: Discarded');
+      });
+      later(4200, () => {
         setIsBotThinking(false);
-        let replyText = '';
-
-        if (messageText.toUpperCase().includes('REJECT')) {
-          replyText = "Got it! Brief rejected. Researching alternative high-intent topics for tomorrow's 8:00 AM dispatch.";
-          setFanoutStatus('idle');
-        } else {
-          replyText = `Understood! Applying your guidance: "${messageText}". Re-rendering updated draft and syncing preview now...`;
-        }
-
-        const botReply: ChatMessage = {
-          id: (Date.now() + 1).toString(),
-          sender: 'bot',
-          text: replyText,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-
-        setMessages((prev) => [...prev, botReply]);
-      }, 1000);
+        setDraft(next);
+        setFanoutStatus('idle');
+        say('bot', `⚡ Here's a new brief for you:\n\nArticle: '${ARTICLE[next]}'\n\nReply 'APPROVE' to publish across all 4 channels, or type requested changes.`, true);
+      });
+    } else {
+      setFanoutStatus('revising');
+      const technical = command.includes('TECHNICAL');
+      later(1200, () => {
+        setIsBotThinking(false);
+        if (technical) setDraft('technical');
+        setFanoutStatus('revised');
+        stopClock();
+        playChime('rewrite');
+        say(
+          'bot',
+          technical
+            ? `✍️ Done! All 4 formats are rewritten in a technical tone.\n\nNew title: '${ARTICLE.technical}'\n\nReply 'APPROVE' to publish.`
+            : `✍️ Done! Your note "${messageText}" has been applied to all 4 formats.\n\nReply 'APPROVE' to publish.`,
+          true
+        );
+      });
     }
   };
 
   const handleReset = () => {
+    clearTimers();
+    setIsBotThinking(false);
+    setDraft('original');
+    chatRef.current?.scrollTo({ top: 0 });
     setMessages([
       {
         id: '1',
@@ -249,6 +349,10 @@ export const LiveWhatsappSimulator: React.FC = () => {
     setExecutionTime('0.00s');
     setSelectedChannel(null);
   };
+
+  // A brief is on the table and nothing is in progress.
+  const canReply = fanoutStatus === 'idle' || fanoutStatus === 'revised';
+  const lastCardId = [...messages].reverse().find((m) => m.isApprovalCard)?.id;
 
   return (
     <section id="simulator" className="py-24 bg-[#FAFAF8] text-slate-900 border-b border-slate-200 relative overflow-hidden">
@@ -307,7 +411,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
               </div>
 
               {/* WhatsApp Chat Body */}
-              <div className="bg-[#E5DDD5] p-4 h-[380px] overflow-y-auto space-y-3 text-xs font-sans border-x border-slate-300">
+              <div ref={chatRef} data-lenis-prevent className="bg-[#E5DDD5] p-4 h-[380px] overflow-y-auto space-y-3 text-xs font-sans border-x border-slate-300">
                 {messages.map((m) => (
                   <div
                     key={m.id}
@@ -323,7 +427,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
                       <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
 
                       {/* In-chat trigger button for 1-click convenience */}
-                      {m.isApprovalCard && fanoutStatus === 'idle' && (
+                      {m.id === lastCardId && canReply && (
                         <button
                           onClick={() => handleSendMessage('APPROVE')}
                           className="mt-3 w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow transition-all cursor-pointer"
@@ -344,7 +448,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
                   <div className="flex justify-start">
                     <div className="bg-white rounded-2xl p-3 text-slate-600 font-mono text-xs flex items-center gap-2 border border-slate-200 shadow-sm">
                       <span className="w-2 h-2 rounded-full bg-emerald-600 animate-bounce" />
-                      <span>Dispatching particles to channels...</span>
+                      <span>{THINKING[fanoutStatus]}</span>
                     </div>
                   </div>
                 )}
@@ -373,26 +477,39 @@ export const LiveWhatsappSimulator: React.FC = () => {
             {/* Quick Action Test Buttons */}
             <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <span className="text-slate-500 font-bold">Quick Actions:</span>
+              {fanoutStatus === 'published' ? (
+                <button
+                  onClick={handleReset}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white border border-slate-900 hover:bg-slate-800 font-bold cursor-pointer transition-colors flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Try another reply
+                </button>
+              ) : (
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => handleSendMessage('APPROVE')}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 font-bold cursor-pointer transition-colors"
+                  disabled={!canReply}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200 font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   "APPROVE"
                 </button>
                 <button
                   onClick={() => handleSendMessage('Make tone technical')}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 cursor-pointer transition-colors"
+                  disabled={!canReply}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   "Technical"
                 </button>
                 <button
                   onClick={() => handleSendMessage('REJECT')}
-                  className="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 border border-rose-200 hover:bg-rose-200 cursor-pointer transition-colors"
+                  disabled={!canReply}
+                  className="px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 border border-rose-200 hover:bg-rose-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
                   "REJECT"
                 </button>
               </div>
+              )}
             </div>
           </div>
 
@@ -410,6 +527,14 @@ export const LiveWhatsappSimulator: React.FC = () => {
                       ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                       : fanoutStatus === 'transmitting'
                       ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
+                      : fanoutStatus === 'revising'
+                      ? 'bg-sky-100 text-sky-900 border border-sky-300 animate-pulse'
+                      : fanoutStatus === 'revised'
+                      ? 'bg-sky-100 text-sky-900 border border-sky-300'
+                      : fanoutStatus === 'cancelling'
+                      ? 'bg-rose-100 text-rose-900 border border-rose-300 animate-pulse'
+                      : fanoutStatus === 'rejected'
+                      ? 'bg-rose-100 text-rose-900 border border-rose-300'
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
@@ -417,6 +542,14 @@ export const LiveWhatsappSimulator: React.FC = () => {
                     ? '⚡ 4/4 CHANNELS PUBLISHED'
                     : fanoutStatus === 'transmitting'
                     ? '🛰️ FANNING OUT PARTICLES...'
+                    : fanoutStatus === 'revising'
+                    ? '✍️ REWRITING 4 FORMATS...'
+                    : fanoutStatus === 'revised'
+                    ? '✍️ 4/4 FORMATS REWRITTEN'
+                    : fanoutStatus === 'cancelling'
+                    ? '🛑 CANCELLING ALL CHANNELS...'
+                    : fanoutStatus === 'rejected'
+                    ? '❌ 0/4 CHANNELS PUBLISHED'
                     : 'AWAITING APPROVAL'}
                 </span>
               </div>
@@ -440,10 +573,14 @@ export const LiveWhatsappSimulator: React.FC = () => {
 
             {/* 4 Fanout Endpoint Cards Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative">
-              {CHANNELS.map((chan, idx) => {
+              {channelsFor(draft).map((chan, idx) => {
                 const Icon = chan.icon;
                 const isPublished = fanoutStatus === 'published';
                 const isTransmitting = fanoutStatus === 'transmitting';
+                const isRevising = fanoutStatus === 'revising';
+                const isRevised = fanoutStatus === 'revised';
+                const isCancelling = fanoutStatus === 'cancelling';
+                const isRejected = fanoutStatus === 'rejected';
 
                 return (
                   <motion.div
@@ -457,6 +594,14 @@ export const LiveWhatsappSimulator: React.FC = () => {
                         ? 'border-emerald-500 shadow-xl shadow-emerald-500/10 ring-2 ring-emerald-500/20'
                         : isTransmitting
                         ? 'border-amber-400 shadow-md animate-pulse'
+                        : isRevising
+                        ? 'border-sky-400 shadow-md animate-pulse'
+                        : isRevised
+                        ? 'border-sky-500 shadow-xl shadow-sky-500/10 ring-2 ring-sky-500/20'
+                        : isCancelling
+                        ? 'border-rose-400 shadow-md animate-pulse'
+                        : isRejected
+                        ? 'border-rose-500 shadow-xl shadow-rose-500/10 ring-2 ring-rose-500/20'
                         : 'border-slate-200 text-slate-800'
                     }`}
                   >
@@ -467,6 +612,10 @@ export const LiveWhatsappSimulator: React.FC = () => {
                           className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold shadow-sm ${
                             isPublished
                               ? 'bg-emerald-600 text-white'
+                              : isRevised
+                              ? 'bg-sky-600 text-white'
+                              : isRejected
+                              ? 'bg-rose-600 text-white'
                               : 'bg-slate-100 text-slate-700'
                           }`}
                         >
@@ -484,6 +633,14 @@ export const LiveWhatsappSimulator: React.FC = () => {
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1'
                             : isTransmitting
                             ? 'bg-amber-100 text-amber-800'
+                            : isRevising
+                            ? 'bg-sky-100 text-sky-800'
+                            : isRevised
+                            ? 'bg-sky-100 text-sky-800 border border-sky-300 flex items-center gap-1'
+                            : isCancelling
+                            ? 'bg-rose-100 text-rose-800'
+                            : isRejected
+                            ? 'bg-rose-100 text-rose-800 border border-rose-300 flex items-center gap-1'
                             : 'bg-slate-100 text-slate-500'
                         }`}
                       >
@@ -494,6 +651,20 @@ export const LiveWhatsappSimulator: React.FC = () => {
                           </>
                         ) : isTransmitting ? (
                           'DISPATCHING...'
+                        ) : isRevising ? (
+                          'REWRITING...'
+                        ) : isRevised ? (
+                          <>
+                            <Check className="w-3 h-3 text-sky-600 stroke-[3]" />
+                            <span>REWRITTEN</span>
+                          </>
+                        ) : isCancelling ? (
+                          'CANCELLING...'
+                        ) : isRejected ? (
+                          <>
+                            <X className="w-3 h-3 stroke-[3]" />
+                            <span>REJECTED</span>
+                          </>
                         ) : (
                           'STANDBY'
                         )}
@@ -501,7 +672,7 @@ export const LiveWhatsappSimulator: React.FC = () => {
                     </div>
 
                     {/* Card Content Preview */}
-                    <div className="space-y-1.5 min-h-[50px]">
+                    <div className={`space-y-1.5 min-h-[50px] transition-opacity duration-500 ${isRejected ? 'opacity-40' : ''}`}>
                       <p className="text-xs font-bold text-slate-900 leading-snug">
                         "{chan.previewTitle}"
                       </p>
@@ -516,10 +687,12 @@ export const LiveWhatsappSimulator: React.FC = () => {
                         {chan.badge}
                       </span>
 
-                      {isPublished ? (
+                      {isPublished || isRevised ? (
                         <button
                           onClick={() => setSelectedChannel(chan)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-all flex items-center gap-1 cursor-pointer shadow-sm"
+                          className={`px-2.5 py-1 rounded-lg text-white font-bold transition-all flex items-center gap-1 cursor-pointer shadow-sm ${
+                            isRevised ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                          }`}
                         >
                           <span>Inspect</span>
                           <ExternalLink className="w-3 h-3" />

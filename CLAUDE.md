@@ -87,7 +87,10 @@ its table will silently never be created. Schema changes are hand-written
 `ALTER TABLE IF NOT EXISTS` statements in `database.py`'s init path, not a
 migration framework — new columns on existing tables need a manual entry
 there. The whole layer degrades gracefully: `DB_AVAILABLE` is `False` and
-all `db_*` helpers become no-ops when `DATABASE_URL` is unset.
+all `db_*` helpers become no-ops when `DATABASE_URL` is unset. Use
+`get_read_db()` for code that only reads (one round trip, no transaction) and
+`get_db()` for anything that writes. Handlers doing blocking I/O should be
+plain `def`, since inside `async def` they stall every other request.
 
 **AI/business-logic services are decoupled from FastAPI on purpose.**
 `ai_content_service.py`, `ai_research_service.py`, `research_agent.py`,
@@ -178,13 +181,15 @@ The two screens are independently-built Tailwind/React 19 bundles compiled
 from standalone Vite projects at the repo root — `landing_frontend/` and
 `dashboard_frontend/` — into fixed, non-hashed filenames
 (`static/landing/landing.{css,js}`, `static/dashboard/dashboard.{css,js}`).
-Because the filenames don't change on rebuild, `main.py`'s
-`_no_cache_built_bundles` middleware forces `Cache-Control: no-cache` on
-those two paths so a deploy can't leave browsers serving a stale bundle.
-Both stylesheets are loaded via `<link media="not all">` toggling rather than
-`disabled`, specifically because Chromium refetches a `disabled` stylesheet
-on every re-enable but not a `media`-mismatched one — see the comment block
-in `static/index.html` for the full reasoning. The two screens are never
+Because the filenames don't change on rebuild, `main.py`'s `_render_index()`
+writes `?v=<content hash>` bundle URLs (plus the public Clerk key) into
+`index.html`, and `_static_cache_headers` marks those URLs immutable while
+un-versioned ones stay `no-cache`. Keep each bundle a single file: a split
+chunk would import the entry without `?v=` and run it twice. `loadBundle()`
+in `index.html` downloads only the screen about to be shown, into
+`<style media="not all">` tags that `show()` toggles. Visitors with no sign of
+a previous session see the landing page immediately, before Clerk has loaded;
+anyone who may be signed in waits on the boot screen instead. The two screens are never
 shown at once, and only one of the two Tailwind builds' utility classes may
 be active at a time (concatenating both corrupts responsive utility
 precedence).

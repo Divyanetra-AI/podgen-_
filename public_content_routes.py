@@ -215,7 +215,7 @@ def create_router(verify_session: Callable) -> APIRouter:
     # the call signature, not just the decorator.
     @router.get("/api/public/{slug}/posts")
     @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
-    async def list_posts(
+    def list_posts(
         request: Request,
         slug: str,
         page: int = Query(1, ge=1),
@@ -229,7 +229,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.get("/api/public/{slug}/posts/{post_slug}")
     @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
-    async def get_post(request: Request, slug: str, post_slug: str):
+    def get_post(request: Request, slug: str, post_slug: str):
         owner = _resolve_owner(slug)
         rec = db_get_published_content_by_slug(owner["clerk_user_id"], "blog", post_slug)
         if not rec:
@@ -238,7 +238,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.get("/api/public/{slug}/podcasts")
     @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
-    async def list_podcasts(
+    def list_podcasts(
         request: Request,
         slug: str,
         page: int = Query(1, ge=1),
@@ -252,7 +252,7 @@ def create_router(verify_session: Callable) -> APIRouter:
 
     @router.get("/api/public/{slug}/podcasts/{podcast_slug}")
     @limiter.shared_limit(RATE_LIMIT, scope=PUBLIC_API_SCOPE)
-    async def get_podcast(request: Request, slug: str, podcast_slug: str):
+    def get_podcast(request: Request, slug: str, podcast_slug: str):
         owner = _resolve_owner(slug)
         rec = db_get_published_content_by_slug(owner["clerk_user_id"], "podcast", podcast_slug)
         if not rec:

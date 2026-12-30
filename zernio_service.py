@@ -40,10 +40,8 @@ def create_profile(api_key: str, name: str) -> Optional[str]:
 
     A 409 profile_name_conflict means a profile with this deterministic name
     (f"user-{clerk_user_id}", see zernio_routes.py) already exists on
-    Zernio's side — this happens whenever a client disconnects (which only
-    clears our local zernio_profiles row, since Zernio's API has no way to
-    delete/revoke a profile — see zernio_routes.py's disconnect endpoint)
-    and then reconnects. Treat that as "found", not "failed": recover the
+    Zernio's side while our zernio_profiles row for it is gone (disconnecting
+    used to delete that row, so older accounts can still be in this state). Treat that as "found", not "failed": recover the
     existing profile id from the conflict response instead of erroring out,
     since the caller only needs a valid profile_id to proceed either way.
     """
@@ -89,25 +87,48 @@ def get_connect_url(api_key: str, platform: str, profile_id: str, redirect_url: 
     return None
 
 
-def list_accounts(api_key: str, profile_id: str, platform: str) -> List[dict]:
-    """Return connected+active accounts of the given platform under this profile."""
+def list_connected_accounts(api_key: str, profile_id: str) -> Optional[List[dict]]:
+    """
+    Every connected+active account under this profile, on any platform, in one
+    request. Returns None (not []) when the lookup failed, so a caller can
+    tell "nothing connected" from "couldn't check".
+    """
     try:
         resp = requests.get(
             f"{_BASE_URL}/accounts",
-            params  = {"profileId": profile_id, "platform": platform, "status": "connected"},
+            params  = {"profileId": profile_id, "status": "connected"},
             headers = _headers(api_key),
             timeout = _TIMEOUT,
         )
         if resp.status_code == 200:
             return [
-                {"account_id": a.get("_id", ""), "username": a.get("username", "")}
+                {"account_id": a.get("_id", ""), "platform": a.get("platform", ""), "username": a.get("username", "")}
                 for a in resp.json().get("accounts", [])
                 if a.get("isActive")
             ]
-        logger.warning("list_accounts(%s): HTTP %d — %s", platform, resp.status_code, resp.text[:300])
+        logger.warning("list_connected_accounts: HTTP %d — %s", resp.status_code, resp.text[:300])
     except Exception as exc:
-        logger.error("list_accounts(%s): %s", platform, exc)
-    return []
+        logger.error("list_connected_accounts: %s", exc)
+    return None
+
+
+def disconnect_account(api_key: str, account_id: str) -> bool:
+    """
+    Disconnect one social account on Zernio's side. A 404 means it is already
+    gone, which is the outcome the caller wanted.
+    """
+    try:
+        resp = requests.delete(
+            f"{_BASE_URL}/accounts/{quote(account_id, safe='')}",
+            headers = _headers(api_key),
+            timeout = _TIMEOUT,
+        )
+        if resp.status_code in (200, 204, 404):
+            return True
+        logger.error("disconnect_account: HTTP %d — %s", resp.status_code, resp.text[:300])
+    except Exception as exc:
+        logger.error("disconnect_account: %s", exc)
+    return False
 
 
 def list_organizations(api_key: str, account_id: str) -> List[dict]:

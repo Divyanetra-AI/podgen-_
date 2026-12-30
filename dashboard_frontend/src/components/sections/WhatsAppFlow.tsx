@@ -65,9 +65,9 @@ function stepIndex(status: Workflow['status']): number {
 
 export const WhatsAppFlow: React.FC<{
   profile: BusinessProfile;
-  onProfileChange: () => Promise<void>;
+  onProfile: (fields: Partial<BusinessProfile>) => void;
   isAdmin?: boolean;
-}> = ({ profile, onProfileChange, isAdmin = false }) => {
+}> = ({ profile, onProfile, isAdmin = false }) => {
   const [phone, setPhone] = useState(profile.whatsapp_phone || '');
   const [timezone, setTimezone] = useState(profile.timezone || 'Asia/Kolkata');
   const [hour, setHour] = useState(profile.run_hour_local ?? 8);
@@ -119,14 +119,14 @@ export const WhatsAppFlow: React.FC<{
     setError('');
     setScheduleSaved(false);
     try {
-      await patchBusinessProfile({
+      const { profile: saved } = await patchBusinessProfile({
         whatsapp_phone: phone,
         timezone,
         run_hour_local: hour,
         publish_hour_local: publishHour,
         anchor_weekday: weekday,
       });
-      await onProfileChange();
+      onProfile(saved);
       setScheduleSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save.');
@@ -236,7 +236,7 @@ export const WhatsAppFlow: React.FC<{
                 placeholder="+91XXXXXXXXXX"
               />
             </Field>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Topics time" hint="When topic options are texted to you.">
                 <Select value={hour} onChange={(e) => setHour(Number(e.target.value))}>
                   {HOURS.map((h) => (
@@ -318,7 +318,7 @@ export const WhatsAppFlow: React.FC<{
               />
             </Field>
           )}
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <Input
               value={url}
               onChange={(e) => {
@@ -342,7 +342,7 @@ export const WhatsAppFlow: React.FC<{
 
           {workflow && (
             <div>
-              <div className="grid grid-cols-4 gap-2 mb-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
                 {STEPS.map((label, i) => (
                   <div
                     key={label}

@@ -16,6 +16,7 @@ Routes:
   POST /api/ads/connect                 — get-or-create the user's Zernio
                                            profile, return a connect URL
   GET  /api/ads/accounts                — list this client's connected ad accounts
+  POST /api/ads/disconnect              — stop using one connected ad account
   POST /api/ads/budget                  — set the max daily ad budget ceiling
   GET  /api/ads/campaigns               — list this client's ad campaigns
   POST /api/ads/campaigns/{id}/approve  — launch a proposed campaign now
@@ -36,7 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import ad_accounts_db  # noqa: F401 — registers AdAccount with Base.metadata
-from ad_accounts_db import db_get_ad_account, db_get_ad_accounts
+from ad_accounts_db import db_delete_ad_account, db_get_ad_account, db_get_ad_accounts
 import ad_campaigns_db  # noqa: F401 — registers AdCampaign with Base.metadata
 from ad_campaigns_db import db_claim_ad_campaign, db_get_ad_campaign, db_list_ad_campaigns, db_update_ad_campaign
 from business_profiles_db import db_get_business_profile, db_upsert_business_profile
@@ -125,7 +126,7 @@ def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/ads/connect")
-    async def ads_connect(req: AdConnectRequest, session: dict = Depends(verify_session)):
+    def ads_connect(req: AdConnectRequest, session: dict = Depends(verify_session)):
         if not _API_KEY:
             raise HTTPException(status_code=503, detail="Zernio is not configured. Add ZERNIO_API_KEY to your .env file.")
         platform = req.platform.lower().strip()
@@ -155,12 +156,29 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"url": auth_url}
 
     @router.get("/api/ads/accounts")
-    async def ads_accounts(session: dict = Depends(verify_session)):
+    def ads_accounts(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"accounts": db_get_ad_accounts(clerk_user_id) if clerk_user_id else []}
 
+    @router.post("/api/ads/disconnect")
+    def ads_disconnect(req: AdConnectRequest, session: dict = Depends(verify_session)):
+        """
+        Forget one ad account, so nothing can be launched through it. Local
+        only, on purpose: it can share a login with the same client's Facebook
+        or LinkedIn posting connection, which must keep working.
+        """
+        clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
+        if not clerk_user_id:
+            raise HTTPException(status_code=401, detail="Could not identify user.")
+        platform = req.platform.lower().strip()
+        if platform not in _AD_PLATFORMS:
+            raise HTTPException(status_code=400, detail=f"platform must be one of: {', '.join(_AD_PLATFORMS)}")
+        if not db_delete_ad_account(clerk_user_id, platform):
+            raise HTTPException(status_code=404, detail="That ad account is not connected.")
+        return {"success": True}
+
     @router.post("/api/ads/budget")
-    async def ads_set_budget(req: AdBudgetRequest, session: dict = Depends(verify_session)):
+    def ads_set_budget(req: AdBudgetRequest, session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")
@@ -172,7 +190,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "max_daily_budget": req.max_daily_budget}
 
     @router.get("/api/ads/campaigns")
-    async def ads_campaigns(session: dict = Depends(verify_session)):
+    def ads_campaigns(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"campaigns": db_list_ad_campaigns(clerk_user_id) if clerk_user_id else []}
 

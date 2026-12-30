@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Callable
+from typing import Callable, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -49,11 +49,32 @@ def _connected_account_id(clerk_user_id: str) -> str:
     return account_id
 
 
+def _review_link(details: dict, clerk_user_id: str) -> Optional[dict]:
+    """The listing's own Google review link + a ready WhatsApp message, or None."""
+    review_url = (details.get("location") or {}).get("reviewUrl", "")
+    if not review_url:
+        return None
+    from business_profiles_db import db_get_business_profile
+    profile = db_get_business_profile(clerk_user_id) or {}
+    business_name = profile.get("business_name", "") or "us"
+    message = (
+        f"Hi! Thanks so much for choosing {business_name} 🙏 If you enjoyed the experience, "
+        f"a quick Google review would mean a lot to us: {review_url}"
+    )
+    return {
+        "review_url": review_url,
+        "message": message,
+        "whatsapp_share_url": f"https://wa.me/?text={quote(message)}",
+    }
+
+
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
+    # Plain `def`, not `async def`: the body does blocking I/O, so FastAPI must
+    # run it in a worker thread or it stalls every other request.
     @router.get("/api/gbp/listing")
-    async def get_listing(session: dict = Depends(verify_session)):
+    def get_listing(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")
@@ -71,10 +92,12 @@ def create_router(verify_session: Callable) -> APIRouter:
             "issues":      health["issues"],
             "categories":  (details.get("categories") or {}).get("primaryCategory", {}).get("displayName", ""),
             "website":     details.get("websiteUri", ""),
+            # Same Google response, so the screen needs one request, not two.
+            "review_link": _review_link(details, clerk_user_id),
         }
 
     @router.post("/api/gbp/listing/description/draft")
-    async def draft_description(session: dict = Depends(verify_session)):
+    def draft_description(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")
@@ -100,7 +123,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "description": draft}
 
     @router.post("/api/gbp/listing/description/apply")
-    async def apply_description(req: DescriptionApplyRequest, session: dict = Depends(verify_session)):
+    def apply_description(req: DescriptionApplyRequest, session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")
@@ -121,7 +144,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True}
 
     @router.get("/api/gbp/review-link")
-    async def review_link(session: dict = Depends(verify_session)):
+    def review_link(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         if not clerk_user_id:
             raise HTTPException(status_code=401, detail="Could not identify user.")
@@ -132,22 +155,9 @@ def create_router(verify_session: Callable) -> APIRouter:
         details = get_location_details(_ZERNIO_API_KEY, account_id)
         if details is None:
             raise HTTPException(status_code=502, detail="Could not fetch your Google Business Profile listing.")
-        location = details.get("location") or {}
-        review_url = location.get("reviewUrl", "")
-        if not review_url:
+        link = _review_link(details, clerk_user_id)
+        if not link:
             raise HTTPException(status_code=502, detail="Google didn't return a review link for this listing.")
-
-        from business_profiles_db import db_get_business_profile
-        profile = db_get_business_profile(clerk_user_id) or {}
-        business_name = profile.get("business_name", "") or "us"
-        message = (
-            f"Hi! Thanks so much for choosing {business_name} 🙏 If you enjoyed the experience, "
-            f"a quick Google review would mean a lot to us: {review_url}"
-        )
-        return {
-            "review_url": review_url,
-            "message": message,
-            "whatsapp_share_url": f"https://wa.me/?text={quote(message)}",
-        }
+        return link
 
     return router

@@ -15,7 +15,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.business_profiles_db")
 
@@ -137,7 +137,7 @@ def db_get_business_profile(clerk_user_id: str) -> Optional[dict]:
     if not DB_AVAILABLE or not clerk_user_id:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id).first()
@@ -148,12 +148,20 @@ def db_get_business_profile(clerk_user_id: str) -> Optional[dict]:
 
 
 def db_upsert_business_profile(clerk_user_id: str, **fields) -> bool:
+    return db_save_business_profile(clerk_user_id, **fields) is not None
+
+
+def db_save_business_profile(clerk_user_id: str, **fields) -> Optional[dict]:
+    """
+    Upsert and return the saved profile (None on failure). Use this when the
+    caller needs the result: it saves a second trip to read the row back.
+    """
     if not DB_AVAILABLE or not clerk_user_id:
-        return False
+        return None
     try:
         with get_db() as db:
             if db is None:
-                return False
+                return None
             rec = db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id).first()
             if rec is None:
                 rec = BusinessProfile(clerk_user_id=clerk_user_id)
@@ -162,10 +170,12 @@ def db_upsert_business_profile(clerk_user_id: str, **fields) -> bool:
                 if hasattr(rec, field):
                     setattr(rec, field, value)
             rec.updated_at = datetime.now(timezone.utc)
-        return True
+            db.flush()
+            saved = _bp_to_dict(rec)
+        return saved
     except Exception as exc:
-        logger.error("db_upsert_business_profile(%s): %s", clerk_user_id, exc)
-        return False
+        logger.error("db_save_business_profile(%s): %s", clerk_user_id, exc)
+        return None
 
 
 def db_claim_demo_run(clerk_user_id: str) -> Optional[int]:
@@ -204,7 +214,7 @@ def db_find_due_profiles(now_utc: datetime) -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = (
@@ -292,7 +302,7 @@ def db_get_business_profile_by_public_slug(public_slug: str) -> Optional[dict]:
     if not DB_AVAILABLE or not public_slug:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(BusinessProfile).filter_by(public_slug=public_slug).first()
@@ -321,7 +331,7 @@ def db_get_business_profile_by_phone(
     if not DB_AVAILABLE or not whatsapp_phone:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             q = db.query(BusinessProfile).filter_by(whatsapp_phone=whatsapp_phone)
@@ -339,7 +349,7 @@ def db_list_all_business_profiles() -> list:
     if not DB_AVAILABLE:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = db.query(BusinessProfile).order_by(BusinessProfile.created_at.desc()).all()

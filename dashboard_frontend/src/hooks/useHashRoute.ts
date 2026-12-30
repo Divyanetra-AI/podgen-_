@@ -9,10 +9,12 @@ function readSection(): string {
   return hash.slice(PREFIX.length) || DEFAULT_SECTION;
 }
 
+const depth = (): number => window.history.state?.depth ?? 0;
+
 // Namespaced hash router scoped to the dashboard (#dash/<section>) — never
 // hits the server (main.py has no SPA-fallback route), so refresh/deep-link
 // works for free as long as openApp()'s gating chain lands on the dashboard.
-export function useHashRoute(): [string, (section: string) => void] {
+export function useHashRoute(): [section: string, navigate: (section: string) => void, back: () => void] {
   const [section, setSection] = useState(readSection);
 
   useEffect(() => {
@@ -22,9 +24,15 @@ export function useHashRoute(): [string, (section: string) => void] {
   }, []);
 
   const navigate = (next: string) => {
-    window.location.hash = PREFIX + next;
+    if (next === section) return;
+    // How many dashboard pages are behind this one. Kept on the history entry
+    // so it stays right after a reload or the browser's own Back button.
+    window.history.pushState({ depth: depth() + 1 }, '', PREFIX + next);
     setSection(next);
   };
 
-  return [section, navigate];
+  // Never leaves the dashboard: with no earlier page, it goes to Home.
+  const back = () => (depth() > 0 ? window.history.back() : navigate(DEFAULT_SECTION));
+
+  return [section, navigate, back];
 }

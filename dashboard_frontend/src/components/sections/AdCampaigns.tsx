@@ -1,203 +1,228 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, TrendingUp, Wallet } from 'lucide-react';
-import { Card, CardHeader, Button, Field, Input, Badge, ErrorBanner, EmptyState, Spinner, PageHeader } from '../ui';
-import { connectAds, getAdAccounts, setAdBudget, getAdCampaigns, approveAdCampaign, rejectAdCampaign } from '../../api';
+import { CheckCircle2, TrendingUp, XCircle } from 'lucide-react';
+import { BrandIcon, BrandTile, type Brand } from '../BrandIcon';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  ConfirmButton,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  Input,
+  LoadError,
+  PageHeader,
+  SkeletonRows,
+  toast,
+} from '../ui';
+import { approveAdCampaign, connectAds, disconnectAds, rejectAdCampaign, setAdBudget } from '../../api';
+import { KEYS, refreshConnections, useAdAccounts, useAdCampaigns } from '../../lib/data';
+import { mutate } from '../../lib/resource';
+import { openOAuthPopup } from '../../lib/oauth';
 import type { AdAccount, AdCampaign, BusinessProfile } from '../../types';
 
-const PLATFORM_LABEL: Record<string, string> = { metaads: 'Meta Ads', linkedinads: 'LinkedIn Ads' };
-
-const statusColor: Record<AdCampaign['status'], 'amber' | 'emerald' | 'rose' | 'slate'> = {
-  proposed: 'amber',
-  live: 'emerald',
-  rejected: 'rose',
-  error: 'rose',
-  completed: 'slate',
+const PLATFORMS: Record<AdAccount['platform'], { label: string; brand: Brand; sub: string }> = {
+  metaads: { label: 'Meta Ads', brand: 'meta', sub: 'Ads on Facebook and Instagram.' },
+  linkedinads: { label: 'LinkedIn Ads', brand: 'linkedin', sub: 'Ads for professionals and businesses.' },
 };
 
-export const AdCampaigns: React.FC<{ profile: BusinessProfile }> = ({ profile }) => {
-  const [accounts, setAccounts] = useState<AdAccount[] | null>(null);
-  const [campaigns, setCampaigns] = useState<AdCampaign[] | null>(null);
-  const [budget, setBudget] = useState(profile.max_ad_budget_daily || 0);
+const STATUS: Record<AdCampaign['status'], { label: string; color: 'amber' | 'emerald' | 'rose' | 'slate' }> = {
+  proposed: { label: 'Needs approval', color: 'amber' },
+  launching: { label: 'Launching', color: 'amber' },
+  live: { label: 'Live', color: 'emerald' },
+  rejected: { label: 'Rejected', color: 'rose' },
+  error: { label: 'Failed to launch', color: 'rose' },
+  completed: { label: 'Finished', color: 'slate' },
+};
+
+const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
+export const AdCampaigns: React.FC<{
+  profile: BusinessProfile;
+  onProfile: (fields: Partial<BusinessProfile>) => void;
+}> = ({ profile, onProfile }) => {
+  const accounts = useAdAccounts();
+  const campaigns = useAdCampaigns();
+  const limit = profile.max_ad_budget_daily || 0;
+  const [budget, setBudget] = useState(limit ? String(limit) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = () => {
-    getAdAccounts()
-      .then((d) => setAccounts(d.accounts))
-      .catch(() => setAccounts([]));
-    getAdCampaigns()
-      .then((d) => setCampaigns(d.campaigns))
-      .catch(() => setCampaigns([]));
-  };
+  useEffect(() => setBudget(limit ? String(limit) : ''), [limit]);
 
-  useEffect(load, []);
-
-  const withBusy = async (key: string, fn: () => Promise<void>) => {
+  const run = async (key: string, work: () => Promise<void>) => {
     setBusy(key);
     setError('');
     try {
-      await fn();
+      await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
       setBusy(null);
     }
   };
 
-  const reviewCampaign = async (id: string, action: 'approve' | 'reject') => {
-    // Same fix as Admin.tsx's review(). Previously this awaited the POST,
-    // fired an un-awaited load(), and cleared `busy` in a finally that ran
-    // while the refetch was still in flight — so for the length of the
-    // round-trip the row still rendered status 'proposed' with both buttons
-    // live, and a second click landed in that window. On THIS screen that
-    // second click is a request to spend real money; it is only harmless
-    // because launch_ad_campaign() (ads_routes.py) refuses any campaign not
-    // in 'proposed' status, so the duplicate 400s instead of launching
-    // twice. Relying on that server guard for correctness is not a reason
-    // to leave the window open — writing the new status straight into state
-    // removes the buttons on the same tick, so the click cannot happen.
-    setBusy(`${action}-${id}`);
-    setError('');
-    const previous = campaigns;
-    const optimistic: AdCampaign['status'] = action === 'approve' ? 'live' : 'rejected';
-    setCampaigns((rows) => (rows ? rows.map((c) => (c.id === id ? { ...c, status: optimistic } : c)) : rows));
-    try {
-      const d = action === 'approve' ? await approveAdCampaign(id) : await rejectAdCampaign(id);
-      // Both endpoints return the saved row — reconcile against it rather
-      // than keeping the guess, so fields the server set (zernio_ad_id, the
-      // budget actually applied after the ceiling clamp) are reflected too.
-      setCampaigns((rows) => (rows ? rows.map((c) => (c.id === id ? d.campaign : c)) : rows));
-    } catch (e) {
-      setCampaigns(previous); // roll back the optimistic change
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const connectedPlatforms = new Set((accounts || []).map((a) => a.platform));
-
-  const saveBudget = () =>
-    withBusy('budget', async () => {
-      await setAdBudget(budget);
+  // Approving spends real money. The buttons go away the moment it is
+  // confirmed, and the server also refuses anything not still "proposed", so
+  // a campaign can't be launched twice.
+  const review = (c: AdCampaign, action: 'approve' | 'reject') =>
+    run(`${action}-${c.id}`, async () => {
+      const put = (row: AdCampaign) =>
+        mutate<AdCampaign[]>(KEYS.adCampaigns, (rows) => rows.map((r) => (r.id === c.id ? row : r)));
+      put({ ...c, status: action === 'approve' ? 'launching' : 'rejected' });
+      try {
+        const d = action === 'approve' ? await approveAdCampaign(c.id) : await rejectAdCampaign(c.id);
+        put(d.campaign);
+        toast(action === 'approve' ? 'Campaign is live' : 'Campaign rejected');
+      } catch (e) {
+        put(c);
+        void campaigns.reload(); // a failed launch changes its status on the server
+        throw e;
+      }
     });
 
-  return (
-    <div>
-      <PageHeader title="Ad Campaigns" sub="Connect ad accounts, set a spend ceiling, and review proposed campaigns." />
-      {error && (
-        <div className="mb-4">
-          <ErrorBanner message={error} />
-        </div>
-      )}
+  const saveBudget = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(budget);
+    if (!(amount > 0)) return setError('Enter a daily limit above ₹0.');
+    void run('budget', async () => {
+      await setAdBudget(amount);
+      onProfile({ max_ad_budget_daily: amount });
+      toast('Daily limit saved');
+    });
+  };
 
-      <Card className="mb-5">
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Ad Campaigns" sub="We suggest campaigns for your approved articles. Nothing is spent until you approve it." />
+      {error && <ErrorBanner message={error} />}
+
+      <Card>
         <CardHeader title="Ad accounts" />
-        <div className="p-6 space-y-4">
-          {(['metaads', 'linkedinads'] as const).map((platform) => {
-            const connected = connectedPlatforms.has(platform);
-            const account = (accounts || []).find((a) => a.platform === platform);
-            return (
-              <div
-                key={platform}
-                className="flex items-center justify-between gap-4 p-5 border border-slate-200 rounded-2xl"
-              >
-                <div>
-                  <div className="font-bold text-slate-900">{PLATFORM_LABEL[platform]}</div>
-                  <div className="text-sm text-slate-500">
-                    {connected ? account?.ad_account_name || 'Connected' : 'Not connected'}
+        {accounts.error && !accounts.data ? (
+          <div className="p-6">
+            <LoadError message={accounts.error} onRetry={() => void accounts.reload()} />
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {(Object.keys(PLATFORMS) as AdAccount['platform'][]).map((id) => {
+              const p = PLATFORMS[id];
+              const account = accounts.data?.find((a) => a.platform === id);
+              return (
+                <div key={id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 sm:px-6 py-4">
+                  <BrandTile brand={p.brand} />
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="font-bold text-slate-900">{p.label}</div>
+                    <div className="text-sm text-slate-500">{account ? account.ad_account_name || 'Ready to run ads.' : p.sub}</div>
                   </div>
+                  {!accounts.data ? (
+                    <div className="h-10 w-24 rounded-xl bg-slate-100 animate-pulse" />
+                  ) : account ? (
+                    <div className="flex items-center gap-3">
+                      <Badge color="emerald">
+                        <CheckCircle2 className="w-3 h-3" /> Connected
+                      </Badge>
+                      <ConfirmButton
+                        confirmLabel={`Disconnect ${p.label}?`}
+                        loading={busy === id}
+                        onConfirm={() =>
+                          run(id, async () => {
+                            await disconnectAds(id);
+                            mutate<AdAccount[]>(KEYS.adAccounts, (rows) => rows.filter((a) => a.platform !== id));
+                            toast(`${p.label} disconnected`);
+                          })
+                        }
+                      >
+                        Disconnect
+                      </ConfirmButton>
+                    </div>
+                  ) : (
+                    <Button
+                      loading={busy === id}
+                      onClick={() =>
+                        run(id, async () => {
+                          const { url } = await connectAds(id);
+                          openOAuthPopup(url, () => void refreshConnections(), setError);
+                        })
+                      }
+                    >
+                      Connect
+                    </Button>
+                  )}
                 </div>
-                {connected ? (
-                  <Badge color="emerald">
-                    <CheckCircle2 className="w-3 h-3" /> Connected
-                  </Badge>
-                ) : (
-                  <Button
-                    loading={busy === platform}
-                    onClick={() =>
-                      withBusy(platform, async () => {
-                        const { url } = await connectAds(platform);
-                        window.open(url, '_blank', 'width=600,height=700');
-                      })
-                    }
-                  >
-                    Connect
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
 
-      <Card className="mb-5">
-        <CardHeader title="Daily budget ceiling" sub="The agent will never propose a campaign above this." />
-        <div className="p-6">
-          <Field label="Max daily ad budget (₹)">
-            <div className="flex gap-3">
-              <Input
-                type="number"
-                min={0}
-                value={budget}
-                onChange={(e) => setBudget(Number(e.target.value))}
-                className="flex-1"
-              />
-              <Button loading={busy === 'budget'} onClick={saveBudget}>
-                <Wallet className="w-4 h-4" /> Save
-              </Button>
-            </div>
-          </Field>
-        </div>
+      <Card>
+        <CardHeader title="Daily spending limit" sub="No campaign can go above this, even if you approve it." />
+        <form onSubmit={saveBudget} className="flex flex-wrap items-end gap-3 p-5 sm:p-6">
+          <div className="flex-1 basis-48">
+            <Field label="Most you'll spend per day (₹)">
+              <Input type="number" min={1} step="any" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="500" />
+            </Field>
+          </div>
+          <Button type="submit" loading={busy === 'budget'} disabled={!budget || Number(budget) === limit}>
+            Save limit
+          </Button>
+        </form>
+        {!limit && <p className="px-5 sm:px-6 pb-5 text-sm text-amber-700">Set a limit first. Campaigns can’t launch without one.</p>}
       </Card>
 
       <Card>
         <CardHeader title="Campaigns" />
-        <div className="p-6">
-          {campaigns === null ? (
-            <Spinner />
-          ) : campaigns.length === 0 ? (
+        <div className="p-5 sm:p-6">
+          {campaigns.loading ? (
+            <SkeletonRows rows={2} className="h-28" />
+          ) : !campaigns.data ? (
+            <LoadError message={campaigns.error} onRetry={() => void campaigns.reload()} />
+          ) : campaigns.data.length === 0 ? (
             <EmptyState
               icon={<TrendingUp className="w-8 h-8" />}
               title="No campaigns yet"
-              sub="After a blog is approved, the agent may propose an ad campaign here for you to review."
+              sub="After you approve an article, a suggested campaign may appear here for you to review."
             />
           ) : (
-            <div className="space-y-3">
-              {campaigns.map((c) => (
-                <div key={c.id} className="p-5 border border-slate-200 rounded-2xl">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 mb-1.5">
-                        <Badge color={statusColor[c.status]}>{c.status}</Badge>
-                        <Badge>{PLATFORM_LABEL[c.platform]}</Badge>
-                        <Badge>₹{c.budget_amount}/day</Badge>
-                      </div>
-                      <div className="font-bold text-slate-900">{c.name}</div>
-                      <p className="text-sm text-slate-500 mt-1">{c.summary}</p>
-                    </div>
-                    {c.status === 'proposed' && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Button
-                          variant="secondary"
-                          loading={busy === `reject-${c.id}`}
-                          onClick={() => reviewCampaign(c.id, 'reject')}
-                        >
-                          <XCircle className="w-4 h-4" /> Reject
-                        </Button>
-                        <Button
-                          loading={busy === `approve-${c.id}`}
-                          onClick={() => reviewCampaign(c.id, 'approve')}
-                        >
-                          <CheckCircle2 className="w-4 h-4" /> Approve
-                        </Button>
-                      </div>
-                    )}
+            <div className="space-y-4">
+              {campaigns.data.map((c) => (
+                <div key={c.id} className="rounded-2xl border border-slate-200 p-5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-600">
+                    <Badge color={STATUS[c.status]?.color ?? 'slate'}>{STATUS[c.status]?.label ?? c.status}</Badge>
+                    <span className="inline-flex items-center gap-1.5">
+                      <BrandIcon brand={PLATFORMS[c.platform]?.brand ?? 'meta'} className="w-4 h-4" />
+                      {PLATFORMS[c.platform]?.label ?? c.platform}
+                    </span>
+                    <span className="tabular-nums">{rupees(c.budget_amount)} per day</span>
                   </div>
+                  <div className="mt-2 font-bold text-slate-900">{c.name}</div>
+                  {c.summary && <p className="mt-1 max-w-[70ch] text-sm text-slate-600">{c.summary}</p>}
                   {c.creative?.headline && (
-                    <div className="mt-3 pt-3 border-t border-slate-100 text-sm text-slate-600">
-                      <span className="font-semibold text-slate-800">{c.creative.headline}</span>
-                      {c.creative.body && <div className="mt-0.5">{c.creative.body}</div>}
+                    <div className="mt-4 flex gap-4 rounded-xl bg-slate-50 p-4 text-sm">
+                      {c.creative.imageUrl && (
+                        <img src={c.creative.imageUrl} alt="" loading="lazy" className="w-20 h-20 rounded-lg object-cover shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900">{c.creative.headline}</div>
+                        <div className="mt-0.5 text-slate-600">{c.creative.body}</div>
+                      </div>
+                    </div>
+                  )}
+                  {c.status === 'proposed' && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <ConfirmButton
+                        variant="primary"
+                        confirmLabel={`Spend up to ${rupees(limit ? Math.min(c.budget_amount, limit) : c.budget_amount)} a day?`}
+                        onConfirm={() => review(c, 'approve')}
+                        disabled={!!busy}
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Approve and launch
+                      </ConfirmButton>
+                      <Button variant="secondary" disabled={!!busy} onClick={() => review(c, 'reject')}>
+                        <XCircle className="w-4 h-4" /> Reject
+                      </Button>
                     </div>
                   )}
                 </div>

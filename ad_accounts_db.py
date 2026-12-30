@@ -16,7 +16,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.ad_accounts_db")
 
@@ -116,7 +116,7 @@ def db_get_ad_accounts(clerk_user_id: str) -> list:
     if not DB_AVAILABLE or not clerk_user_id:
         return []
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return []
             recs = db.query(AdAccount).filter_by(clerk_user_id=clerk_user_id).all()
@@ -130,7 +130,7 @@ def db_get_ad_account(clerk_user_id: str, platform: str) -> Optional[dict]:
     if not DB_AVAILABLE or not clerk_user_id or not platform:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(AdAccount).filter_by(clerk_user_id=clerk_user_id, platform=platform).first()

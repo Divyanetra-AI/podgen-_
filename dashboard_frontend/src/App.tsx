@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { Menu } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Menu } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { useHashRoute } from './hooks/useHashRoute';
 import { getBusinessProfile } from './api';
 import type { BusinessProfile } from './types';
-import { Spinner, Button } from './components/ui';
+import { SkeletonRows, Button, Toaster } from './components/ui';
+import { completeProfile } from './lib/profile';
+import { clearCache, openCache } from './lib/resource';
+import { prefetchAll } from './lib/data';
 
 // #dash-root exists in the DOM at all times (it's a permanent child of
 // #dashScreen, just hidden via CSS until that screen is active), so this
@@ -33,23 +36,35 @@ import { Settings } from './components/sections/Settings';
 import { Admin } from './components/sections/Admin';
 
 export default function App() {
-  const [section, navigate] = useHashRoute();
-  const [profile, setProfile] = useState<BusinessProfile | null>(window.S?.businessProfile ?? null);
-  const [loading, setLoading] = useState(!profile);
+  const [section, navigate, back] = useHashRoute();
+  const [profile, setProfile] = useState<BusinessProfile | null>(null);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    const open = (p: BusinessProfile) => {
+      const full = completeProfile(p);
+      // clerk_user_id is on every response, so saved data can never be shown
+      // to whoever signs in next on this browser.
+      openCache(full.clerk_user_id);
+      setProfile(full);
+      setLoading(false);
+      prefetchAll(!!window.S?.isAdmin);
+    };
     const load = () => {
-      setLoading(true);
       setLoadError(false);
+      // index.html has just fetched this to decide which screen to show.
+      const known = window.S?.businessProfile;
+      if (known?.clerk_user_id) return open(known);
+      setLoading(true);
       getBusinessProfile()
         .then((p) => {
           if (cancelled) return;
-          setProfile(p);
           if (window.S) window.S.businessProfile = p;
+          open(p);
         })
         .catch(() => !cancelled && setLoadError(true))
         .finally(() => !cancelled && setLoading(false));
@@ -79,18 +94,22 @@ export default function App() {
   const userName = window.S?.user || 'User';
 
   const handleLogout = () => {
+    clearCache();
     window.doLogout?.();
   };
 
-  const refreshProfile = async () => {
-    const p = await getBusinessProfile();
-    setProfile(p);
-    if (window.S) window.S.businessProfile = p;
-  };
+  // Saving returns the saved fields, so nothing has to be fetched again.
+  const updateProfile = useCallback((fields: Partial<BusinessProfile>) => {
+    setProfile((p) => {
+      const next = completeProfile({ ...p, ...fields });
+      if (window.S) window.S.businessProfile = next;
+      return next;
+    });
+  }, []);
 
   let content: React.ReactNode;
   if (loading) {
-    content = <Spinner label="Loading your dashboard…" />;
+    content = <SkeletonRows rows={3} className="h-40" />;
   } else if (!profile || loadError) {
     content = (
       <div className="flex flex-col items-center gap-3 py-16">
@@ -101,39 +120,40 @@ export default function App() {
       </div>
     );
   } else {
+    const home = <Overview profile={profile} isAdmin={isAdmin} onNavigate={navigate} />;
     switch (section) {
       case 'blog':
-        content = <Blog profile={profile} />;
+        content = <Blog profile={profile} onNavigate={navigate} />;
         break;
       case 'podcast':
-        content = <Podcast profile={profile} />;
+        content = <Podcast profile={profile} onNavigate={navigate} />;
         break;
       case 'library':
-        content = <ContentLibrary />;
+        content = <ContentLibrary onNavigate={navigate} />;
         break;
       case 'website':
-        content = <ConnectWebsite profile={profile} />;
+        content = <ConnectWebsite profile={profile} onProfile={updateProfile} onNavigate={navigate} />;
         break;
       case 'socials':
         content = <ConnectSocials />;
         break;
       case 'ads':
-        content = <AdCampaigns profile={profile} />;
+        content = <AdCampaigns profile={profile} onProfile={updateProfile} />;
         break;
       case 'reviews':
         content = <Reviews />;
         break;
       case 'whatsapp':
-        content = <WhatsAppFlow profile={profile} onProfileChange={refreshProfile} isAdmin={isAdmin} />;
+        content = <WhatsAppFlow profile={profile} onProfile={updateProfile} isAdmin={isAdmin} />;
         break;
       case 'settings':
-        content = <Settings profile={profile} onProfileChange={refreshProfile} />;
+        content = <Settings profile={profile} onProfile={updateProfile} />;
         break;
       case 'admin':
-        content = isAdmin ? <Admin /> : <Overview profile={profile} onNavigate={navigate} />;
+        content = isAdmin ? <Admin /> : home;
         break;
       default:
-        content = <Overview profile={profile} onNavigate={navigate} />;
+        content = home;
     }
   }
 
@@ -172,20 +192,35 @@ export default function App() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <img
-            src="/static/brand/netrasocial-mark.png"
-            alt=""
-            aria-hidden="true"
-            className="h-5 w-auto object-contain"
-          />
-          <span className="text-sm font-black tracking-tight truncate">{siteName || 'NetraSocial'}</span>
+          <button
+            onClick={() => window.goSite?.()}
+            aria-label="Go to the NetraSocial homepage"
+            className="flex items-center gap-3 min-w-0 py-2 cursor-pointer"
+          >
+            <img
+              src="/static/brand/netrasocial-mark.png"
+              alt=""
+              aria-hidden="true"
+              className="h-5 w-auto object-contain shrink-0"
+            />
+            <span className="text-sm font-black tracking-tight truncate">{siteName || 'NetraSocial'}</span>
+          </button>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
+        <main key={section} className="flex-1 overflow-y-auto">
           {/* px-4 on phones — px-8 left almost no room once the viewport is 390px. */}
-          <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8">{content}</div>
+          <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8">
+            <button
+              onClick={() => (section === 'overview' ? window.goSite?.() : back())}
+              className="inline-flex items-center gap-1.5 -ml-2 mb-3 px-2 py-1.5 rounded-lg text-sm font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" /> {section === 'overview' ? 'Back to website' : 'Back'}
+            </button>
+            {content}
+          </div>
         </main>
       </div>
+      <Toaster />
     </div>
   );
 }

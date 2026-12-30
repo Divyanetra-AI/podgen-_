@@ -36,9 +36,10 @@ from business_profiles_db import (
     db_upsert_business_profile,
 )
 from business_routes import _compute_first_next_run
-from database import db_get_user_email
+from database import db_get_user_email, db_get_user_emails
 from demo_leads_db import db_list_leads
-from whatsapp_workflow_db import wf_list_by_clerk_user
+from internal_cms_routes import library_posts, library_post_detail
+from whatsapp_workflow_db import wf_admin_history, wf_status_counts
 from zernio_db import db_get_zernio_profile
 
 logger = logging.getLogger("contentai.admin_routes")
@@ -126,27 +127,50 @@ def _stamp_demo_grant(fields: dict, effective_plan: str, profile: dict) -> None:
 def create_router(verify_session: Callable) -> APIRouter:
     router = APIRouter()
 
+    # The GET handlers here are plain `def`, not `async def`: they do blocking
+    # database I/O, so FastAPI must run them in a worker thread or they stall
+    # every other request.
+
     @router.get("/api/admin/status")
-    async def admin_status(session: dict = Depends(verify_session)):
+    def admin_status(session: dict = Depends(verify_session)):
         clerk_user_id = session.get("_clerk_user_id") or session.get("_token", "")
         return {"is_admin": is_super_admin(clerk_user_id)}
 
     @router.get("/api/admin/leads")
-    async def list_leads(session: dict = Depends(verify_session)):
+    def list_leads(session: dict = Depends(verify_session)):
         """Contacts left on static/demo.html's low-commitment lead form."""
         _require_admin(session)
         return {"leads": db_list_leads()}
 
     @router.get("/api/admin/clients")
-    async def list_clients(session: dict = Depends(verify_session)):
+    def list_clients(session: dict = Depends(verify_session)):
         _require_admin(session)
         profiles = db_list_all_business_profiles()
+        emails = db_get_user_emails([p["clerk_user_id"] for p in profiles])
         for p in profiles:
-            p["email"] = db_get_user_email(p["clerk_user_id"])
+            p["email"] = emails.get(p["clerk_user_id"], "")
         return {"clients": profiles}
 
+    @router.get("/api/admin/content")
+    def list_content(session: dict = Depends(verify_session)):
+        """Every client's blogs and podcasts in one list, newest first."""
+        _require_admin(session)
+        posts = library_posts(None)
+        emails = db_get_user_emails(list({p["clerk_user_id"] for p in posts if p["clerk_user_id"]}))
+        for p in posts:
+            p["owner_email"] = emails.get(p["clerk_user_id"], "")
+        return {"posts": posts}
+
+    @router.get("/api/admin/content/{post_id}")
+    def content_detail(post_id: str, session: dict = Depends(verify_session)):
+        _require_admin(session)
+        post = library_post_detail(post_id, None)
+        if not post:
+            raise HTTPException(status_code=404, detail="Post not found.")
+        return post
+
     @router.post("/api/admin/clients/{clerk_user_id}/review")
-    async def review_client(clerk_user_id: str, req: ReviewRequest, session: dict = Depends(verify_session)):
+    def review_client(clerk_user_id: str, req: ReviewRequest, session: dict = Depends(verify_session)):
         _require_admin(session)
         status = (req.approval_status or "").strip().lower()
         if status not in ("approved", "rejected"):
@@ -186,7 +210,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "clerk_user_id": clerk_user_id, "approval_status": status, "plan": granted_plan or None}
 
     @router.get("/api/admin/clients/{clerk_user_id}")
-    async def client_detail(clerk_user_id: str, session: dict = Depends(verify_session)):
+    def client_detail(clerk_user_id: str, session: dict = Depends(verify_session)):
         """
         Everything an admin needs to diagnose one client without leaving the
         page: their profile, which platforms are actually connected (not
@@ -210,20 +234,17 @@ def create_router(verify_session: Callable) -> APIRouter:
             "facebook":       bool(zernio.get("facebook_account_id")),
         }
 
-        workflows = wf_list_by_clerk_user(clerk_user_id, limit=500)
-        status_counts: dict = {}
-        for w in workflows:
-            status_counts[w["status"]] = status_counts.get(w["status"], 0) + 1
+        status_counts = wf_status_counts(clerk_user_id)
 
         return {
             "profile":         profile,
             "connections":     connections,
             "workflow_counts": status_counts,
-            "workflow_total":  len(workflows),
+            "workflow_total":  sum(status_counts.values()),
         }
 
     @router.get("/api/admin/clients/{clerk_user_id}/workflows")
-    async def client_workflows(clerk_user_id: str, session: dict = Depends(verify_session)):
+    def client_workflows(clerk_user_id: str, session: dict = Depends(verify_session)):
         """
         Lightweight workflow list for the admin detail page — the full
         per-workflow record (blog/podcast/social content, ~10-30KB each)
@@ -231,7 +252,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         the list view actually renders are returned.
         """
         _require_admin(session)
-        workflows = wf_list_by_clerk_user(clerk_user_id, limit=100)
+        workflows = wf_admin_history(clerk_user_id, limit=100)
         return {
             "workflows": [
                 {
@@ -244,15 +265,15 @@ def create_router(verify_session: Callable) -> APIRouter:
                     "created_at":           w["created_at"],
                     "updated_at":           w["updated_at"],
                     "scheduled_publish_at": w["scheduled_publish_at"],
-                    "error_detail":         w.get("error_detail", ""),
-                    "status_history":       w.get("status_history", []),
+                    "error_detail":         w.get("error_detail") or "",
+                    "status_history":       w.get("status_history") or [],
                     # Phase 3: which page of the topic list the client is
                     # on, how many topics they've been shown, and any
                     # Change focus for this run.
-                    "topic_page":           w.get("topic_page", 1),
+                    "topic_page":           w.get("topic_page") or 1,
                     "topics_shown":         len([t for t in (w.get("topics") or [])
                                                  if not (isinstance(t, dict) and t.get("custom"))]),
-                    "focus_override":       w.get("focus_override", ""),
+                    "focus_override":       w.get("focus_override") or "",
                 }
                 for w in workflows
             ]
@@ -290,7 +311,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True}
 
     @router.post("/api/admin/clients/{clerk_user_id}/deactivate")
-    async def deactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
+    def deactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
         """
         Soft-delete: stamps deactivated_at, which excludes this client from
         db_find_due_profiles() (no more automatic runs) and makes
@@ -309,7 +330,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     @router.post("/api/admin/clients/{clerk_user_id}/reactivate")
-    async def reactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
+    def reactivate_client(clerk_user_id: str, session: dict = Depends(verify_session)):
         _require_admin(session)
         if not db_get_business_profile(clerk_user_id):
             raise HTTPException(status_code=404, detail="No such client.")
@@ -320,7 +341,7 @@ def create_router(verify_session: Callable) -> APIRouter:
         return {"success": True, "profile": db_get_business_profile(clerk_user_id)}
 
     @router.post("/api/admin/clients/{clerk_user_id}/schedule")
-    async def update_schedule(
+    def update_schedule(
         clerk_user_id: str,
         req: AdminScheduleRequest,
         session: dict = Depends(verify_session),

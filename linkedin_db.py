@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from database import DB_AVAILABLE, get_db
+from database import DB_AVAILABLE, get_db, get_read_db
 
 logger = logging.getLogger("contentai.linkedin_db")
 
@@ -108,7 +108,7 @@ def db_get_linkedin_token(clerk_user_id: str) -> Optional[dict]:
     if not DB_AVAILABLE:
         return None
     try:
-        with get_db() as db:
+        with get_read_db() as db:
             if db is None:
                 return None
             rec = db.query(LinkedInToken).filter_by(clerk_user_id=clerk_user_id).first()
