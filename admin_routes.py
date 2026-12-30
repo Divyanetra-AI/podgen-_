@@ -149,6 +149,14 @@ def create_router(verify_session: Callable) -> APIRouter:
         emails = db_get_user_emails([p["clerk_user_id"] for p in profiles])
         for p in profiles:
             p["email"] = emails.get(p["clerk_user_id"], "")
+            # One-glance brand kit health for the queue: "no_logo_found" means
+            # images will show the name as a wordmark until a logo is uploaded.
+            kit = p.get("brand_kit") or {}
+            p["brand_kit_flags"] = {
+                "status": kit.get("status") or "none",
+                "issues": kit.get("issues") or [],
+                "has_logo": bool(kit.get("logo") or (kit.get("overrides") or {}).get("logo")),
+            }
         return {"clients": profiles}
 
     @router.get("/api/admin/content")

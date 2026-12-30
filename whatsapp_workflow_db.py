@@ -153,6 +153,12 @@ if DB_AVAILABLE:
         focus_override             = Column(Text, default="")
         focus_resets               = Column(Integer, default=0)
         topic_run_context          = Column(JSONB, default=dict)
+        # Image engine v2 (IMAGE_ENGINE_V2): the text-free cover's headline-band
+        # variant used for LinkedIn/Twitter, and what the run's images were made
+        # of (layout variation, references, fallbacks) — also the per-client
+        # rotation history the next run reads.
+        social_image_url           = Column(Text, default="")
+        image_meta                 = Column(JSONB, default=dict)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -218,6 +224,8 @@ def _wf_to_dict(rec) -> dict:
         "focus_override":     rec.focus_override or "",
         "focus_resets":       rec.focus_resets or 0,
         "topic_run_context":  rec.topic_run_context or {},
+        "social_image_url":   rec.social_image_url or "",
+        "image_meta":         rec.image_meta or {},
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -660,6 +668,31 @@ def wf_status_counts(clerk_user_id: str) -> dict:
     except Exception as exc:
         logger.error("wf_status_counts(%s): %s", clerk_user_id, exc)
         return {}
+
+
+def wf_list_by_clerk_user(clerk_user_id: str, limit: int = 200) -> list:
+    """
+    Return every workflow (any status) started by this Clerk user, most
+    recent first, with full article content. For lists on screen use
+    wf_list_library_rows(), which leaves the heavy columns out.
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return []
+    try:
+        with get_read_db() as db:
+            if db is None:
+                return []
+            recs = (
+                db.query(WorkflowModel)
+                .filter(WorkflowModel.clerk_user_id == clerk_user_id)
+                .order_by(WorkflowModel.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            return [_wf_to_dict(r) for r in recs]
+    except Exception as exc:
+        logger.error("wf_list_by_clerk_user(%s): %s", clerk_user_id, exc)
+        return []
 
 
 def wf_get_recent_topic_history(clerk_user_id: str, limit: int = 10) -> list:

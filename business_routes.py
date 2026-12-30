@@ -337,6 +337,12 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to save business profile.")
 
+        # Brand kit (colours, fonts, logo from the website) builds in the
+        # background; onboarding never waits on it.
+        if fields.get("website_url"):
+            from brand_kit_jobs import refresh_brand_kit_async
+            refresh_brand_kit_async(clerk_user_id, force=True)
+
         saved = db_get_business_profile(clerk_user_id)
         logger.info(
             "Onboarding complete — user %s (%s mode, approval=%s)",
@@ -411,9 +417,14 @@ def create_router(verify_session: Callable) -> APIRouter:
         is_admin = is_super_admin(clerk_user_id)
         if is_admin:
             fields["approval_status"] = "approved"
+        previous_url = (db_get_business_profile(clerk_user_id) or {}).get("website_url") or ""
         saved = db_save_business_profile(clerk_user_id, **fields)
         if not saved:
             raise HTTPException(status_code=500, detail="Failed to save your website. Please try again.")
+        # Same as a website change in Settings: pick up its logo and colours.
+        if url != (previous_url):
+            from brand_kit_jobs import refresh_brand_kit_async
+            refresh_brand_kit_async(clerk_user_id, force=bool(url))
         logger.info("Website set — user %s, slug %s", clerk_user_id[:14], saved["public_slug"])
         return {"success": True, "profile": {**saved, "is_admin": is_admin}}
 
@@ -492,6 +503,10 @@ def create_router(verify_session: Callable) -> APIRouter:
         saved = db_save_business_profile(clerk_user_id, **fields)
         if not saved:
             raise HTTPException(status_code=500, detail="Failed to save profile.")
+
+        if "website_url" in fields and fields["website_url"] != (current.get("website_url") or ""):
+            from brand_kit_jobs import refresh_brand_kit_async
+            refresh_brand_kit_async(clerk_user_id, force=bool(fields["website_url"]))
 
         logger.info("Profile updated — user %s: %s", clerk_user_id[:14], list(fields.keys()))
         return {"success": True, "profile": saved}
