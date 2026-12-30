@@ -101,6 +101,11 @@ Text generation (topic research, blog, podcast script/TTS) runs on Gemini;
 every generated image (blog/podcast covers, social graphics) runs on OpenAI's
 gpt-image-2, chosen for noticeably sharper text/layout rendering than
 Gemini's image model — the only place this codebase crosses providers.
+Every OpenAI image call is **medium quality at about one megapixel**
+(`image_engine.IMAGE_QUALITY` / `GEN_SIZE`, `social_image_generator._QUALITY`),
+enlarged in code to the output size — about ₹4-5 an image instead of ~₹40 at
+high/1536px. This is a cost decision for production and testing alike;
+"high" is capped to "medium" in code, so don't raise it per call.
 
 **Social images prefer real reference photos over invented graphics when
 one can be found.** `entity_image_service.py` fetches real photos relevant

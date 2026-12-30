@@ -1541,7 +1541,7 @@ def generate_and_send_blog(
                 img_result = generate_social_image(
                     _OPENAI_API_KEY, "instagram", topic,
                     post_text=blog.get("meta_description", ""), website_name=website,
-                    quality="high", reference_images=reference_images,
+                    reference_images=reference_images,
                 )
                 if img_result:
                     b64, mime = img_result
