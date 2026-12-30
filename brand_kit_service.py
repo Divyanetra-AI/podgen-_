@@ -44,7 +44,9 @@ from typing import Callable, Optional
 
 logger = logging.getLogger("contentai.brand_kit")
 
-KIT_VERSION = 1
+KIT_VERSION = 2              # 2: icon/JS-bundle logo fallbacks, short_name, issues
+MAX_DISPLAY_NAME = 28        # longer business names get a short display name in images
+NO_LOGO_RETRY_DAYS = 7       # a kit with no logo is retried sooner than the 30-day refresh
 REFRESH_DAYS = 30            # a good kit is rebuilt after this
 RETRY_FAILED_HOURS = 24      # a failed attempt is retried after this, not every run
 
@@ -54,6 +56,8 @@ _CSS_MAX = 400_000
 _MANIFEST_MAX = 100_000
 _IMAGE_MAX = 3_000_000
 _SVG_MAX = 500_000
+_JS_MAX = 3_000_000          # a single-page app's main bundle (Swareach's is ~0.75 MB)
+_MAX_JS_FILES = 2
 _MAX_PIXELS = 25_000_000     # decompression-bomb guard for raster logos
 _LOGO_MAX_SIDE = 1024        # stored logos are downscaled to this, never upscaled
 _MAX_STYLESHEETS = 4
@@ -678,6 +682,8 @@ def parse_html_signals(html: str, page_url: str, business_name: str = "") -> dic
         "logo_candidates": [],  # [{url|svg, score, source}]
         "text": "",
         "headings": [],
+        "scripts": [],        # same-site script URLs (for JavaScript-only pages)
+        "js_shell": False,    # the page is an empty mount point filled in by JavaScript
     }
     og = meta("og:image", "og:image:url", "twitter:image")
     if og:
@@ -700,7 +706,7 @@ def parse_html_signals(html: str, page_url: str, business_name: str = "") -> dic
             sig["icons"].append({"url": href, "px": _sizes_px(link.get("sizes", "")) or 180, "rel": "apple-touch-icon"})
         elif "icon" in rel:
             px = _sizes_px(link.get("sizes", ""))
-            if not px and (href.lower().endswith(".svg") or "svg" in (link.get("type") or "")):
+            if not px and (_is_svg_url(href) or "svg" in (link.get("type") or "")):
                 px = 512
             sig["icons"].append({"url": href, "px": px or 32, "rel": "icon"})
         elif rel == "manifest" or "manifest" in rel.split():
@@ -812,10 +818,80 @@ def parse_html_signals(html: str, page_url: str, business_name: str = "") -> dic
     sig["logo_candidates"] = uniq[:8]
 
     sig["headings"] = [h.get_text(" ", strip=True)[:120] for h in soup.find_all(["h1", "h2"])[:8]]
+    page_host = urllib.parse.urlparse(page_url).hostname or ""
+    for sc in soup.find_all("script", src=True):
+        src = urllib.parse.urljoin(page_url, sc["src"].strip())
+        if (urllib.parse.urlparse(src).hostname or "") == page_host and src not in sig["scripts"]:
+            sig["scripts"].append(src)
+    mount = soup.find(id=re.compile(r"^(root|app|__next|__nuxt|svelte|main)$"))
     for t in soup(["script", "style", "noscript", "svg"]):
         t.decompose()
     sig["text"] = " ".join(soup.get_text(" ").split())[:2500]
+    sig["js_shell"] = bool(sig["scripts"]) and len(sig["text"]) < 300 and (mount is not None or not sig["headings"])
     return sig
+
+
+def _is_svg_url(url: str) -> bool:
+    u = (url or "").lower()
+    return u.startswith("data:image/svg") or urllib.parse.urlparse(u).path.endswith(".svg")
+
+
+_JS_LOGO_PATH = re.compile(r"""["'`(]((?:https?://[^"'`()\s]+)?/?[^"'`()\s${}]*(?:logo|brand-?mark|wordmark)"""
+                           r"""[^"'`()\s${}/]*\.(?:svg|png|webp))["'`)]""", re.I)
+
+
+def js_logo_paths(js: str, base_url: str, limit: int = 3) -> list:
+    """Logo image paths a JavaScript bundle refers to (e.g. Vite's
+    "/assets/logo-a1b2c3.svg"), resolved and same-site only. Template
+    strings ("${...}") and other companies' logo walls are skipped."""
+    out, host = [], urllib.parse.urlparse(base_url).hostname or ""
+    for m in _JS_LOGO_PATH.finditer(js or ""):
+        path = m.group(1)
+        if _LOGO_WALL.search(path) or re.search(r"integration|partner|client|customer|payment|social|"
+                                               r"google|facebook|twitter|linkedin|whatsapp|apple|github", path, re.I):
+            continue
+        u = urllib.parse.urljoin(base_url, path)
+        if (urllib.parse.urlparse(u).hostname or "") == host and u not in out:
+            out.append(u)
+        if len(out) >= limit:
+            break
+    return out
+
+
+_NAME_SPLIT = re.compile(r"\s+[|–—:·•-]\s+|\s*[|–—·•]\s*")
+
+
+def short_brand_name(business_name: str, candidates=(), max_len: int = MAX_DISPLAY_NAME) -> str:
+    """
+    The name to print on images. A business name that fits is used as is.
+    A long one (often "Brand — tagline", as Swareach's profile has) becomes
+    the first of: its own first segment, the site's own short names
+    (og:site_name, manifest short_name, title), the domain — each only if
+    it shares a word with the business name. Last resort: cut at a word.
+    """
+    bn = " ".join(str(business_name or "").split())
+    if bn and len(bn) <= max_len:
+        return bn
+    bn_tokens = set(re.findall(r"[a-z0-9]{3,}", bn.lower()))
+    for c in (bn, *candidates):
+        c = " ".join(str(c or "").split())
+        if not c:
+            continue
+        for option in (_NAME_SPLIT.split(c)[0].strip(" -–—|:·"), c):
+            toks = set(re.findall(r"[a-z0-9]{3,}", option.lower()))
+            if 3 <= len(option) <= max_len and toks and (not bn_tokens or toks & bn_tokens):
+                return option
+    if not bn:
+        return ""
+    cut = bn[:max_len].rsplit(" ", 1)[0].rstrip(" ,-–—|:")
+    return cut or bn[:max_len]
+
+
+def _domain_label(url: str) -> str:
+    host = (urllib.parse.urlparse(url or "").hostname or "").lower()
+    host = host[4:] if host.startswith("www.") else host
+    label = host.split(".")[0] if host else ""
+    return label.capitalize() if label.isalpha() else label
 
 
 def pick_stylesheets(urls: list, page_url: str, limit: int = _MAX_STYLESHEETS) -> list:
@@ -1359,6 +1435,7 @@ def build_brand_kit(website_url: str, business_name: str = "", *, api_key: str =
                     extras["_manifest_bg"] = bg
                 if not kit["name"]:
                     kit["name"] = str(man.get("name") or man.get("short_name") or "")[:120]
+                extras["_manifest_short"] = str(man.get("short_name") or "")[:60]
                 for ic in man.get("icons") or []:
                     if isinstance(ic, dict) and ic.get("src"):
                         manifest_icons.append({"url": urllib.parse.urljoin(murl, ic["src"]),
@@ -1445,11 +1522,39 @@ def build_brand_kit(website_url: str, business_name: str = "", *, api_key: str =
                 palette.add(rgb, "logo", 5 * min(1.0, c["share"] * 2))
         break
 
+    # JavaScript-only page (React/Vite/Next shell): the header isn't in the
+    # HTML, but the bundle usually names its logo file. No browser needed.
+    if not kit["logo"] and sig.get("js_shell"):
+        js_found = []
+        for js_url in sig["scripts"][:_MAX_JS_FILES]:
+            if budget.left() < 5:
+                break
+            try:
+                raw, _, js_final = fetch(js_url, _JS_MAX, ("application/javascript", "text/javascript",
+                                                           "application/x-javascript", "text/plain",
+                                                           "application/ecmascript"), 6.0)
+                js_found += [u for u in js_logo_paths(raw.decode("utf-8", "replace"), final_url) if u not in js_found]
+            except Exception as exc:
+                logger.info("brand kit: script not read (%s)", type(exc).__name__)
+        kit["timings_ms"]["js"] = int((time.monotonic() - started) * 1000)
+        for u in js_found[:3]:
+            if budget.left() < 3:
+                break
+            try:
+                data, ctype, src_url = fetch(u, _IMAGE_MAX, _IMAGE_TYPES, 6.0)
+                proc = process_logo(data, ctype, "logo", font_dirs)
+            except Exception as exc:
+                logger.info("brand kit: bundle logo rejected: %s", exc)
+                continue
+            if 0.2 <= proc["aspect"] <= 12:
+                kit["logo"] = store(proc, "logo", "js_bundle", src_url)
+                break
+
     icons = sorted(sig["icons"] + manifest_icons, key=lambda i: -(i["px"] or 0))
     for ic in icons[:3]:
         if budget.left() < 2:
             break
-        if (ic["px"] or 0) < 96 and not ic["url"].lower().endswith(".svg"):
+        if (ic["px"] or 0) < 96 and not _is_svg_url(ic["url"]):
             continue
         try:
             data, ctype, src_url = fetch(ic["url"], _IMAGE_MAX, _IMAGE_TYPES, 5.0)
@@ -1466,6 +1571,19 @@ def build_brand_kit(website_url: str, business_name: str = "", *, api_key: str =
     kit["timings_ms"]["logo"] = int((time.monotonic() - started) * 1000)
 
     colors = _resolve_colors(palette, extras)
+    issues = []
+    # Still no logo: the site's own icon is the brand mark when it is a real,
+    # brand-coloured mark (SVG or a large app icon) rather than a generic
+    # grey/default favicon. A header logo, when found, always wins above.
+    mark = kit.get("mark")
+    if not kit["logo"] and mark and _usable_icon_logo(mark, colors.get("primary")):
+        kit["logo"] = dict(mark, source=f"site_icon:{mark.get('source')}")
+        issues.append("logo_from_site_icon")
+    if not kit["logo"]:
+        issues.append("no_logo_found")
+        logger.info("brand kit: no logo found for %s (js_shell=%s)", url, sig.get("js_shell"))
+    kit["short_name"] = short_brand_name(business_name, (sig["site_name"], extras.get("_manifest_short"),
+                                                         sig["title"], _domain_label(final_url)))
     kit["colors"] = colors
     bg = parse_color(colors["background"]) or (255, 255, 255)
     kit["theme"] = "dark" if luminance(bg) < 0.2 else "light"
@@ -1476,9 +1594,27 @@ def build_brand_kit(website_url: str, business_name: str = "", *, api_key: str =
     kit["timings_ms"]["total"] = int((time.monotonic() - started) * 1000)
 
     found = sum(bool(x) for x in (colors.get("primary"), kit["logo"], fonts.get("heading")))
-    kit["status"] = "ok" if found >= 2 else "partial"
+    # No logo = partial, flagged, whatever else was found: images then fall
+    # back to the name as a wordmark, and the admin can see why.
+    kit["status"] = "ok" if found >= 2 and kit["logo"] else "partial"
+    kit["issues"] = issues
     kit["extracted_at"] = now.isoformat()
     return kit
+
+
+def _usable_icon_logo(mark: dict, primary: Optional[str]) -> bool:
+    """A site icon good enough to stand in as the logo mark."""
+    if not mark or not (0.6 <= (mark.get("aspect") or 0) <= 1.7):
+        return False
+    if mark.get("quality") == "low" and min(mark.get("width") or 0, mark.get("height") or 0) < 128:
+        return False
+    cols = [parse_color(c.get("hex", "")) for c in (mark.get("colors") or []) if (c.get("share") or 0) >= 0.08]
+    cols = [c for c in cols if c]
+    if not cols:
+        return False
+    p = parse_color(primary or "")
+    # Brand-coloured: carries a real (non-grey) colour, ideally the site's own primary.
+    return any(not is_neutral(c) for c in cols) or (p is not None and any(color_distance(c, p) < 40 for c in cols))
 
 
 # ── refresh policy, overrides, effective view ─────────────────────────────────
@@ -1512,8 +1648,12 @@ def needs_refresh(kit: Optional[dict], website_url: str, now: Optional[datetime]
         return False
     if kit.get("status") == "failed" or not kit.get("extracted_at"):
         return True
+    has_logo = bool(kit.get("logo") or (kit.get("overrides") or {}).get("logo"))
+    if not has_logo and (kit.get("version") or 1) < KIT_VERSION:
+        return True             # built before the icon/JS-bundle fallbacks existed
     extracted = age("extracted_at")
-    return extracted is None or extracted > timedelta(days=REFRESH_DAYS)
+    days = REFRESH_DAYS if has_logo else NO_LOGO_RETRY_DAYS
+    return extracted is None or extracted > timedelta(days=days)
 
 
 CORNERS = ("auto", "top-left", "top-right", "bottom-left", "bottom-right")
@@ -1631,7 +1771,8 @@ def effective_brand_kit(kit: Optional[dict], business_name: str = "") -> dict:
     bg = parse_color(colors.get("background") or "") or (255, 255, 255)
     logo = ov.get("logo") or kit.get("logo")
     return {
-        "name": ov.get("display_name") or business_name or kit.get("name") or "",
+        "name": ov.get("display_name") or short_brand_name(business_name or kit.get("name") or "",
+                                                          (kit.get("short_name"),)),
         "colors": colors,
         "theme": "dark" if luminance(bg) < 0.2 else "light",
         "fonts": fonts,
