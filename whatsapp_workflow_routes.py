@@ -40,6 +40,7 @@ import os
 import re
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
@@ -132,6 +133,110 @@ def _topic_engine_v2() -> bool:
     behaviour: same prompts, same citation lookup, no evidence check.
     """
     return os.getenv("TOPIC_ENGINE_V2", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _image_engine_v2() -> bool:
+    """
+    Image engine v2 switch (IMAGE_ENGINE_V2, off by default; read per run, so
+    turning it off on Render takes effect on the next run). On: brand kit +
+    verified references + code-stamped logo/name + brand-card fallback
+    (image_engine.py). Off: the previous social_image_generator path, unchanged.
+    """
+    return os.getenv("IMAGE_ENGINE_V2", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _store_image(data: bytes, filename: str) -> str:
+    """R2 first (durable), Zernio's presign as the fallback. "" if neither works."""
+    url = media_upload_image(data, filename, "image/png") or ""
+    if not url and _ZERNIO_API_KEY:
+        url = upload_media(_ZERNIO_API_KEY, data, filename, "image/png") or ""
+    return url
+
+
+def _brand_logo_fetch(url: str):
+    """Logo bytes — only from our own media store (logo URLs are ours), never an arbitrary host."""
+    import requests as _rq
+    base = urllib.parse.urlparse(os.getenv("MEDIA_S3_PUBLIC_BASE", ""))
+    u = urllib.parse.urlparse(url or "")
+    if not base.hostname or u.hostname != base.hostname or u.scheme != "https":
+        return None
+    r = _rq.get(url, timeout=8)
+    return r.content if r.status_code == 200 and len(r.content) < 5_000_000 else None
+
+
+_FONT_RESOLVER = None
+
+
+def _fonts():
+    global _FONT_RESOLVER
+    if _FONT_RESOLVER is None:
+        from brand_compositor import FontResolver
+        _FONT_RESOLVER = FontResolver(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "fonts"))
+    return _FONT_RESOLVER
+
+
+def _image_kit_for(wf: dict, website: str) -> dict:
+    """The effective brand kit for this run (admin demos: name only, never the admin's own kit)."""
+    from brand_kit_service import effective_brand_kit
+    if (wf.get("topic_run_context") or {}).get("is_demo") or not wf.get("clerk_user_id"):
+        return effective_brand_kit({}, website)
+    from business_profiles_db import db_get_business_profile
+    profile = db_get_business_profile(wf["clerk_user_id"]) or {}
+    return effective_brand_kit(profile.get("brand_kit") or {}, profile.get("business_name") or website)
+
+
+def _image_history(clerk_user_id: str, workflow_id: str) -> list:
+    if not clerk_user_id:
+        return []
+    from whatsapp_workflow_db import wf_list_by_clerk_user
+    out = []
+    for w in wf_list_by_clerk_user(clerk_user_id, limit=12):
+        v = (w.get("image_meta") or {}).get("variation")
+        if v and (w.get("id") or w.get("workflow_id")) != workflow_id:
+            out.append(v)
+    return out[:8]
+
+
+def _openai_image_client():
+    if not _OPENAI_API_KEY:
+        return None
+    from openai import OpenAI
+    return OpenAI(api_key=_OPENAI_API_KEY)
+
+
+def _run_image_engine_v2(wf: dict, workflow_id: str, topic: str, topic_card: dict, blog: dict,
+                         website: str, eff_key: str, eff_model: str) -> dict:
+    """Square + cover + LinkedIn/Twitter variant for this run. Never raises."""
+    import image_engine
+    from reference_selector import build_reference_pack, conceptual_brief, pack_summary, analyze_content
+    out = {"square_url": "", "cover_url": "", "social_url": "", "meta": {"engine": "v2"}, "kit": {}}
+    try:
+        kit = _image_kit_for(wf, website)
+        out["kit"] = kit
+        analysis = analyze_content(eff_key, eff_model, topic, topic_card.get("topic_type", ""),
+                                   blog.get("meta_description", ""), blog.get("article_content", ""),
+                                   topic_card.get("sources") or [])
+        pack = build_reference_pack(topic, topic_type=topic_card.get("topic_type", ""),
+                                    summary=blog.get("meta_description", ""), analysis=analysis)
+        brief = conceptual_brief(analysis)
+        people = (pack or {}).get("people_without_photo") if pack else brief["people_without_photo"]
+        imgs = image_engine.make_run_images(
+            openai_client=_openai_image_client(), topic=topic,
+            key_message=blog.get("meta_description", ""), kit=kit, pack=pack,
+            people_without_photo=people or [], hook=analysis.get("hook", ""), headline=analysis.get("headline", ""),
+            history=_image_history(wf.get("clerk_user_id", ""), workflow_id),
+            topic_type=topic_card.get("topic_type", ""), fonts=_fonts(), logo_fetch=_brand_logo_fetch,
+        )
+        out["square_url"] = _store_image(imgs["square"], f"{workflow_id}-square.png")
+        out["cover_url"] = _store_image(imgs["cover"], f"{workflow_id}-cover.png")
+        out["social_url"] = _store_image(imgs["social"], f"{workflow_id}-social.png")
+        out["meta"] = {**imgs["meta"], "references": pack_summary(pack)}
+        logger.info("WF %s images v2: %s refs=%s fallbacks=%s", workflow_id, imgs["meta"]["variation"],
+                    imgs["meta"]["references_used"], imgs["meta"]["fallbacks"] or "none")
+    except Exception as exc:
+        logger.error("WF %s: image engine v2 failed: %s", workflow_id, exc)
+        out["meta"]["error"] = type(exc).__name__
+    return out
 
 
 def _phone_digits(phone: str) -> str:
@@ -937,6 +1042,10 @@ def research_and_send_topics(
     # demos it is the admin's, which is the best guess available.
     tz_name = profile.get("timezone") or "Asia/Kolkata"
     if clerk_user_id and not is_demo:
+        # Brand kit: rebuilt in the background only when due (first time,
+        # website changed, 30+ days old). Nothing in this run waits on it.
+        from brand_kit_jobs import refresh_brand_kit_async
+        refresh_brand_kit_async(clerk_user_id, profile=profile)
         niche_profile    = profile.get("niche_json") or None
         audience_profile = profile.get("audience_json") or None
         custom_topics    = profile.get("custom_topics") or None
@@ -1207,33 +1316,41 @@ def generate_and_send_blog(
         # back empty on total failure and generate_social_image() below
         # falls back to its existing abstract-graphic behavior unchanged.
         reference_images: list = []
-        try:
-            meta_desc = blog.get("meta_description", "")
-            entities = extract_topic_entities(eff_key, topic, meta_desc, eff_model)
-            reference_images = fetch_reference_images(
-                entities, gemini_api_key=eff_key, topic=topic, snippet=meta_desc, gemini_model=eff_model,
-            )
-        except Exception as exc:
-            logger.warning("generate_and_send_blog: reference image lookup failed: %s", exc)
-
         blog_cover_url = ""
-        try:
-            img_result = generate_social_image(
-                _OPENAI_API_KEY, "instagram", topic,
-                post_text=blog.get("meta_description", ""), website_name=website,
-                quality="high", reference_images=reference_images,
-            )
-            if img_result:
-                b64, mime = img_result
-                import base64 as _b64
-                cover_bytes = _b64.b64decode(b64)
-                blog_cover_url = media_upload_image(cover_bytes, f"{workflow_id}-cover.png", mime) or ""
-                if not blog_cover_url and _ZERNIO_API_KEY:
-                    blog_cover_url = upload_media(
-                        _ZERNIO_API_KEY, cover_bytes, f"{workflow_id}-cover.png", mime,
-                    ) or ""
-        except Exception as exc:
-            logger.warning("generate_and_send_blog: hero image generation failed: %s", exc)
+        social_image_url = ""
+        v2_images = None
+        if _image_engine_v2():
+            v2_images = _run_image_engine_v2(wf, workflow_id, topic, topic_card, blog, website,
+                                             eff_key, eff_model)
+            blog_cover_url = v2_images["cover_url"]
+            social_image_url = v2_images["social_url"]
+        if v2_images is None:   # previous engine, unchanged
+            try:
+                meta_desc = blog.get("meta_description", "")
+                entities = extract_topic_entities(eff_key, topic, meta_desc, eff_model)
+                reference_images = fetch_reference_images(
+                    entities, gemini_api_key=eff_key, topic=topic, snippet=meta_desc, gemini_model=eff_model,
+                )
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: reference image lookup failed: %s", exc)
+
+            try:
+                img_result = generate_social_image(
+                    _OPENAI_API_KEY, "instagram", topic,
+                    post_text=blog.get("meta_description", ""), website_name=website,
+                    quality="high", reference_images=reference_images,
+                )
+                if img_result:
+                    b64, mime = img_result
+                    import base64 as _b64
+                    cover_bytes = _b64.b64decode(b64)
+                    blog_cover_url = media_upload_image(cover_bytes, f"{workflow_id}-cover.png", mime) or ""
+                    if not blog_cover_url and _ZERNIO_API_KEY:
+                        blog_cover_url = upload_media(
+                            _ZERNIO_API_KEY, cover_bytes, f"{workflow_id}-cover.png", mime,
+                        ) or ""
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: hero image generation failed: %s", exc)
 
         # Adapt the blog into a LinkedIn post now — on OpenAI, unlike the
         # blog body above which just ran on Gemini. Published later on
@@ -1278,6 +1395,11 @@ def generate_and_send_blog(
         # already built in the Instagram style — headline baked in) rather
         # than paying for a second, near-identical generation.
         instagram_image_url = blog_cover_url
+        if v2_images is not None:
+            # v2: Instagram and Facebook share the square hook image; the
+            # cover is text-free landscape key art.
+            instagram_image_url = v2_images["square_url"]
+            facebook_image_url = v2_images["square_url"]
 
         # Facebook — same dedicated-graphic pattern as Instagram (a headline
         # baked into the image itself, not the text-free blog cover), since
@@ -1290,7 +1412,7 @@ def generate_and_send_blog(
         except Exception as exc:
             logger.warning("generate_and_send_blog: Facebook post generation failed: %s", exc)
 
-        if facebook_post:
+        if facebook_post and v2_images is None:
             try:
                 fb_result = generate_social_image(
                     _OPENAI_API_KEY, "facebook", topic,
@@ -1324,7 +1446,19 @@ def generate_and_send_blog(
         except Exception as exc:
             logger.warning("generate_and_send_blog: Google Business post generation failed: %s", exc)
 
-        if google_business_post:
+        if google_business_post and v2_images is not None:
+            try:
+                import image_engine
+                gbp_png, gbp_meta = image_engine.make_gbp_image(
+                    openai_client=_openai_image_client(), topic=topic, post_text=google_business_post,
+                    kit=v2_images["kit"], history=[], fonts=_fonts(), logo_fetch=_brand_logo_fetch,
+                )
+                v2_images["meta"]["gbp"] = gbp_meta
+                if gbp_png:
+                    google_business_image_url = _store_image(gbp_png, f"{workflow_id}-gbp.png")
+            except Exception as exc:
+                logger.warning("generate_and_send_blog: v2 Google Business image failed: %s", exc)
+        elif google_business_post:
             try:
                 gbp_img_result = generate_social_image(
                     _OPENAI_API_KEY, "google_business", topic,
@@ -1407,6 +1541,8 @@ def generate_and_send_blog(
             podcast_audio_mime         = podcast_audio_mime,
             podcast_generation_status  = podcast_status,
             status                     = "preview_sent",
+            **({"social_image_url": social_image_url, "image_meta": v2_images["meta"]}
+               if v2_images is not None else {}),
         )
 
         seo_title = blog.get("seo_title", topic)
@@ -1414,8 +1550,12 @@ def generate_and_send_blog(
         excerpt   = (blog.get("article_content") or "")[:400]
 
         previews = []
+        li_tw_image = social_image_url or blog_cover_url
         if blog_cover_url:
-            previews.append(("🖼️ Blog cover image", blog_cover_url))
+            cover_label = "🖼️ Blog cover image"
+            if v2_images is not None and v2_images["meta"].get("fallbacks"):
+                cover_label += "\n_(AI images unavailable this run — on-brand cards used instead)_"
+            previews.append((cover_label, blog_cover_url))
         previews.append((
             f"✦ *Blog Preview*\n\n"
             f"*{seo_title}*\n\n"
@@ -1428,9 +1568,9 @@ def generate_and_send_blog(
         # what will be published, including the shared hero image that goes
         # out attached to both.
         if linkedin_post:
-            previews.append((f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}", blog_cover_url))
+            previews.append((f"🔗 *LinkedIn Post Preview*\n\n{linkedin_post}", li_tw_image))
         if twitter_post:
-            previews.append((f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}", blog_cover_url))
+            previews.append((f"🐦 *Twitter/X Post Preview*\n\n{twitter_post}", li_tw_image))
         if instagram_post:
             previews.append((f"📸 *Instagram Post Preview*\n\n{instagram_post}", instagram_image_url))
         if facebook_post:
@@ -1521,7 +1661,7 @@ def publish_workflow_to_linkedin(workflow_id: str) -> dict:
 
     result = _zernio_publish(
         _ZERNIO_API_KEY, zr_profile["account_id"], zr_profile["organization_urn"], post_text,
-        image_url = wf.get("blog_cover_url", ""),
+        image_url = wf.get("social_image_url") or wf.get("blog_cover_url", ""),
     )
     if result.get("success"):
         wf_update(workflow_id, linkedin_urn=result.get("post_id", ""))
@@ -1552,7 +1692,7 @@ def publish_workflow_to_twitter(workflow_id: str) -> dict:
     from zernio_service import publish_post as _zernio_publish_post
     return _zernio_publish_post(
         _ZERNIO_API_KEY, "twitter", zr_profile["twitter_account_id"], post_text,
-        image_url=wf.get("blog_cover_url", ""),
+        image_url=wf.get("social_image_url") or wf.get("blog_cover_url", ""),
     )
 
 

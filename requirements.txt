@@ -41,6 +41,12 @@ cryptography>=42.0.0
 pillow>=10.0.0
 numpy>=1.26.0
 
+# ── Brand kit logos (brand_kit_service.py) ───────────────────────────────────
+# Renders client SVG logos to PNG. Self-contained Rust wheel (manylinux/Windows/
+# macOS, abi3): no system cairo and no browser, so it installs on Render's native
+# runtime. Never fetches anything; SVGs are sanitised before rendering.
+resvg-py>=0.6,<0.7
+
 # ── JSON repair (tolerates near-valid JSON from Gemini, e.g. unescaped quotes) ─
 json_repair>=0.30.0
 

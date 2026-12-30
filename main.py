@@ -1671,6 +1671,10 @@ app.include_router(_create_business_router(verify_session))
 from admin_routes import create_router as _create_admin_router
 app.include_router(_create_admin_router(verify_session))
 
+# ── Brand kit (website colours/fonts/logo + client overrides, see brand_kit_routes.py) ──
+from brand_kit_routes import create_router as _create_brand_kit_router
+app.include_router(_create_brand_kit_router(verify_session))
+
 # ── Public Content API (shared multi-tenant blog/podcast feed) ──────────────
 from public_content_routes import create_router as _create_public_content_router
 app.include_router(_create_public_content_router(verify_session))

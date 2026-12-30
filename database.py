@@ -448,6 +448,22 @@ def _run_migrations() -> None:
             "add business_profiles.audience_brief_at",
             "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS audience_brief_at TIMESTAMPTZ",
         ),
+        (
+            "add business_profiles.brand_kit",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS brand_kit JSONB DEFAULT '{}'::jsonb",
+        ),
+        (
+            "add business_profiles.brand_kit_at",
+            "ALTER TABLE business_profiles ADD COLUMN IF NOT EXISTS brand_kit_at TIMESTAMPTZ",
+        ),
+        (
+            "add workflows.social_image_url",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS social_image_url TEXT DEFAULT ''",
+        ),
+        (
+            "add workflows.image_meta",
+            "ALTER TABLE workflows ADD COLUMN IF NOT EXISTS image_meta JSONB DEFAULT '{}'::jsonb",
+        ),
         # generated_topics drifted to an older, incompatible shape (per-topic
         # rows: topic_title/category/trend_score) while the ORM model moved to
         # per-research-run rows with JSONB. create_all() never reconciles an
