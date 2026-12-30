@@ -314,6 +314,12 @@ def create_router(verify_session: Callable) -> APIRouter:
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to save business profile.")
 
+        # Brand kit (colours, fonts, logo from the website) builds in the
+        # background; onboarding never waits on it.
+        if fields.get("website_url"):
+            from brand_kit_jobs import refresh_brand_kit_async
+            refresh_brand_kit_async(clerk_user_id, force=True)
+
         saved = db_get_business_profile(clerk_user_id)
         logger.info(
             "Onboarding complete — user %s (%s mode, approval=%s)",
@@ -439,6 +445,10 @@ def create_router(verify_session: Callable) -> APIRouter:
         ok = db_upsert_business_profile(clerk_user_id, **fields)
         if not ok:
             raise HTTPException(status_code=500, detail="Failed to save profile.")
+
+        if "website_url" in fields and fields["website_url"] != (current.get("website_url") or ""):
+            from brand_kit_jobs import refresh_brand_kit_async
+            refresh_brand_kit_async(clerk_user_id, force=bool(fields["website_url"]))
 
         logger.info("Profile updated — user %s: %s", clerk_user_id[:14], list(fields.keys()))
         return {"success": True, "profile": db_get_business_profile(clerk_user_id)}

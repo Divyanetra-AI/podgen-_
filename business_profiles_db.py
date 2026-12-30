@@ -83,6 +83,13 @@ if DB_AVAILABLE:
         # the profile inputs change or it is 30+ days old, not every run.
         audience_brief      = Column(JSONB, default=dict)
         audience_brief_at   = Column(DateTime(timezone=True), nullable=True)
+        # Brand kit (brand_kit_service.build_brand_kit): colours, fonts, logo
+        # URLs, mood, read from the client's website, plus the client's own
+        # "overrides" and a "locked" flag inside the same JSON. Rebuilt in the
+        # background (brand_kit_jobs.py), never during a content run.
+        # brand_kit_at is the last successful extraction.
+        brand_kit           = Column(JSONB, default=dict)
+        brand_kit_at        = Column(DateTime(timezone=True), nullable=True)
         created_at          = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -126,6 +133,8 @@ def _bp_to_dict(rec) -> dict:
         "max_ad_budget_daily": float(rec.max_ad_budget_daily) if rec.max_ad_budget_daily is not None else 0,
         "audience_brief":      rec.audience_brief or {},
         "audience_brief_at":   rec.audience_brief_at.isoformat() if rec.audience_brief_at else "",
+        "brand_kit":           rec.brand_kit or {},
+        "brand_kit_at":        rec.brand_kit_at.isoformat() if rec.brand_kit_at else "",
         "created_at":          rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":          rec.updated_at.isoformat() if rec.updated_at else "",
     }
@@ -166,6 +175,72 @@ def db_upsert_business_profile(clerk_user_id: str, **fields) -> bool:
     except Exception as exc:
         logger.error("db_upsert_business_profile(%s): %s", clerk_user_id, exc)
         return False
+
+
+def db_save_brand_kit_auto(clerk_user_id: str, kit: dict) -> Optional[dict]:
+    """
+    Store a freshly extracted brand kit under a row lock, carrying over the
+    client's overrides and locked flag from the row as it is NOW (not as it
+    was when extraction started), so an override saved mid-extraction is
+    never lost. A failed attempt does not replace a good kit for the same
+    website: the good one is kept and only the attempt/error are recorded.
+    Returns the stored kit, or None if nothing was stored.
+    """
+    if not DB_AVAILABLE or not clerk_user_id or not isinstance(kit, dict):
+        return None
+    import copy
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = (db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id)
+                   .with_for_update().first())
+            if rec is None:
+                return None
+            current = copy.deepcopy(rec.brand_kit or {})
+            new = copy.deepcopy(kit)
+            if (new.get("status") == "failed" and current.get("status") in ("ok", "partial")
+                    and current.get("inputs_hash") == new.get("inputs_hash")):
+                current["attempted_at"] = new.get("attempted_at")
+                current["last_error"] = new.get("error", "")
+                new = current
+            else:
+                new["overrides"] = current.get("overrides") or {}
+                new["locked"] = bool(current.get("locked"))
+                if new.get("status") in ("ok", "partial"):
+                    rec.brand_kit_at = datetime.now(timezone.utc)
+            rec.brand_kit = new
+            return new
+    except Exception as exc:
+        logger.error("db_save_brand_kit_auto(%s): %s", clerk_user_id, exc)
+        return None
+
+
+def db_update_brand_kit(clerk_user_id: str, mutate) -> Optional[dict]:
+    """
+    Change a client's brand kit (overrides, locked) under a row lock:
+    mutate(kit_copy) returns the new kit. A ValueError from mutate is
+    re-raised (bad input), any other failure returns None.
+    """
+    if not DB_AVAILABLE or not clerk_user_id:
+        return None
+    import copy
+    try:
+        with get_db() as db:
+            if db is None:
+                return None
+            rec = (db.query(BusinessProfile).filter_by(clerk_user_id=clerk_user_id)
+                   .with_for_update().first())
+            if rec is None:
+                return None
+            new = mutate(copy.deepcopy(rec.brand_kit or {}))
+            rec.brand_kit = new
+            return new
+    except ValueError:
+        raise
+    except Exception as exc:
+        logger.error("db_update_brand_kit(%s): %s", clerk_user_id, exc)
+        return None
 
 
 def db_claim_demo_run(clerk_user_id: str) -> Optional[int]:

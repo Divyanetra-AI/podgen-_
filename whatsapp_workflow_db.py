@@ -153,6 +153,12 @@ if DB_AVAILABLE:
         focus_override             = Column(Text, default="")
         focus_resets               = Column(Integer, default=0)
         topic_run_context          = Column(JSONB, default=dict)
+        # Image engine v2 (IMAGE_ENGINE_V2): the text-free cover's headline-band
+        # variant used for LinkedIn/Twitter, and what the run's images were made
+        # of (layout variation, references, fallbacks) — also the per-client
+        # rotation history the next run reads.
+        social_image_url           = Column(Text, default="")
+        image_meta                 = Column(JSONB, default=dict)
         created_at     = Column(
             DateTime(timezone=True),
             default=lambda: datetime.now(timezone.utc),
@@ -218,6 +224,8 @@ def _wf_to_dict(rec) -> dict:
         "focus_override":     rec.focus_override or "",
         "focus_resets":       rec.focus_resets or 0,
         "topic_run_context":  rec.topic_run_context or {},
+        "social_image_url":   rec.social_image_url or "",
+        "image_meta":         rec.image_meta or {},
         "created_at":     rec.created_at.isoformat() if rec.created_at else "",
         "updated_at":     rec.updated_at.isoformat() if rec.updated_at else "",
     }
