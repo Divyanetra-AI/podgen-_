@@ -45,6 +45,14 @@ IMAGE_MODEL = "gpt-image-2"
 SQUARE_SIZE = "1536x1536"
 LANDSCAPE_SIZE = "1536x800"
 GBP_SIZE = "1200x896"
+# Cost policy (decided 2026-12-30, production and testing alike): every OpenAI
+# image is "medium" quality at about one megapixel, roughly ₹4-5 an image
+# instead of ~₹40 for high at 1536x1536. The model is asked for GEN_SIZE and
+# openai_image() enlarges the result to the output size above, so the
+# compositor (stamp, headline band, inset, brand card) sees the same canvas
+# sizes as before. "high" is never sent: openai_image() caps it.
+IMAGE_QUALITY = "medium"
+GEN_SIZE = {SQUARE_SIZE: "1024x1024", LANDSCAPE_SIZE: "1344x704", GBP_SIZE: "1024x768"}
 HISTORY_WINDOW = 8
 
 # ── layout archetypes ─────────────────────────────────────────────────────────
@@ -318,17 +326,35 @@ def classify_openai_error(exc: Exception) -> str:
     return "openai_error"
 
 
+def _cap_quality(quality: str) -> str:
+    """Never above IMAGE_QUALITY ("high" costs ~9x as much)."""
+    return quality if quality in ("low", "medium") else IMAGE_QUALITY
+
+
+def _enlarge(png: bytes, size: str) -> bytes:
+    """The model's ~1MP image scaled to the output size (cropped to fit if the shape differs a little)."""
+    from PIL import Image, ImageOps
+    w, h = (int(x) for x in size.split("x"))
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    if img.size == (w, h):
+        return png
+    img = ImageOps.fit(img, (w, h), Image.LANCZOS)
+    return bc.to_png(img)
+
+
 def openai_image(client, prompt: str, size: str, quality: str, references: list) -> tuple:
-    """(png_bytes, None) or (None, reason). references: [(bytes, content_type), ...]."""
+    """(png_bytes at `size`, None) or (None, reason). references: [(bytes, content_type), ...].
+    The model is asked for GEN_SIZE[size] at medium quality at most; see IMAGE_QUALITY."""
+    gen, quality = GEN_SIZE.get(size, size), _cap_quality(quality)
     try:
         if references:
             ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
             files = [(f"ref_{i}.{ext.get(ct, 'png')}", io.BytesIO(b), ct) for i, (b, ct) in enumerate(references)]
-            resp = client.images.edit(model=IMAGE_MODEL, image=files, prompt=prompt, size=size, quality=quality)
+            resp = client.images.edit(model=IMAGE_MODEL, image=files, prompt=prompt, size=gen, quality=quality)
         else:
-            resp = client.images.generate(model=IMAGE_MODEL, prompt=prompt, size=size, quality=quality)
+            resp = client.images.generate(model=IMAGE_MODEL, prompt=prompt, size=gen, quality=quality)
         b64 = resp.data[0].b64_json if resp and resp.data else None
-        return (base64.b64decode(b64), None) if b64 else (None, "openai_empty")
+        return (_enlarge(base64.b64decode(b64), size), None) if b64 else (None, "openai_empty")
     except Exception as exc:
         reason = classify_openai_error(exc)
         logger.warning("image_engine: OpenAI %s failed (%s): %s", size, reason, str(exc)[:200])
@@ -361,7 +387,7 @@ def _split_corners(corners) -> tuple:
 def make_run_images(*, openai_client, topic: str, key_message: str, kit: dict, pack: Optional[dict],
                     people_without_photo: list, hook: str, history: list, topic_type: str,
                     fonts: bc.FontResolver, logo_fetch: Callable[[str], Optional[bytes]],
-                    headline: str = "", square_quality: str = "high", landscape_quality: str = "medium",
+                    headline: str = "", square_quality: str = IMAGE_QUALITY, landscape_quality: str = IMAGE_QUALITY,
                     rng: Optional[random.Random] = None) -> dict:
     """
     The square hook image, the cover (one-line label) and its headline-band
@@ -457,7 +483,7 @@ def make_run_images(*, openai_client, topic: str, key_message: str, kit: dict, p
 
 def make_gbp_image(*, openai_client, topic: str, post_text: str, kit: dict, history: list,
                    fonts: bc.FontResolver, logo_fetch: Callable[[str], Optional[bytes]],
-                   quality: str = "medium", rng: Optional[random.Random] = None) -> tuple:
+                   quality: str = IMAGE_QUALITY, rng: Optional[random.Random] = None) -> tuple:
     """(png or None, meta). Logo only when the client set gbp_logo; no brand-card fallback."""
     variation = choose_variation("", history, False, rng)
     if openai_client is None:

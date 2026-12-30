@@ -119,12 +119,13 @@ _ENTITY_STYLE_PROMPTS: dict[str, str] = {
 # ── Model & platform specs ────────────────────────────────────────────────────
 
 _IMAGE_MODEL = "gpt-image-2"
-_QUALITY     = "medium"
+_QUALITY     = "medium"   # also the ceiling: "high" is never sent (cost policy, 2026-12-30)
+# Sizes are about one megapixel (multiples of 16), ~₹4-5 an image at medium.
 
 _PLATFORM_SPECS: dict[str, dict] = {
     "blog": {
         "label":      "Blog Cover",
-        "size":       "1536x800",   # ~1.92:1, closest 16-multiple match to 1200x630
+        "size":       "1344x704",   # ~1.91:1, covers 1200x630
         "style_prompt": (
             "Design an eye-catching blog article cover/hero background image.\n"
             "This image is used as a background behind text that the WEBSITE renders on\n"
@@ -144,7 +145,7 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "podcast": {
         "label":      "Podcast Cover",
-        "size":       "1536x800",
+        "size":       "1344x704",
         "style_prompt": (
             "Design an eye-catching podcast episode cover/hero background image.\n"
             "This image is used as a background behind text that the WEBSITE renders on\n"
@@ -165,13 +166,12 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "instagram": {
         "label":      "Instagram Post",
-        # 1536x1536 (up from 1024x1024) — this is also the shared hero image
-        # reused for the blog cover/Twitter/LinkedIn post image, and 1024px
-        # visibly softened/broke up on large/high-DPI screens once scaled up
-        # by the platform. LinkedIn's own guidance wants 1080px+ wide; this
-        # clears that with real headroom. gpt-image-2 supports up to 4K, so
-        # 1536 is a moderate step, not a stretch of the model's ceiling.
-        "size":       "1536x1536",
+        # This is also the shared hero image reused for the blog cover/
+        # Twitter/LinkedIn post image, and LinkedIn wants 1080px+ wide. The
+        # model draws it at 1024x1024 (medium; cost policy 2026-12-30) and it
+        # is enlarged to "out" (1536x1536) before it is returned.
+        "size":       "1024x1024",
+        "out":        "1536x1536",
         "style_prompt": (
             "Design a bold, scroll-stopping Instagram feed post graphic. Unlike a website\n"
             "header, this image IS the final post — there is no separate text overlay\n"
@@ -199,7 +199,7 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "linkedin": {
         "label":      "LinkedIn",
-        "size":       "1536x800",
+        "size":       "1344x704",
         "style_prompt": (
             "Design a professional LinkedIn social media graphic.\n"
             "Specifications:\n"
@@ -218,7 +218,7 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "twitter": {
         "label":      "Twitter/X",
-        "size":       "1536x864",   # exact 16:9
+        "size":       "1344x752",   # ~16:9
         "style_prompt": (
             "Design a bold Twitter/X social media banner image.\n"
             "Specifications:\n"
@@ -238,7 +238,7 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "google_business": {
         "label":      "Google Business Profile Post",
-        "size":       "1200x896",   # ~4:3, closest 16-multiple match to Google's 1200x900 spec
+        "size":       "1024x768",   # 4:3, Google's 1200x900 shape
         "style_prompt": (
             "Design a photorealistic image for a Google Business Profile post. This image "
             "appears directly next to the business on Google Search and Maps, right beside real "
@@ -262,7 +262,7 @@ _PLATFORM_SPECS: dict[str, dict] = {
     },
     "facebook": {
         "label":      "Facebook Post",
-        "size":       "1536x800",   # ~1.92:1, closest 16-multiple match to Facebook's classic 1200x630 feed/link image
+        "size":       "1344x704",   # ~1.91:1, Facebook's classic 1200x630 feed/link shape
         "style_prompt": (
             "Design a warm, scroll-stopping Facebook feed post graphic. Like Instagram, this "
             "image IS the final post — there is no separate overlay rendered on top later, so "
@@ -290,6 +290,23 @@ _PLATFORM_SPECS: dict[str, dict] = {
 }
 
 
+def _enlarge_b64(b64: str, size: str) -> str:
+    """Scale the model's PNG up to `size` (LANCZOS). On any error, the original."""
+    try:
+        import base64, io
+        from PIL import Image, ImageOps
+        w, h = (int(x) for x in size.split("x"))
+        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+        if img.size == (w, h):
+            return b64
+        buf = io.BytesIO()
+        ImageOps.fit(img, (w, h), Image.LANCZOS).save(buf, "PNG", optimize=True)
+        return base64.b64encode(buf.getvalue()).decode()
+    except Exception as exc:
+        logger.warning("generate_social_image: enlarge to %s failed: %s", size, exc)
+        return b64
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def generate_social_image(
@@ -304,10 +321,9 @@ def generate_social_image(
     """
     Generate a platform-specific social media image using OpenAI's gpt-image-2.
 
-    quality overrides the module default (_QUALITY = "medium") for this call
-    only — used for the one shared hero image (blog cover/Instagram/Twitter/
-    LinkedIn all reuse it, so it's worth the extra cost of "high" there,
-    while GBP/Facebook's own dedicated images stay on the cheaper default).
+    quality may lower the module default (_QUALITY = "medium") but never
+    raise it: "high" costs ~9x as much and is capped to "medium" (cost
+    policy, 2026-12-30, production and testing alike).
 
     reference_images, when non-empty and platform is in _ENTITY_MODE_PLATFORMS,
     switches generation from images.generate() (an invented abstract graphic)
@@ -320,6 +336,7 @@ def generate_social_image(
     Returns (base64_str, mime_type) on success, or None on any failure.
     Never raises — all errors are caught and logged.
     """
+    quality = quality if quality in ("low", "medium") else _QUALITY
     spec = _PLATFORM_SPECS.get(platform.lower())
     if not spec:
         logger.warning("generate_social_image: unsupported platform '%s'", platform)
@@ -356,7 +373,7 @@ def generate_social_image(
                 image   = files,
                 prompt  = prompt,
                 size    = spec["size"],
-                quality = quality or _QUALITY,
+                quality = quality,
             )
         else:
             prompt = _build_prompt(spec, headline, snippet, brand, platform=platform.lower())
@@ -364,7 +381,7 @@ def generate_social_image(
                 model   = _IMAGE_MODEL,
                 prompt  = prompt,
                 size    = spec["size"],
-                quality = quality or _QUALITY,
+                quality = quality,
             )
 
         b64 = response.data[0].b64_json
@@ -372,6 +389,8 @@ def generate_social_image(
             logger.error("generate_social_image: %s returned no image data", platform)
             print(f"[Social Image] {_IMAGE_MODEL} returned no image data for {spec['label']}")
             return None
+        if spec.get("out"):
+            b64 = _enlarge_b64(b64, spec["out"])
 
         print(
             f"[Social Image] success — model={_IMAGE_MODEL}, "
