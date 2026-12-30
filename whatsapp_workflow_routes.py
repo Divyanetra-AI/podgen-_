@@ -41,7 +41,7 @@ import re
 import threading
 import time
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
@@ -93,6 +93,7 @@ from whatsapp_workflow_db import (
     wf_append_topic_batch,
     wf_claim_status,
     wf_get_topic_history_window,
+    wf_list_by_clerk_user,
     wf_update,
 )
 import topic_picker as tp
@@ -354,6 +355,7 @@ _CONTENT_TOPIC_PICKER = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_SID", "")    # li
 _CONTENT_TOPIC_PICKER_P1 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P1_SID", "")  # Phase 3 page 1: 16 vars, rows p1_t1-5 + p1_more (+ p1_own in p1_v2)
 _CONTENT_TOPIC_PICKER_P2 = os.getenv("TWILIO_CONTENT_TOPIC_PICKER_P2_SID", "")  # Phase 3 page 2: 16 vars, rows p2_t1-5 + p2_focus
 _CONTENT_FOCUS_PICKER    = os.getenv("TWILIO_CONTENT_FOCUS_PICKER_SID", "")     # Phase 3 Change focus: 7 vars, rows f1-f3 + f_cancel
+_CONTENT_DECISION_V3  = os.getenv("TWILIO_CONTENT_DECISION_V3_SID", "")     # optional 3 buttons approve / reject / change_topic, same {{1}} {{2}}
 _CONTENT_DECISION     = os.getenv("TWILIO_CONTENT_DECISION_SID", "")        # buttons approve / reject: {{1}} title, {{2}} workflow ref
 _CONTENT_AD_PROPOSAL  = os.getenv("TWILIO_CONTENT_AD_PROPOSAL_SID", "")     # buttons approve_ad / set_budget / reject_ad: {{1}}-{{6}}, see _ad_proposal_variables
 
@@ -689,6 +691,207 @@ def _ad_proposal_variables(proposal: dict, campaign_id: str) -> dict:
         "5": _one_line(str(proposal.get("schedule", {}).get("endDate", ""))) or "-",
         "6": campaign_id,
     }
+
+
+
+# ── Keep the flow moving after a draft exists ────────────────────────────────
+# Switch topic before Approve/Reject (capped), never two drafts from a double
+# tap, and "Create another" after a decision. Every reply gets an answer.
+
+ANOTHER_HINT = "Want another post? Reply *ANOTHER* to pick a new topic from this list."
+_RUN_ONLY_CTX = ("topic_switches", "replaced_drafts", "pending_switch", "pending_choice", "switch_after",
+                 "busy_note_at", "origin", "parent")
+
+
+def _ctx(wf: dict) -> dict:
+    return dict((wf or {}).get("topic_run_context") or {})
+
+
+def topic_title(wf: dict, idx: int) -> str:
+    topics = (wf or {}).get("topics") or []
+    return (topics[idx] or {}).get("title", "") if 0 <= idx < len(topics) and isinstance(topics[idx], dict) else ""
+
+
+def send_topic_list(phone: str, wf: dict) -> Optional[str]:
+    """Re-send this run's topics (the page the client was on), for a switch or a new run."""
+    topics = wf.get("topics") or []
+    if not topics:
+        return None
+    sid = None
+    if _topic_picker_v2(phone):
+        sid = send_topic_page(phone, wf, int(wf.get("topic_page") or 1))
+    if not sid and _CONTENT_TOPIC_PICKER and len(topics) >= 5:
+        sid = _wa_send_template(phone, _CONTENT_TOPIC_PICKER,
+                                _topic_picker_variables(wf.get("website_name", ""), topics))
+    if not sid:
+        offset = int(wf.get("topic_batch_offset") or 0)
+        shown = topics[offset: offset + tp.PAGE_SIZE] or topics[:tp.PAGE_SIZE]
+        lines = [f"{i + 1}. {t.get('title', '')}" for i, t in enumerate(shown) if isinstance(t, dict)]
+        sid = _wa_send_free_form(phone, "Your topics:\n\n" + "\n".join(lines) +
+                                 "\n\nReply with a number to pick one.")
+    return sid
+
+
+def busy_note(wf: dict, phone: str, message: str, every_s: int = 90) -> None:
+    """A short "still working" answer, at most once per `every_s` (Twilio retries, repeated taps)."""
+    ctx = _ctx(wf)
+    now = datetime.now(timezone.utc)
+    try:
+        last = datetime.fromisoformat(ctx.get("busy_note_at") or "")
+    except ValueError:
+        last = None
+    if last and (now - last).total_seconds() < every_s:
+        return
+    ctx["busy_note_at"] = now.isoformat()
+    wf_update(wf["id"], topic_run_context=ctx)
+    _wa_send_free_form(phone, message)
+
+
+def _switch_fields(wf: dict, idx: int) -> Optional[dict]:
+    """wf_update fields that make topic idx the run's topic, or None if the cap is reached."""
+    ctx = _ctx(wf)
+    used = int(ctx.get("topic_switches") or 0)
+    if used >= tp.MAX_TOPIC_SWITCHES:
+        return None
+    replaced = list(ctx.get("replaced_drafts") or [])
+    if wf.get("selected_topic"):
+        replaced.append({"topic": wf["selected_topic"][:200], "at": datetime.now(timezone.utc).isoformat()})
+    for k in ("pending_switch", "pending_choice", "switch_after"):
+        ctx.pop(k, None)
+    ctx.update(topic_switches=used + 1, replaced_drafts=replaced[-5:])
+    return {"selected_index": idx, "selected_topic": topic_title(wf, idx), "topic_run_context": ctx}
+
+
+def switch_cap_message(wf: dict) -> str:
+    return (f"You've switched topics {tp.MAX_TOPIC_SWITCHES} times for this run, so I'll keep the current draft "
+            f"on *{_one_line(wf.get('selected_topic', ''), 120)}*. Reply *APPROVE* or *REJECT* — after that you "
+            "can reply *ANOTHER* to make a new post.")
+
+
+def begin_switch(wf: dict, phone: str, idx: int, from_status: str) -> bool:
+    """
+    Make topic idx the run's topic and claim from_status → generating. The
+    caller schedules generate_and_send_blog. False if the cap is reached (the
+    client is told, and the run goes back to waiting_approval) or the claim
+    lost a race (a double tap).
+    """
+    fields = _switch_fields(wf, idx)
+    if fields is None:
+        if from_status != "waiting_approval":
+            wf_claim_status(wf["id"], from_status, "waiting_approval")
+        _wa_send_free_form(phone, switch_cap_message(wf))
+        return False
+    if not wf_claim_status(wf["id"], from_status, "generating", **fields):
+        return False
+    old = _one_line(wf.get("selected_topic", ""), 120)
+    _wa_send_free_form(phone, f"✦ Switching to:\n\n*{fields['selected_topic']}*\n\n"
+                              + (f"Your draft on _{old}_ won't be published. " if old else "")
+                              + "This may take a moment...")
+    return True
+
+
+def take_queued_switch(workflow_id: str, phone: str) -> bool:
+    """
+    Called by generate_and_send_blog just before it would show a finished
+    draft. If the client asked for another topic meanwhile ("2" after a
+    double tap), write that one instead and return True (this draft is
+    dropped). Otherwise False.
+    """
+    wf = wf_get(workflow_id) or {}
+    idx = _ctx(wf).get("switch_after")
+    if idx is None:
+        return False
+    fields = _switch_fields(wf, int(idx))
+    if fields is None:
+        ctx = _ctx(wf)
+        ctx.pop("switch_after", None)
+        wf_update(workflow_id, topic_run_context=ctx)
+        return False
+    wf_update(workflow_id, **fields)
+    logger.info("WF %s: queued switch to topic %s — dropping the finished draft", workflow_id, idx)
+    _wa_send_free_form(phone, f"✦ As you asked, writing your post on:\n\n*{fields['selected_topic']}*\n\n"
+                              "instead. This may take a moment...")
+    generate_and_send_blog(workflow_id)
+    return True
+
+
+def recent_finished_run(phone: str) -> Optional[dict]:
+    """This number's latest run if it ended with Approve/Reject in the last 24h and has topics."""
+    runs = wf_get_recent_by_phone(phone, limit=1)
+    if not runs:
+        return None
+    wf = runs[0]
+    created = wf.get("created_at")
+    if isinstance(created, str):
+        try:
+            created = datetime.fromisoformat(created)
+        except ValueError:
+            created = None
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    if wf.get("status") not in ("approved", "rejected", "published") or not wf.get("topics"):
+        return None
+    if created is None or datetime.now(timezone.utc) - created > timedelta(hours=24):
+        return None
+    return wf
+
+
+def _extra_runs_last_day(clerk_user_id: str) -> int:
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    n = 0
+    for w in wf_list_by_clerk_user(clerk_user_id, limit=20):
+        if _ctx(w).get("origin") != "create_another":
+            continue
+        c = w.get("created_at")
+        try:
+            c = datetime.fromisoformat(c) if isinstance(c, str) else c
+            if c and c.tzinfo is None:
+                c = c.replace(tzinfo=timezone.utc)
+        except ValueError:
+            c = None
+        if c and c >= cutoff:
+            n += 1
+    return n
+
+
+def create_another_run(phone: str, parent: dict, status: str, pending_idx: Optional[int] = None) -> tuple:
+    """
+    A new run on the same topics as `parent` (its brief, focus and list carry
+    over). Returns (workflow_id, "") or (None, reason) where reason is
+    "demo", "cap" or "error". The client's message is the caller's.
+    """
+    clerk_user_id = parent.get("clerk_user_id") or ""
+    pctx = _ctx(parent)
+    if not clerk_user_id or pctx.get("is_demo"):
+        return None, "demo"
+    from business_profiles_db import db_get_business_profile
+    if (db_get_business_profile(clerk_user_id) or {}).get("plan") == "demo":
+        return None, "demo"
+    if _extra_runs_last_day(clerk_user_id) >= tp.MAX_EXTRA_RUNS_PER_DAY:
+        return None, "cap"
+    wf_id = wf_create(phone, parent.get("url", ""), parent.get("website_name", ""), clerk_user_id)
+    if not wf_id:
+        return None, "error"
+    ctx = {k: v for k, v in pctx.items() if k not in _RUN_ONLY_CTX}
+    ctx.update(origin="create_another", parent=parent.get("id"))
+    if pending_idx is not None:
+        ctx["pending_switch"] = pending_idx
+    wf_update(wf_id, page_title=parent.get("page_title", ""), page_summary=parent.get("page_summary", ""),
+              topics=parent.get("topics") or [], topic_pool=parent.get("topic_pool"),
+              topic_batch_id=parent.get("topic_batch_id", ""), topic_page=parent.get("topic_page") or 1,
+              topic_batch_offset=parent.get("topic_batch_offset") or 0,
+              focus_override=parent.get("focus_override", ""), topic_run_context=ctx, status=status)
+    logger.info("WF %s: created from %s (create another, %s)", wf_id, parent.get("id"), status)
+    return wf_id, ""
+
+
+def another_refusal(reason: str) -> str:
+    if reason == "demo":
+        return "Creating another post isn't available on this plan. Your next scheduled update will arrive as usual."
+    if reason == "cap":
+        return (f"You've already created {tp.MAX_EXTRA_RUNS_PER_DAY} extra posts today. "
+                "Your next scheduled update will arrive as usual.")
+    return "Sorry — I couldn't start another post just now. Please try again in a few minutes."
 
 
 def send_draft_reminder(phone: str, workflow: dict) -> Optional[str]:
@@ -1523,6 +1726,12 @@ def generate_and_send_blog(
                 logger.warning("generate_and_send_blog: podcast generation failed: %s", exc)
                 podcast_status = "error"
 
+        # The client chose a different topic ("2" after a double tap) while
+        # this one was being written: this draft is never shown; that topic
+        # is written instead.
+        if take_queued_switch(workflow_id, phone):
+            return
+
         wf_update(
             workflow_id,
             blog_json                 = blog,
@@ -1599,21 +1808,24 @@ def generate_and_send_blog(
         # client picked a topic, so the 24h window is open); the typed
         # prompt below stays the fallback and typed replies keep working.
         sid = None
-        if _CONTENT_DECISION:
-            sid = _wa_send_template(phone, _CONTENT_DECISION, {
+        if _CONTENT_DECISION_V3 or _CONTENT_DECISION:
+            sid = _wa_send_template(phone, _CONTENT_DECISION_V3 or _CONTENT_DECISION, {
                 "1": _one_line(seo_title, 200) or _one_line(topic, 200) or "your new post",
                 "2": workflow_id,
             })
         if not sid:
             decision_prompt = (
                 f"Reply *APPROVE* to publish\n"
-                f"Reply *REJECT <reason>* to decline\n\n"
+                f"Reply *REJECT <reason>* to decline\n"
+                f"Reply *CHANGE* to pick a different topic\n\n"
                 f"Ref: #{workflow_id}"
             )
             sid = _wa_send_free_form(phone, decision_prompt)
         if sid:
             _wa_poll_delivery(sid, workflow_id)
             wf_update(workflow_id, status="waiting_approval")
+            # "2" arrived while the previews were going out: switch now.
+            take_queued_switch(workflow_id, phone)
         else:
             wf_update(workflow_id, status="error")
             logger.error("generate_and_send_blog: preview send failed for WF %s", workflow_id)
@@ -1961,6 +2173,8 @@ def notify_publish_results(workflow_id: str, phone: str) -> None:
     if facebook_result is not None:
         lines.append(_line("👍 Facebook", facebook_result))
 
+    if not _ctx(wf_get(workflow_id) or {}).get("is_demo"):
+        lines += ["", ANOTHER_HINT]
     _wa_send_free_form(phone, "\n".join(lines))
 
     # ── Ad campaign proposal ──────────────────────────────────────────────────
